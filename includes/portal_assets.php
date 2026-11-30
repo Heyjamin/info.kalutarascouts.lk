@@ -57,14 +57,15 @@ function portal_asset_version(string $relativeFromWebRoot): string
 
 function portal_styles($base = '../', array $extraCss = [])
 {
-    $bootstrap = portal_url('css/css/bootstrap.min.css') . '?v=' . rawurlencode(portal_asset_version('/css/css/bootstrap.min.css'));
+    $admin = portal_url('css/admin.css') . '?v=' . rawurlencode(portal_asset_version('/css/admin.css'));
     $portal = portal_url('css/portal.css') . '?v=' . rawurlencode(portal_asset_version('/css/portal.css'));
     brand_favicon_tags();
     ?>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,400;0,9..40,500;0,9..40,600;0,9..40,700;1,9..40,400&family=Fraunces:opsz,wght@9..144,600;9..144,700&display=swap">
-<link rel="stylesheet" href="<?php echo htmlspecialchars($bootstrap, ENT_QUOTES, 'UTF-8'); ?>">
+<link rel="stylesheet" href="<?php echo htmlspecialchars($admin, ENT_QUOTES, 'UTF-8'); ?>">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/tom-select@2.4.3/dist/css/tom-select.css">
 <?php foreach ($extraCss as $href): ?>
 <link rel="stylesheet" href="<?php echo htmlspecialchars($href, ENT_QUOTES, 'UTF-8'); ?>">
 <?php endforeach; ?>
@@ -72,12 +73,28 @@ function portal_styles($base = '../', array $extraCss = [])
     <?php
 }
 
+function portal_datatable_styles(): void
+{
+    $dtCss = portal_url('1.11.5/css/jquery.dataTables.min.css') . '?v=' . rawurlencode(portal_asset_version('/1.11.5/css/jquery.dataTables.min.css'));
+    ?>
+<link rel="stylesheet" href="<?php echo htmlspecialchars($dtCss, ENT_QUOTES, 'UTF-8'); ?>">
+    <?php
+}
+
+function portal_datatable_scripts(): void
+{
+    $dt = portal_url('1.11.5/js/jquery.dataTables.min.js') . '?v=' . rawurlencode(portal_asset_version('/1.11.5/js/jquery.dataTables.min.js'));
+    $tables = portal_url('js/portal-tables.js') . '?v=' . rawurlencode(portal_asset_version('/js/portal-tables.js'));
+    ?>
+<script src="<?php echo htmlspecialchars($dt, ENT_QUOTES, 'UTF-8'); ?>"></script>
+<script src="<?php echo htmlspecialchars($tables, ENT_QUOTES, 'UTF-8'); ?>"></script>
+    <?php
+}
+
 function portal_scripts($base = '../')
 {
-    $js = portal_url('css/js/bootstrap.bundle.min.js') . '?v=' . rawurlencode(portal_asset_version('/css/js/bootstrap.bundle.min.js'));
     ?>
 <script src="https://code.jquery.com/jquery-3.7.1.min.js"></script>
-<script src="<?php echo htmlspecialchars($js, ENT_QUOTES, 'UTF-8'); ?>"></script>
 <script>
 (function () {
   var navBtn = document.querySelector('[data-nav-toggle]');
@@ -127,7 +144,39 @@ function portal_scripts($base = '../')
       document.body.classList.remove('nav-open');
     }
   });
+  document.querySelectorAll('[data-file-preview]').forEach(function (input) {
+    var img = document.querySelector(input.getAttribute('data-file-preview'));
+    if (!img) return;
+    input.addEventListener('change', function () {
+      var file = input.files && input.files[0];
+      if (!file) return;
+      img.src = URL.createObjectURL(file);
+      img.hidden = false;
+    });
+  });
+  // Reset Turnstile after a failed submit so a fresh token is required (tokens are single-use).
+  if (window.turnstile) {
+    document.querySelectorAll('.cf-turnstile').forEach(function (el) {
+      var form = el.closest('form') || document.getElementById('archiveHumanCheck');
+      if (!form) return;
+      // Widgets already rendered by api.js; store widget id when available.
+    });
+  }
+  window.ksResetTurnstile = function () {
+    if (!window.turnstile) return;
+    document.querySelectorAll('.cf-turnstile').forEach(function (el) {
+      try { window.turnstile.reset(el); } catch (e) {}
+    });
+  };
+  if (document.querySelector('.alert-danger') && document.querySelector('.cf-turnstile')) {
+    window.addEventListener('load', function () { window.ksResetTurnstile(); });
+  }
 })();
 </script>
+<script src="https://cdn.jsdelivr.net/npm/tom-select@2.4.3/dist/js/tom-select.complete.min.js"></script>
+<script src="<?php echo htmlspecialchars(portal_url('js/portal-selects.js') . '?v=' . rawurlencode(portal_asset_version('/js/portal-selects.js')), ENT_QUOTES, 'UTF-8'); ?>"></script>
     <?php
+    if (function_exists('turnstile_script_tag')) {
+        turnstile_script_tag();
+    }
 }

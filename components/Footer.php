@@ -5,21 +5,31 @@ if ($authType === 'staff' || $authType === 'scout'):
         </div><!-- .page-wrap -->
     </main>
     <footer class="foot">
-        <div><strong><?php echo htmlspecialchars(function_exists('brand_org_name') ? brand_org_name() : 'Kalutara District Scout Association', ENT_QUOTES, 'UTF-8'); ?></strong> · Scouts Data Portal</div>
-        <div>
-            <a href="<?php echo htmlspecialchars(defined('WDB_LEADERS_URL') ? WDB_LEADERS_URL : 'https://adm.kalutarascouts.lk', ENT_QUOTES, 'UTF-8'); ?>" target="_blank" rel="noopener">Leaders app</a>
-            ·
-            <a href="https://kalutarascouts.lk" target="_blank" rel="noopener">kalutarascouts.lk</a>
+        <div class="foot-center">
+            <div>
+                <strong>Kalutara District Scout Association</strong>
+                <a href="https://kalutarascouts.lk/" target="_blank" rel="noopener">Kalutarascouts.lk</a>
+                · © 2026
+            </div>
+            <div class="foot-credit">
+                Developed by Nuwan Jeewantha (ADC Admin, Media/IT), Kalutara
+                | Contact: <a href="tel:+94717540800">+94717540800</a>
+                Email: <a href="mailto:adc.admin@kalutarascouts.lk">adc.admin@kalutarascouts.lk</a>
+            </div>
         </div>
     </footer>
 </div><!-- .shell -->
 <?php else: ?>
 <footer class="auth-foot">
-    <div><?php echo htmlspecialchars(function_exists('brand_org_name') ? brand_org_name() : 'Kalutara District Scout Association', ENT_QUOTES, 'UTF-8'); ?></div>
     <div>
-        <a href="<?php echo htmlspecialchars(defined('WDB_LEADERS_URL') ? WDB_LEADERS_URL : 'https://adm.kalutarascouts.lk', ENT_QUOTES, 'UTF-8'); ?>" target="_blank" rel="noopener">Leaders &amp; warrants</a>
-        ·
-        <a href="https://kalutarascouts.lk" target="_blank" rel="noopener">District website</a>
+        <strong>Kalutara District Scout Association</strong>
+        <a href="https://kalutarascouts.lk/" target="_blank" rel="noopener">Kalutarascouts.lk</a>
+        · © 2026
+    </div>
+    <div>
+        Developed by Nuwan Jeewantha (ADC Admin, Media/IT), Kalutara
+        | Contact: <a href="tel:+94717540800">+94717540800</a>
+        Email: <a href="mailto:adc.admin@kalutarascouts.lk">adc.admin@kalutarascouts.lk</a>
     </div>
 </footer>
 <?php endif; ?>

@@ -1,13 +1,12 @@
 <?php
-session_start();
-require_once __DIR__ . '/../config.php';
-require_once __DIR__ . '/../includes/auth.php';
-require_once __DIR__ . '/../includes/helpers.php';
-require_once __DIR__ . '/../includes/portal_assets.php';
+require_once __DIR__ . '/../includes/bootstrap.php';
 
 require_writer($conn);
 
-$id = (int) ($_GET['id'] ?? $_POST['sc_Id'] ?? 0);
+$id = request_int('sc_Id', 0);
+if ($id <= 0) {
+    $id = request_int('id', 0, 'GET');
+}
 if ($id <= 0) {
     flash_set('danger', 'Scout not found.');
     header('Location: Scout.php');
@@ -31,58 +30,73 @@ $groups = fetch_wdb_groups($conn_wdb, false);
 $statusOpts = membership_status_options();
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
-    if (!csrf_verify()) {
-        $errors['general'] = 'Invalid security token.';
+    $guardError = null;
+    if (!form_guard('update-scout', $guardError)) {
+        $errors['general'] = $guardError ?? 'Security check failed.';
     } else {
-        $reg = trim($_POST['sc_RegNo'] ?? '');
-        $first = trim($_POST['sc_firstName'] ?? '');
-        $last = trim($_POST['sc_lastName'] ?? '');
-        $dob = trim($_POST['sc_DOB'] ?? '');
-        $gender = trim($_POST['sc_Gender'] ?? '');
-        $phone = trim($_POST['sc_Telephone'] ?? '');
-        $email = trim($_POST['sc_Email'] ?? '');
-        $address = trim($_POST['sc_Address'] ?? '');
-        $section = trim($_POST['sc_Section'] ?? '');
-        $join = trim($_POST['sc_JoinDate'] ?? '');
-        $gid = (int) ($_POST['wdb_group_id'] ?? 0);
-        $ms = trim($_POST['membership_status'] ?? 'active');
-        $highest = trim($_POST['sc_highestAwd'] ?? '');
-        $preferred = trim($_POST['preferred_name'] ?? '');
-        $patrol = trim($_POST['patrol_name'] ?? '');
-        $school = trim($_POST['school_name'] ?? '');
-        $grade = trim($_POST['grade_class'] ?? '');
-        $en = trim($_POST['emergency_name'] ?? '');
-        $ep = trim($_POST['emergency_phone'] ?? '');
-        $er = trim($_POST['emergency_relation'] ?? '');
-        $photoConsent = isset($_POST['photo_consent']) ? 1 : 0;
-        $notes = trim($_POST['staff_notes'] ?? '');
+        $reg = request_string('sc_RegNo', 80);
+        $first = request_string('sc_firstName', 100);
+        $last = request_string('sc_lastName', 100);
+        $dobRaw = request_string('sc_DOB', 10);
+        $dob = request_date('sc_DOB');
+        $gender = request_enum('sc_Gender', ['Male', 'Female'], '');
+        $phone = request_string('sc_Telephone', 20);
+        $emailRaw = request_string('sc_Email', 150);
+        $email = request_email('sc_Email');
+        $address = request_multiline('sc_Address', 500);
+        $section = request_string('sc_Section', 50);
+        $joinRaw = request_string('sc_JoinDate', 10);
+        $join = request_date('sc_JoinDate');
+        $gid = request_int('wdb_group_id', 0);
+        $ms = request_enum('membership_status', array_keys($statusOpts), 'active');
+        $highest = request_string('sc_highestAwd', 200);
+        $preferred = request_string('preferred_name', 100);
+        $patrol = request_string('patrol_name', 100);
+        $school = request_string('school_name', 200);
+        $grade = request_string('grade_class', 50);
+        $en = request_string('emergency_name', 150);
+        $ep = request_string('emergency_phone', 20);
+        $er = request_string('emergency_relation', 80);
+        $photoConsent = request_bool('photo_consent') ? 1 : 0;
+        $notes = request_multiline('staff_notes', 2000);
 
-        if ($reg === '' || $first === '' || $last === '') {
-            $errors['general'] = 'Registration number and name are required.';
+        $err = null;
+        if ($reg === '' || !validate_person_name($first, 'First name', $err) || !validate_person_name($last, 'Last name', $err)) {
+            $errors['general'] = $err ?: 'Registration number and name are required.';
         }
         $regErr = null;
         $parsed = parse_scout_reg_no($reg);
         if ($reg !== '' && $parsed === null) {
-            // Allow legacy reg numbers already on file; warn only when changing to invalid new format
             $legacy = (string) ($scout['sc_RegNo'] ?? '');
             if ($reg !== $legacy && !validate_scout_reg_no($reg, $regErr)) {
                 $errors['sc_RegNo'] = $regErr;
             }
         } elseif ($parsed !== null) {
-            $section = $parsed['section_name'];
+            // Keep Junior/Senior Scout choice; only sync gender from the reg number.
             $gender = $parsed['gender'];
+            if (scout_section_code_from_name($section) === '') {
+                $section = $parsed['section_name'];
+            }
         }
-        $secCode = scout_section_code_from_name($section);
-        if ($secCode === '') {
-            $errors['sc_Section'] = 'Section must be Supipi, Singithi, Cub, Scout, or Rover';
+        if (!is_valid_scout_section($section)) {
+            $errors['sc_Section'] = 'Section must be Supipi, Singithi, Cub, Junior Scout, Senior Scout, or Rover';
         } else {
-            $section = scout_section_name_from_code($secCode);
+            $section = normalize_scout_section($section);
         }
-        if ($dob !== '' && !valid_date($dob)) {
+        if ($dobRaw !== '' && $dob === '') {
             $errors['sc_DOB'] = 'Invalid date of birth';
         }
-        if ($join !== '' && !valid_date($join)) {
+        if ($joinRaw !== '' && $join === '') {
             $errors['sc_JoinDate'] = 'Invalid join date';
+        }
+        if ($emailRaw !== '' && $email === '') {
+            $errors['sc_Email'] = 'Email is invalid';
+        }
+        if (!validate_phone_field($phone, 'Telephone', $err)) {
+            $errors['sc_Telephone'] = $err;
+        }
+        if (!validate_phone_field($ep, 'Emergency phone', $err)) {
+            $errors['emergency_phone'] = $err;
         }
         if (!isset($statusOpts[$ms])) {
             $ms = 'active';
@@ -116,8 +130,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                         WHERE sc_Id=?';
                 $stmt = $conn->prepare($sql);
                 $gidVal = $gid > 0 ? $gid : 0;
+                // Types must match 26 params: 10s,i,s,i,s,8s,i,2s,i
                 $stmt->bind_param(
-                    'ssssssssssisisissssssssissi',
+                    'ssssssssssisisssssssssissi',
                     $reg, $first, $last, $address, $phone, $email, $section, $dobVal, $gender, $groupName,
                     $gidVal, $joinVal, $status, $ms, $highest, $preferred, $patrol, $school, $grade,
                     $en, $ep, $er, $photoConsent, $notes, $by, $id
@@ -201,7 +216,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     <option value="0">— Keep / unset —</option>
                     <?php foreach ($groups as $g): ?>
                         <option value="<?php echo (int) $g['id']; ?>" <?php echo (int) ($scout['wdb_group_id'] ?? 0) === (int) $g['id'] ? 'selected' : ''; ?>>
-                            <?php echo h($g['name']); ?>
+                            <?php echo h(wdb_group_option_label($g)); ?>
                         </option>
                     <?php endforeach; ?>
                 </select>
@@ -222,13 +237,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 <label class="form-label">Section</label>
                 <select class="form-select" name="sc_Section">
                     <?php
-                    $curSec = $scout['sc_Section'] ?? '';
-                    $curCode = scout_section_code_from_name($curSec);
+                    $curSec = normalize_scout_section((string) ($scout['sc_Section'] ?? ''));
                     foreach ($sections as $s):
-                        $sel = ($curCode === $s['code'] || strcasecmp($curSec, $s['name']) === 0);
+                        $sel = strcasecmp($curSec, $s['name']) === 0;
                     ?>
                         <option value="<?php echo h($s['name']); ?>" <?php echo $sel ? 'selected' : ''; ?>>
-                            <?php echo h($s['label']); ?> (<?php echo h($s['code']); ?>)
+                            <?php echo h($s['label']); ?><?php echo !empty($s['parent']) ? ' · ' . h($s['parent']) : ''; ?>
                         </option>
                     <?php endforeach; ?>
                 </select>
@@ -262,6 +276,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             </div>
             <div class="col-12"><label class="form-label">Staff notes</label><textarea class="form-control" name="staff_notes" rows="2"><?php echo h($scout['staff_notes'] ?? ''); ?></textarea></div>
         </div>
+        <div class="form-security"><?php echo turnstile_widget('update-scout'); ?></div>
         <div class="mt-3 ks-auth-actions">
             <button type="submit" class="btn btn-primary">Save changes</button>
             <a href="Scout.php" class="btn btn-secondary">Cancel</a>

@@ -113,16 +113,29 @@ function fetch_wdb_groups(mysqli $conn_wdb, bool $activeOnly = true)
     $res = $conn_wdb->query($sql);
     if ($res) {
         while ($row = $res->fetch_assoc()) {
+            $name = (string) $row['name'];
             $groups[] = [
                 'id' => (int) $row['id'],
                 'reg' => (string) $row['registration_number'],
-                'name' => (string) $row['name'],
+                'name' => $name,
                 'school' => (string) $row['school_or_institute'],
+                'group_no' => group_number_from_name($name),
             ];
         }
         $res->free();
     }
     return $groups;
+}
+
+/** Display label: "12th Kalutara - C. W. W. Kannangara Central College" */
+function wdb_group_option_label(array $group): string
+{
+    $name = trim((string) ($group['name'] ?? ''));
+    $school = trim((string) ($group['school'] ?? ''));
+    if ($name !== '' && $school !== '') {
+        return $name . ' - ' . $school;
+    }
+    return $name !== '' ? $name : $school;
 }
 
 /** Resolve WDB group id → name (empty if missing) */
@@ -145,36 +158,55 @@ function wdb_group_name(mysqli $conn_wdb, $groupId): string
 }
 
 /**
- * Canonical youth sections (aligned with WDB scout_sections).
- * Reg-number codes: SU / SI / CU / SC / RO
+ * Membership sections. Scout has two subsections: Junior Scout and Senior Scout.
+ * Reg-number codes: SU / SI / CU / SC / RO (both Junior and Senior use SC).
  *
- * @return list<array{code:string,name:string,label:string,age_min:?float,age_max:?float}>
+ * @return list<array{code:string,name:string,label:string,parent:?string,age_min:?float,age_max:?float}>
  */
 function scout_section_catalog()
 {
     return [
-        ['code' => 'SU', 'name' => 'Supipi', 'label' => 'Supipi', 'age_min' => 3.0, 'age_max' => 5.0],
-        ['code' => 'SI', 'name' => 'Singithi', 'label' => 'Singithi', 'age_min' => 5.0, 'age_max' => 7.0],
-        ['code' => 'CU', 'name' => 'Cub', 'label' => 'Cub', 'age_min' => 7.0, 'age_max' => 11.0],
-        ['code' => 'SC', 'name' => 'Scout', 'label' => 'Scout', 'age_min' => 10.5, 'age_max' => 18.0],
-        ['code' => 'RO', 'name' => 'Rover', 'label' => 'Rover', 'age_min' => 17.5, 'age_max' => 26.0],
+        ['code' => 'SU', 'name' => 'Supipi', 'label' => 'Supipi', 'parent' => null, 'age_min' => 3.0, 'age_max' => 5.0],
+        ['code' => 'SI', 'name' => 'Singithi', 'label' => 'Singithi', 'parent' => null, 'age_min' => 5.0, 'age_max' => 7.0],
+        ['code' => 'CU', 'name' => 'Cub', 'label' => 'Cub', 'parent' => null, 'age_min' => 7.0, 'age_max' => 11.0],
+        ['code' => 'SC', 'name' => 'Junior Scout', 'label' => 'Junior Scout', 'parent' => 'Scout', 'age_min' => 10.5, 'age_max' => 14.5],
+        ['code' => 'SC', 'name' => 'Senior Scout', 'label' => 'Senior Scout', 'parent' => 'Scout', 'age_min' => 14.5, 'age_max' => 18.0],
+        ['code' => 'RO', 'name' => 'Rover', 'label' => 'Rover', 'parent' => null, 'age_min' => 17.5, 'age_max' => 26.0],
     ];
+}
+
+/** Filter / UI options including parent Scout (Junior + Senior). */
+function scout_section_filter_options(): array
+{
+    $opts = ['all' => 'All sections', 'Scout' => 'Scout (Junior + Senior)'];
+    foreach (scout_section_catalog() as $s) {
+        $opts[$s['name']] = $s['label'];
+    }
+    return $opts;
 }
 
 function scout_section_codes()
 {
-    return array_column(scout_section_catalog(), 'code');
+    return array_values(array_unique(array_column(scout_section_catalog(), 'code')));
 }
 
+function scout_section_names(): array
+{
+    return array_column(scout_section_catalog(), 'name');
+}
+
+/** Parent display name for a reg-number code (SC → Scout). */
 function scout_section_name_from_code(string $code): string
 {
     $code = strtoupper(trim($code));
-    foreach (scout_section_catalog() as $s) {
-        if ($s['code'] === $code) {
-            return $s['name'];
-        }
-    }
-    return $code;
+    $map = [
+        'SU' => 'Supipi',
+        'SI' => 'Singithi',
+        'CU' => 'Cub',
+        'SC' => 'Scout',
+        'RO' => 'Rover',
+    ];
+    return $map[$code] ?? $code;
 }
 
 function scout_section_code_from_name(string $name): string
@@ -184,7 +216,8 @@ function scout_section_code_from_name(string $name): string
         'supipi' => 'SU', 'supipi scout' => 'SU',
         'singithi' => 'SI', 'singithi scout' => 'SI',
         'cub' => 'CU', 'cub scout' => 'CU',
-        'scout' => 'SC', 'junior scout' => 'SC', 'senior scout' => 'SC',
+        'scout' => 'SC', 'junior scout' => 'SC', 'junior scouts' => 'SC',
+        'senior scout' => 'SC', 'senior scouts' => 'SC',
         'rover' => 'RO', 'rover scout' => 'RO',
     ];
     if (isset($aliases[$key])) {
@@ -192,6 +225,67 @@ function scout_section_code_from_name(string $name): string
     }
     $upper = strtoupper($name);
     return in_array($upper, scout_section_codes(), true) ? $upper : '';
+}
+
+/** Normalize a posted/stored section to a canonical catalogue name. */
+function normalize_scout_section(string $name): string
+{
+    $key = strtolower(trim($name));
+    $map = [
+        'supipi' => 'Supipi', 'supipi scout' => 'Supipi',
+        'singithi' => 'Singithi', 'singithi scout' => 'Singithi',
+        'cub' => 'Cub', 'cub scout' => 'Cub',
+        'junior scout' => 'Junior Scout', 'junior scouts' => 'Junior Scout',
+        'senior scout' => 'Senior Scout', 'senior scouts' => 'Senior Scout',
+        'scout' => 'Junior Scout', // plain Scout → Junior by default when registering
+        'rover' => 'Rover', 'rover scout' => 'Rover',
+    ];
+    if (isset($map[$key])) {
+        return $map[$key];
+    }
+    foreach (scout_section_catalog() as $s) {
+        if (strcasecmp($s['name'], $name) === 0) {
+            return $s['name'];
+        }
+    }
+    return trim($name);
+}
+
+function is_valid_scout_section(string $name): bool
+{
+    $normalized = normalize_scout_section($name);
+    return in_array($normalized, scout_section_names(), true)
+        || strcasecmp($normalized, 'Scout') === 0;
+}
+
+/** junior | senior | general | other */
+function scout_section_subgroup(string $name): string
+{
+    $key = strtolower(trim($name));
+    if (in_array($key, ['junior scout', 'junior scouts'], true)) {
+        return 'junior';
+    }
+    if (in_array($key, ['senior scout', 'senior scouts'], true)) {
+        return 'senior';
+    }
+    if ($key === 'scout') {
+        return 'general';
+    }
+    return 'other';
+}
+
+/** SQL values that belong to a filter selection (including Scout parent). */
+function scout_section_filter_values(string $filter): array
+{
+    $filter = trim($filter);
+    if ($filter === '' || strcasecmp($filter, 'all') === 0) {
+        return [];
+    }
+    if (strcasecmp($filter, 'Scout') === 0) {
+        return ['Scout', 'Junior Scout', 'Senior Scout'];
+    }
+    $normalized = normalize_scout_section($filter);
+    return [$normalized];
 }
 
 /** District static segment for scout reg numbers (Kalutara = 14) */
@@ -237,6 +331,18 @@ function parse_scout_reg_no(string $reg): ?array
         'section_name' => scout_section_name_from_code($m[5]),
         'gender' => strtoupper($m[6]) === 'F' ? 'Female' : 'Male',
     ];
+}
+
+/**
+ * Group segment of a scout register number: the first number in the group name.
+ * "10th Kalutara Scout Group" → 10, "283th Kalutara" → 283.
+ */
+function group_number_from_name(string $name): string
+{
+    if (preg_match('/(\d+)/', $name, $m)) {
+        return $m[1];
+    }
+    return '';
 }
 
 function build_scout_reg_no(string $district, string $group, $serial, $year, string $sectionCode, string $genderCode): string
@@ -341,11 +447,11 @@ function log_scout_activity(mysqli $conn, ?string $regNo, string $action, string
     $stmt->close();
 }
 
-function column_exists(mysqli $conn, string $table, string $column): bool
+function column_exists(mysqli $conn, string $table, string $column, bool $refresh = false): bool
 {
     static $cache = [];
     $key = $table . '.' . $column;
-    if (isset($cache[$key])) {
+    if (!$refresh && isset($cache[$key])) {
         return $cache[$key];
     }
     $table = preg_replace('/[^a-zA-Z0-9_]/', '', $table);
@@ -383,7 +489,13 @@ function fetch_positions(mysqli $conn)
 
 function ensure_portal_schema(mysqli $conn)
 {
-    // Schema updates are applied via sql/kalutar1_info.sql — no auto-migrate.
+    ensure_programme_schema($conn);
+    if (function_exists('ensure_examiner_schema')) {
+        ensure_examiner_schema($conn);
+    }
+    if (function_exists('ensure_events_schema')) {
+        ensure_events_schema($conn);
+    }
 }
 
 function portal_shell_start(string $title, string $base = '../', array $extraCss = [])
@@ -402,3 +514,7 @@ function portal_shell_end(string $base = '../')
     portal_scripts($base);
     echo '</body></html>';
 }
+
+require_once __DIR__ . '/programme.php';
+require_once __DIR__ . '/examiners.php';
+require_once __DIR__ . '/events.php';

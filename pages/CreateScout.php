@@ -1,9 +1,5 @@
 <?php
-session_start();
-require_once __DIR__ . '/../config.php';
-require_once __DIR__ . '/../includes/auth.php';
-require_once __DIR__ . '/../includes/helpers.php';
-require_once __DIR__ . '/../includes/portal_assets.php';
+require_once __DIR__ . '/../includes/bootstrap.php';
 
 require_writer($conn);
 
@@ -12,7 +8,7 @@ $errors = [];
 $fields = [
     'sc_firstName' => '', 'sc_lastName' => '', 'sc_DOB' => '',
     'sc_Gender' => 'Male', 'sc_Telephone' => '', 'sc_Email' => '', 'sc_Address' => '',
-    'sc_Section' => 'Scout', 'sc_JoinDate' => '', 'wdb_group_id' => '',
+    'sc_Section' => 'Junior Scout', 'sc_JoinDate' => '', 'wdb_group_id' => '',
     'reg_year' => (string) date('Y'),
     'reg_serial' => (string) next_scout_serial($conn, $district),
     'preferred_name' => '', 'patrol_name' => '', 'school_name' => '', 'grade_class' => '',
@@ -23,51 +19,76 @@ $groups = fetch_wdb_groups($conn_wdb);
 $builtReg = '';
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
-    if (!csrf_verify()) {
-        $errors['general'] = 'Invalid security token.';
+    $guardError = null;
+    if (!form_guard('register-scout', $guardError)) {
+        $errors['general'] = $guardError ?? 'Security check failed.';
     } else {
-        foreach ($fields as $k => $_) {
-            if (isset($_POST[$k])) {
-                $fields[$k] = trim((string) $_POST[$k]);
-            }
-        }
+        $fields['sc_firstName'] = request_string('sc_firstName', 100);
+        $fields['sc_lastName'] = request_string('sc_lastName', 100);
+        $fields['sc_DOB'] = request_date('sc_DOB');
+        $fields['sc_Gender'] = request_enum('sc_Gender', ['Male', 'Female'], '');
+        $fields['sc_Telephone'] = request_string('sc_Telephone', 20);
+        $fields['sc_Email'] = request_email('sc_Email');
+        $fields['sc_Address'] = request_multiline('sc_Address', 500);
+        $fields['sc_Section'] = request_string('sc_Section', 50);
+        $fields['sc_JoinDate'] = request_date('sc_JoinDate');
+        $fields['wdb_group_id'] = (string) request_int('wdb_group_id', 0);
+        $fields['reg_year'] = request_string('reg_year', 4);
+        $fields['reg_serial'] = request_string('reg_serial', 12);
+        $fields['preferred_name'] = request_string('preferred_name', 100);
+        $fields['patrol_name'] = request_string('patrol_name', 100);
+        $fields['school_name'] = request_string('school_name', 200);
+        $fields['grade_class'] = request_string('grade_class', 50);
+        $fields['emergency_name'] = request_string('emergency_name', 150);
+        $fields['emergency_phone'] = request_string('emergency_phone', 20);
+        $fields['emergency_relation'] = request_string('emergency_relation', 80);
 
-        if ($fields['sc_firstName'] === '') {
-            $errors['sc_firstName'] = 'First name is required';
+        $err = null;
+        if (!validate_person_name($fields['sc_firstName'], 'First name', $err)) {
+            $errors['sc_firstName'] = $err;
         }
-        if ($fields['sc_lastName'] === '') {
-            $errors['sc_lastName'] = 'Last name is required';
+        if (!validate_person_name($fields['sc_lastName'], 'Last name', $err)) {
+            $errors['sc_lastName'] = $err;
         }
-        if ($fields['sc_DOB'] !== '' && !valid_date($fields['sc_DOB'])) {
-            $errors['sc_DOB'] = 'Date of birth is invalid';
+        if ($fields['sc_DOB'] === '' && request_string('sc_DOB', 10) !== '') {
+            $errors['sc_DOB'] = 'Date of birth is invalid.';
         }
-        if (!in_array($fields['sc_Gender'], ['Male', 'Female'], true)) {
-            $errors['sc_Gender'] = 'Gender is required';
+        if ($fields['sc_Gender'] === '') {
+            $errors['sc_Gender'] = 'Gender is required.';
         }
-        if ($fields['sc_Telephone'] !== '' && !valid_phone($fields['sc_Telephone'])) {
-            $errors['sc_Telephone'] = 'Contact number must be 9–11 digits';
+        if (!validate_phone_field($fields['sc_Telephone'], 'Telephone', $err)) {
+            $errors['sc_Telephone'] = $err;
         }
-        if ($fields['sc_Email'] !== '' && !filter_var($fields['sc_Email'], FILTER_VALIDATE_EMAIL)) {
-            $errors['sc_Email'] = 'Email is invalid';
+        if (request_string('sc_Email', 150) !== '' && $fields['sc_Email'] === '') {
+            $errors['sc_Email'] = 'Email is invalid.';
         }
-        if ($fields['sc_JoinDate'] !== '' && !valid_date($fields['sc_JoinDate'])) {
-            $errors['sc_JoinDate'] = 'Join date is invalid';
+        if ($fields['sc_JoinDate'] === '' && request_string('sc_JoinDate', 10) !== '') {
+            $errors['sc_JoinDate'] = 'Join date is invalid.';
+        }
+        if (!validate_person_name($fields['preferred_name'], 'Preferred name', $err, false)) {
+            $errors['preferred_name'] = $err;
+        }
+        if (!validate_phone_field($fields['emergency_phone'], 'Emergency phone', $err)) {
+            $errors['emergency_phone'] = $err;
         }
 
         $sectionCode = scout_section_code_from_name($fields['sc_Section']);
-        if ($sectionCode === '') {
-            $errors['sc_Section'] = 'Select Supipi, Singithi, Cub, Scout, or Rover';
+        if ($sectionCode === '' || !is_valid_scout_section($fields['sc_Section'])) {
+            $errors['sc_Section'] = 'Select Supipi, Singithi, Cub, Junior Scout, Senior Scout, or Rover.';
         } else {
-            $fields['sc_Section'] = scout_section_name_from_code($sectionCode);
+            $fields['sc_Section'] = normalize_scout_section($fields['sc_Section']);
+            $sectionCode = scout_section_code_from_name($fields['sc_Section']);
         }
 
         $year = preg_replace('/\D+/', '', $fields['reg_year']);
         $serial = preg_replace('/\D+/', '', $fields['reg_serial']);
-        if ($year === '' || strlen($year) !== 4) {
-            $errors['reg_year'] = 'Registered year must be a 4-digit year';
+        $fields['reg_year'] = $year;
+        $fields['reg_serial'] = $serial;
+        if ($year === '' || strlen($year) !== 4 || (int) $year < 1990 || (int) $year > ((int) date('Y') + 1)) {
+            $errors['reg_year'] = 'Registered year must be a valid 4-digit year.';
         }
-        if ($serial === '') {
-            $errors['reg_serial'] = 'Serial number is required';
+        if ($serial === '' || !ctype_digit($serial) || (int) $serial < 1) {
+            $errors['reg_serial'] = 'Serial number must be a positive number.';
         }
 
         $gid = (int) $fields['wdb_group_id'];
@@ -79,14 +100,17 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $groupName = wdb_group_name($conn_wdb, $gid);
             foreach ($groups as $g) {
                 if ((int) $g['id'] === $gid) {
-                    $groupReg = preg_replace('/\D+/', '', (string) $g['reg']);
+                    $groupReg = (string) ($g['group_no'] ?? group_number_from_name((string) $g['name']));
+                    if ($groupName === '') {
+                        $groupName = (string) $g['name'];
+                    }
                     break;
                 }
             }
             if ($groupName === '') {
                 $errors['wdb_group_id'] = 'Select a valid Scout group';
             } elseif ($groupReg === '') {
-                $errors['wdb_group_id'] = 'Selected group has no numeric district registration number in the Leaders app.';
+                $errors['wdb_group_id'] = 'The selected group name has no number, so a register number cannot be built.';
             }
         }
 
@@ -189,75 +213,81 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 </head>
 <body class="is-staff">
 <?php include '../components/HeaderNav.php'; ?>
-<div class="container my-4" style="max-width:860px;">
-    <div class="ks-page-head"><h2>Register scout</h2><a href="Scout.php" class="btn btn-secondary">Back</a></div>
+<div class="container my-4">
+    <div class="ks-page-head">
+        <div>
+            <h2>Register scout</h2>
+            <p class="lede">New youth membership for the Kalutara District register.</p>
+        </div>
+        <a href="Scout.php" class="btn btn-secondary">Back to records</a>
+    </div>
     <?php if (isset($errors['general'])): ?><div class="alert alert-danger"><?php echo h($errors['general']); ?></div><?php endif; ?>
     <?php if (isset($errors['sc_RegNo'])): ?><div class="alert alert-danger"><?php echo h($errors['sc_RegNo']); ?></div><?php endif; ?>
 
-    <form method="post" class="ks-sheet" id="scoutRegisterForm">
+    <form method="post" id="scoutRegisterForm">
         <?php echo csrf_field(); ?>
-        <h3 style="font-size:1.05rem;margin-top:0;">Registration number</h3>
-        <p class="text-muted" style="font-size:0.85rem;">
-            Format: <code>District / Group / Serial / Year / Section / Gender</code>
-            — e.g. <code>14/129/3042/2026/SI/M</code>
-            (SU Supipi · SI Singithi · CU Cub · SC Scout · RO Rover)
-        </p>
-        <div class="row g-3 mb-3">
-            <div class="col-md-2">
-                <label class="form-label">District</label>
-                <input class="form-control" value="<?php echo h($district); ?>" readonly>
-            </div>
-            <div class="col-md-4">
-                <label class="form-label">Scout group *</label>
-                <select class="form-select" name="wdb_group_id" id="wdb_group_id" required>
-                    <option value="">Select group…</option>
-                    <?php foreach ($groups as $g): ?>
-                        <option value="<?php echo (int) $g['id']; ?>"
-                                data-reg="<?php echo h(preg_replace('/\D+/', '', (string) $g['reg'])); ?>"
-                            <?php echo (string) $fields['wdb_group_id'] === (string) $g['id'] ? 'selected' : ''; ?>>
-                            <?php echo h($g['name']); ?> (<?php echo h($g['reg']); ?>)
-                        </option>
-                    <?php endforeach; ?>
-                </select>
-                <?php if (isset($errors['wdb_group_id'])): ?><div class="text-danger"><?php echo h($errors['wdb_group_id']); ?></div><?php endif; ?>
-            </div>
-            <div class="col-md-2">
-                <label class="form-label">Serial *</label>
-                <input class="form-control" name="reg_serial" value="<?php echo h($fields['reg_serial']); ?>" required>
-                <?php if (isset($errors['reg_serial'])): ?><div class="text-danger"><?php echo h($errors['reg_serial']); ?></div><?php endif; ?>
-            </div>
-            <div class="col-md-2">
-                <label class="form-label">Year *</label>
-                <input class="form-control" name="reg_year" value="<?php echo h($fields['reg_year']); ?>" required>
-                <?php if (isset($errors['reg_year'])): ?><div class="text-danger"><?php echo h($errors['reg_year']); ?></div><?php endif; ?>
-            </div>
-            <div class="col-md-2">
-                <label class="form-label">Preview</label>
-                <input class="form-control" id="reg_preview" value="<?php echo h($builtReg); ?>" readonly>
-            </div>
-            <div class="col-md-4">
-                <label class="form-label">Section *</label>
-                <select class="form-select" name="sc_Section" id="sc_Section" required>
-                    <?php foreach ($sections as $s): ?>
-                        <option value="<?php echo h($s['name']); ?>" data-code="<?php echo h($s['code']); ?>"
-                            <?php echo $fields['sc_Section'] === $s['name'] ? 'selected' : ''; ?>>
-                            <?php echo h($s['label']); ?> (<?php echo h($s['code']); ?>)
-                        </option>
-                    <?php endforeach; ?>
-                </select>
-                <?php if (isset($errors['sc_Section'])): ?><div class="text-danger"><?php echo h($errors['sc_Section']); ?></div><?php endif; ?>
-            </div>
-            <div class="col-md-4">
-                <label class="form-label">Gender *</label>
-                <select class="form-select" name="sc_Gender" id="sc_Gender" required>
-                    <option value="Male" <?php echo $fields['sc_Gender'] === 'Male' ? 'selected' : ''; ?>>Male (M)</option>
-                    <option value="Female" <?php echo $fields['sc_Gender'] === 'Female' ? 'selected' : ''; ?>>Female (F)</option>
-                </select>
-            </div>
-        </div>
-
-        <h3 style="font-size:1.05rem;">Personal details</h3>
-        <div class="row g-3">
+        <div class="reg-layout">
+            <aside class="reg-ticket">
+                <strong>Register number</strong>
+                <input id="reg_preview" value="<?php echo h($builtReg); ?>" readonly aria-label="Register number preview">
+            </aside>
+            <div class="ks-sheet" style="margin-bottom:0;">
+                <div class="form-block">
+                    <h3>Membership</h3>
+                    <div class="row g-3">
+                        <div class="col-md-2">
+                            <label class="form-label">District</label>
+                            <input class="form-control" value="<?php echo h($district); ?>" readonly>
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label">Scout group *</label>
+                            <select class="form-select" name="wdb_group_id" id="wdb_group_id" required>
+                                <option value="">Select group…</option>
+                                <?php foreach ($groups as $g): ?>
+                                    <option value="<?php echo (int) $g['id']; ?>"
+                                            data-reg="<?php echo h((string) ($g['group_no'] ?? '')); ?>"
+                                            data-school="<?php echo h((string) ($g['school'] ?? '')); ?>"
+                                        <?php echo (string) $fields['wdb_group_id'] === (string) $g['id'] ? 'selected' : ''; ?>>
+                                        <?php echo h(wdb_group_option_label($g)); ?>
+                                    </option>
+                                <?php endforeach; ?>
+                            </select>
+                            <?php if (isset($errors['wdb_group_id'])): ?><div class="text-danger"><?php echo h($errors['wdb_group_id']); ?></div><?php endif; ?>
+                        </div>
+                        <div class="col-md-2">
+                            <label class="form-label">Serial *</label>
+                            <input class="form-control" name="reg_serial" value="<?php echo h($fields['reg_serial']); ?>" required>
+                            <?php if (isset($errors['reg_serial'])): ?><div class="text-danger"><?php echo h($errors['reg_serial']); ?></div><?php endif; ?>
+                        </div>
+                        <div class="col-md-2">
+                            <label class="form-label">Year *</label>
+                            <input class="form-control" name="reg_year" value="<?php echo h($fields['reg_year']); ?>" required>
+                            <?php if (isset($errors['reg_year'])): ?><div class="text-danger"><?php echo h($errors['reg_year']); ?></div><?php endif; ?>
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label">Section *</label>
+                                <select class="form-select" name="sc_Section" id="sc_Section" required>
+                                    <?php foreach ($sections as $s): ?>
+                                        <option value="<?php echo h($s['name']); ?>" data-code="<?php echo h($s['code']); ?>"
+                                            <?php echo $fields['sc_Section'] === $s['name'] ? 'selected' : ''; ?>>
+                                            <?php echo h($s['label']); ?><?php echo !empty($s['parent']) ? ' · ' . h($s['parent']) : ''; ?>
+                                        </option>
+                                    <?php endforeach; ?>
+                                </select>
+                            <?php if (isset($errors['sc_Section'])): ?><div class="text-danger"><?php echo h($errors['sc_Section']); ?></div><?php endif; ?>
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label">Gender *</label>
+                            <select class="form-select" name="sc_Gender" id="sc_Gender" required>
+                                <option value="Male" <?php echo $fields['sc_Gender'] === 'Male' ? 'selected' : ''; ?>>Male</option>
+                                <option value="Female" <?php echo $fields['sc_Gender'] === 'Female' ? 'selected' : ''; ?>>Female</option>
+                            </select>
+                        </div>
+                    </div>
+                </div>
+                <div class="form-block">
+                    <h3>Personal details</h3>
+                    <div class="row g-3">
             <div class="col-md-6">
                 <label class="form-label">First name *</label>
                 <input class="form-control" name="sc_firstName" value="<?php echo h($fields['sc_firstName']); ?>" required>
@@ -314,10 +344,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 <label class="form-label">Relation</label>
                 <input class="form-control" name="emergency_relation" value="<?php echo h($fields['emergency_relation']); ?>">
             </div>
-        </div>
-        <div class="mt-3 ks-auth-actions">
-            <button type="submit" class="btn btn-primary">Save scout</button>
-            <a href="Scout.php" class="btn btn-secondary">Cancel</a>
+                    </div>
+                    <div class="form-security"><?php echo turnstile_widget('register-scout'); ?></div>
+                    <div class="mt-3 ks-auth-actions">
+                        <button type="submit" class="btn btn-primary">Save scout</button>
+                        <a href="Scout.php" class="btn btn-secondary">Cancel</a>
+                    </div>
+                </div>
+            </div>
         </div>
     </form>
 </div>

@@ -1,9 +1,5 @@
 <?php
-session_start();
-require_once __DIR__ . '/../config.php';
-require_once __DIR__ . '/../includes/auth.php';
-require_once __DIR__ . '/../includes/helpers.php';
-require_once __DIR__ . '/../includes/portal_assets.php';
+require_once __DIR__ . '/../includes/bootstrap.php';
 
 if (($_SESSION['auth_type'] ?? '') === 'staff' && isset($_SESSION['user_id'])) {
     header('Location: /index.php');
@@ -14,16 +10,18 @@ $errors = [];
 $username = '';
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
-    if (!csrf_verify()) {
-        $errors['login'] = 'Invalid security token. Please try again.';
+    $guardError = null;
+    if (!form_guard('login', $guardError)) {
+        $errors['login'] = $guardError ?? 'Security check failed.';
     } else {
-        $username = trim($_POST['username'] ?? '');
+        $username = request_string('username', 60);
         $password = (string) ($_POST['password'] ?? '');
-        if ($username === '') {
-            $errors['username'] = 'Username is required';
+        $fieldErr = null;
+        if (!validate_username($username, $fieldErr)) {
+            $errors['username'] = $fieldErr;
         }
-        if ($password === '') {
-            $errors['password'] = 'Password is required';
+        if ($password === '' || mb_strlen($password) > 200) {
+            $errors['password'] = $password === '' ? 'Password is required.' : 'Password is invalid.';
         }
         if (!$errors) {
             if (staff_attempt($conn_wdb, $username, $password)) {
@@ -59,19 +57,20 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         </div>
         <h1>Staff sign in</h1>
         <p class="lede">Use the same district account as the Leaders app.</p>
-        <form method="post" autocomplete="on">
+        <form method="post" autocomplete="on" novalidate>
             <?php echo csrf_field(); ?>
             <div class="mb-3">
                 <label for="username" class="form-label">Username</label>
                 <input type="text" class="form-control" id="username" name="username" autocomplete="username"
-                       value="<?php echo h($username); ?>">
+                       maxlength="60" required value="<?php echo h($username); ?>">
                 <?php if (isset($errors['username'])): ?><div class="text-danger"><?php echo h($errors['username']); ?></div><?php endif; ?>
             </div>
             <div class="mb-3">
                 <label for="password" class="form-label">Password</label>
-                <input type="password" class="form-control" id="password" name="password" autocomplete="current-password">
+                <input type="password" class="form-control" id="password" name="password" autocomplete="current-password" maxlength="200" required>
                 <?php if (isset($errors['password'])): ?><div class="text-danger"><?php echo h($errors['password']); ?></div><?php endif; ?>
             </div>
+            <div class="form-security"><?php echo turnstile_widget('login'); ?></div>
             <?php if (isset($errors['login'])): ?>
                 <div class="alert alert-danger py-2"><?php echo h($errors['login']); ?></div>
             <?php endif; ?>

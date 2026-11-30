@@ -3,6 +3,27 @@
 // User kalutar1_scdata has access to both kalutar1_info and kalutar1_wdb.
 // Schema (scouts): sql/kalutar1_info.sql
 // Spec: scout youth R/W on $conn; WDB bind/auth SELECT-only on $conn_wdb.
+//
+// Cloudflare Turnstile — prefer .env. Site key is public; secret stays server-side only.
+if (!defined('TURNSTILE_SITE_KEY')) {
+    $tsSite = getenv('TURNSTILE_SITE_KEY');
+    define(
+        'TURNSTILE_SITE_KEY',
+        ($tsSite === false || trim((string) $tsSite) === '')
+            ? '0x4AAAAAAFzvY0eM8a3hYSCL'
+            : trim((string) $tsSite)
+    );
+}
+if (!defined('TURNSTILE_SECRET')) {
+    $tsSecret = getenv('TURNSTILE_SECRET');
+    if ($tsSecret === false || trim((string) $tsSecret) === '') {
+        $tsSecret = getenv('TURNSTILE_SECRET_KEY');
+    }
+    define('TURNSTILE_SECRET', $tsSecret === false ? '' : trim((string) $tsSecret));
+}
+if (!defined('TURNSTILE_SECRET_KEY')) {
+    define('TURNSTILE_SECRET_KEY', TURNSTILE_SECRET);
+}
 
 $servername = "localhost";
 $username = "kalutar1_scdata";

@@ -1,13 +1,12 @@
 <?php
-session_start();
-require_once __DIR__ . '/../config.php';
-require_once __DIR__ . '/../includes/auth.php';
-require_once __DIR__ . '/../includes/helpers.php';
-require_once __DIR__ . '/../includes/portal_assets.php';
+require_once __DIR__ . '/../includes/bootstrap.php';
 
 require_writer($conn);
 
-$id = (int) ($_GET['id'] ?? $_POST['id'] ?? 0);
+$id = request_int('id', 0);
+if ($id <= 0) {
+    $id = request_int('id', 0, 'GET');
+}
 $stmt = $conn->prepare('SELECT sc_Id, sc_RegNo, sc_firstName, sc_lastName, pin_issued_at, pin_issued_by FROM scout WHERE sc_Id = ? LIMIT 1');
 $stmt->bind_param('i', $id);
 $stmt->execute();
@@ -23,8 +22,9 @@ $plainPin = null;
 $error = '';
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
-    if (!csrf_verify()) {
-        $error = 'Invalid security token.';
+    $guardError = null;
+    if (!form_guard('issue-pin', $guardError)) {
+        $error = $guardError ?? 'Security check failed.';
     } elseif (!column_exists($conn, 'scout', 'access_pin')) {
         $error = 'PIN columns are missing. Run sql/kalutar1_info.sql on kalutar1_info first.';
     } else {
@@ -70,7 +70,8 @@ $flash = flash_pull();
         <?php endif; ?>
         <form method="post">
             <?php echo csrf_field(); ?>
-            <input type="hidden" name="id" value="<?php echo $id; ?>">
+            <input type="hidden" name="id" value="<?php echo (int) $id; ?>">
+            <div class="form-security"><?php echo turnstile_widget('issue-pin'); ?></div>
             <button type="submit" class="btn btn-warning" <?php echo $plainPin !== null ? 'disabled' : ''; ?>>
                 <?php echo $plainPin !== null ? 'PIN issued' : 'Generate / reset PIN'; ?>
             </button>

@@ -1,9 +1,5 @@
 <?php
-session_start();
-require_once __DIR__ . '/../config.php';
-require_once __DIR__ . '/../includes/auth.php';
-require_once __DIR__ . '/../includes/helpers.php';
-require_once __DIR__ . '/../includes/portal_assets.php';
+require_once __DIR__ . '/../includes/bootstrap.php';
 
 require_scout();
 $reg = (string) $_SESSION['scout_reg_no'];
@@ -19,24 +15,10 @@ if (!$scout) {
     exit();
 }
 
-$awards = [];
-$profs = [];
-$a = $conn->prepare('SELECT sca_Name, CompleteDate, age FROM scoutaward WHERE sc_RegNo = ? ORDER BY CompleteDate');
-$a->bind_param('s', $reg);
-$a->execute();
-$res = $a->get_result();
-while ($row = $res->fetch_assoc()) {
-    $awards[] = $row;
-}
-$a->close();
-$p = $conn->prepare('SELECT scpr_Name, CompleteDate, age FROM scoutprof WHERE sc_RegNo = ? ORDER BY CompleteDate');
-$p->bind_param('s', $reg);
-$p->execute();
-$res = $p->get_result();
-while ($row = $res->fetch_assoc()) {
-    $profs[] = $row;
-}
-$p->close();
+$awards = fetch_scout_award_records($conn, $reg);
+$profs = fetch_scout_proficiency_records($conn, $reg);
+$scoutEvents = fetch_scout_events($conn, $reg);
+$totalNights = scout_total_camping_nights($conn, $reg);
 ?>
 <!DOCTYPE html>
 <html lang="en">
@@ -63,39 +45,17 @@ $p->close();
         </div>
         <h1><?php echo h($scout['sc_firstName'] . ' ' . $scout['sc_lastName']); ?></h1>
         <p><strong><?php echo h($scout['sc_RegNo']); ?></strong> · <?php echo h($scout['sc_Section'] ?? ''); ?> · <?php echo h($scout['sc_Group'] ?? ''); ?></p>
-        <div class="row g-2 mb-3">
-            <div class="col-md-4"><strong>Date of birth:</strong> <?php echo h(fmt_date($scout['sc_DOB'] ?? '')); ?></div>
-            <div class="col-md-4"><strong>Joined:</strong> <?php echo h(fmt_date($scout['sc_JoinDate'] ?? '')); ?></div>
-            <div class="col-md-4"><strong>Highest award:</strong> <?php echo h($scout['sc_highestAwd'] ?? ''); ?></div>
+        <div class="report-meta">
+            <div><strong>Date of birth:</strong> <?php echo h(fmt_date($scout['sc_DOB'] ?? '')); ?></div>
+            <div><strong>Joined:</strong> <?php echo h(fmt_date($scout['sc_JoinDate'] ?? '')); ?></div>
+            <div><strong>Highest award:</strong> <?php echo h($scout['sc_highestAwd'] ?? ''); ?></div>
+            <div><strong>Camping nights:</strong> <?php echo (int) $totalNights; ?></div>
         </div>
-        <h3 style="font-size:1.15rem;">Awards</h3>
-        <table class="table table-sm">
-            <thead><tr><th>Award</th><th>Completed</th><th>Age</th></tr></thead>
-            <tbody>
-            <?php foreach ($awards as $row): ?>
-                <tr>
-                    <td><?php echo h($row['sca_Name']); ?></td>
-                    <td><?php echo h(fmt_date($row['CompleteDate'])); ?></td>
-                    <td><?php echo h($row['age'] ?: age_at_date($scout['sc_DOB'] ?? '', $row['CompleteDate'])); ?></td>
-                </tr>
-            <?php endforeach; ?>
-            <?php if (!$awards): ?><tr><td colspan="3" class="text-muted">No awards yet.</td></tr><?php endif; ?>
-            </tbody>
-        </table>
-        <h3 style="font-size:1.15rem;">Proficiencies</h3>
-        <table class="table table-sm">
-            <thead><tr><th>Proficiency</th><th>Completed</th><th>Age</th></tr></thead>
-            <tbody>
-            <?php foreach ($profs as $row): ?>
-                <tr>
-                    <td><?php echo h($row['scpr_Name']); ?></td>
-                    <td><?php echo h(fmt_date($row['CompleteDate'])); ?></td>
-                    <td><?php echo h($row['age'] ?: age_at_date($scout['sc_DOB'] ?? '', $row['CompleteDate'])); ?></td>
-                </tr>
-            <?php endforeach; ?>
-            <?php if (!$profs): ?><tr><td colspan="3" class="text-muted">No proficiencies yet.</td></tr><?php endif; ?>
-            </tbody>
-        </table>
+        <?php render_scout_events_section($scoutEvents, (int) $totalNights, false); ?>
+        <?php
+        render_programme_section('Awards', $awards, (string) ($scout['sc_DOB'] ?? ''), 'No awards yet.');
+        render_programme_section('Proficiency badges', $profs, (string) ($scout['sc_DOB'] ?? ''), 'No proficiency badges yet.');
+        ?>
     </div>
 </div>
 <?php include '../components/Footer.php'; ?>

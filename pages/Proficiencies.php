@@ -1,50 +1,105 @@
 <?php
-session_start();
-require_once __DIR__ . '/../config.php';
-require_once __DIR__ . '/../includes/auth.php';
-require_once __DIR__ . '/../includes/helpers.php';
-require_once __DIR__ . '/../includes/portal_assets.php';
+require_once __DIR__ . '/../includes/bootstrap.php';
 
 require_writer($conn);
 
 $flash = flash_pull();
 $error = '';
-$code = $name = $group = $section = $desc = $pic = '';
+$sections = scout_section_catalog();
+$editId = request_int('edit', 0, 'GET');
+$form = [
+    'scf_Id' => 0,
+    'scf_RegNo' => '',
+    'scf_Name' => '',
+    'prof_Group' => '',
+    'Section' => 'Scout',
+    'scf_Description' => '',
+    'age_min_years' => '',
+    'age_max_years' => '',
+    'ProficiencyPic' => '',
+];
 
-if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['add_prof'])) {
-    if (!csrf_verify()) {
-        $error = 'Invalid security token.';
+if ($editId > 0 && $_SERVER['REQUEST_METHOD'] !== 'POST') {
+    $stmt = $conn->prepare('SELECT * FROM sc_profeciency WHERE scf_Id = ? LIMIT 1');
+    $stmt->bind_param('i', $editId);
+    $stmt->execute();
+    $row = $stmt->get_result()->fetch_assoc();
+    $stmt->close();
+    if ($row) {
+        foreach (['scf_RegNo', 'scf_Name', 'prof_Group', 'Section', 'scf_Description', 'ProficiencyPic'] as $key) {
+            $form[$key] = (string) ($row[$key] ?? '');
+        }
+        $form['scf_Id'] = (int) $row['scf_Id'];
+        $form['age_min_years'] = $row['age_min_years'] === null ? '' : (string) $row['age_min_years'];
+        $form['age_max_years'] = $row['age_max_years'] === null ? '' : (string) $row['age_max_years'];
+    }
+}
+
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['save_prof'])) {
+    $guardError = null;
+    if (!form_guard('proficiency-catalogue', $guardError)) {
+        $error = $guardError ?? 'Security check failed.';
     } else {
-        $code = trim($_POST['scf_RegNo'] ?? '');
-        $name = trim($_POST['scf_Name'] ?? '');
-        $group = trim($_POST['prof_Group'] ?? '');
-        $section = trim($_POST['Section'] ?? '');
-        $desc = trim($_POST['scf_Description'] ?? '');
-        $pic = trim($_POST['ProficiencyPic'] ?? '');
-        if ($code === '' || $name === '') {
+        $form['scf_Id'] = request_int('scf_Id', 0);
+        $form['scf_RegNo'] = request_string('scf_RegNo', 50);
+        $form['scf_Name'] = request_string('scf_Name', 200);
+        $form['prof_Group'] = request_string('prof_Group', 100);
+        $form['Section'] = request_string('Section', 50);
+        $form['scf_Description'] = request_string('scf_Description', 400);
+        $form['ProficiencyPic'] = request_string('current_pic', 200);
+        if ($form['ProficiencyPic'] !== '' && !preg_match('#^uploads/badges/[A-Za-z0-9._-]+$#', $form['ProficiencyPic'])) {
+            $form['ProficiencyPic'] = '';
+        }
+        $form['age_min_years'] = request_string('age_min_years', 8);
+        $form['age_max_years'] = request_string('age_max_years', 8);
+        $ageErr = null;
+        $min = parse_age_limit($form['age_min_years'], $ageErr, 'Minimum age');
+        $max = $ageErr === null ? parse_age_limit($form['age_max_years'], $ageErr, 'Maximum age') : null;
+        if ($form['scf_RegNo'] === '' || $form['scf_Name'] === '') {
             $error = 'Code and name are required.';
+        } elseif (!preg_match('/^[A-Za-z0-9._-]{1,50}$/', $form['scf_RegNo'])) {
+            $error = 'Badge code may only contain letters, numbers, dots, dashes, and underscores.';
+        } elseif (scout_section_code_from_name($form['Section']) === '') {
+            $error = 'Select the scout section this badge belongs to.';
+        } elseif ($ageErr !== null) {
+            $error = $ageErr;
+        } elseif ((float) $min > (float) $max) {
+            $error = 'Minimum age cannot be higher than the maximum age.';
         } else {
-            $stmt = $conn->prepare('INSERT INTO sc_profeciency (scf_RegNo, scf_Name, prof_Group, Section, scf_Description, ProficiencyPic) VALUES (?,?,?,?,?,?)');
-            $stmt->bind_param('ssssss', $code, $name, $group, $section, $desc, $pic);
-            if ($stmt->execute()) {
-                flash_set('success', 'Proficiency added.');
-                header('Location: Proficiencies.php');
-                exit();
+            $uploadErr = null;
+            $uploaded = save_badge_image($_FILES['badge_image'] ?? [], 'badge', $uploadErr);
+            if ($uploadErr !== null) {
+                $error = $uploadErr;
+            } elseif ($uploaded === null && $form['ProficiencyPic'] === '') {
+                $error = 'Upload the proficiency badge image.';
+            } else {
+                if ($uploaded !== null) {
+                    $form['ProficiencyPic'] = $uploaded;
+                }
+                $section = scout_section_name_from_code(scout_section_code_from_name($form['Section']));
+                $form['Section'] = $section;
+                if ($form['scf_Id'] > 0) {
+                    $stmt = $conn->prepare('UPDATE sc_profeciency SET scf_RegNo=?, scf_Name=?, prof_Group=?, Section=?, scf_Description=?, ProficiencyPic=?, age_min_years=NULLIF(?, \'\'), age_max_years=NULLIF(?, \'\') WHERE scf_Id=?');
+                    $stmt->bind_param('ssssssssi', $form['scf_RegNo'], $form['scf_Name'], $form['prof_Group'], $section, $form['scf_Description'], $form['ProficiencyPic'], $min, $max, $form['scf_Id']);
+                } else {
+                    $stmt = $conn->prepare('INSERT INTO sc_profeciency (scf_RegNo, scf_Name, prof_Group, Section, scf_Description, ProficiencyPic, age_min_years, age_max_years) VALUES (?,?,?,?,?,?,NULLIF(?, \'\'),NULLIF(?, \'\'))');
+                    $stmt->bind_param('ssssssss', $form['scf_RegNo'], $form['scf_Name'], $form['prof_Group'], $section, $form['scf_Description'], $form['ProficiencyPic'], $min, $max);
+                }
+                if ($stmt && $stmt->execute()) {
+                    flash_set('success', $form['scf_Id'] > 0 ? 'Proficiency badge updated.' : 'Proficiency badge added.');
+                    header('Location: Proficiencies.php');
+                    exit();
+                }
+                $error = 'Could not save the proficiency badge. The code may already exist.';
+                if ($stmt) {
+                    $stmt->close();
+                }
             }
-            $error = 'Could not save proficiency.';
-            $stmt->close();
         }
     }
 }
 
-$rows = [];
-$res = @$conn->query('SELECT * FROM sc_profeciency ORDER BY Section, prof_Group, scf_Name LIMIT 500');
-if ($res) {
-    while ($row = $res->fetch_assoc()) {
-        $rows[] = $row;
-    }
-    $res->free();
-}
+$rows = fetch_proficiency_catalog($conn);
 ?>
 <!DOCTYPE html>
 <html lang="en">
@@ -53,33 +108,97 @@ if ($res) {
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Proficiency catalogue</title>
     <?php portal_styles('../'); ?>
+    <?php portal_datatable_styles(); ?>
 </head>
 <body class="is-staff">
 <?php include '../components/HeaderNav.php'; ?>
 <div class="container my-4">
-    <div class="ks-page-head"><h2>Proficiency catalogue</h2><a href="AssignProficiency.php" class="btn btn-primary">Assign proficiency</a></div>
+    <div class="ks-page-head">
+        <div>
+            <h2>Proficiency badges</h2>
+            <p class="lede">Each badge belongs to one scout section and has its own eligible age range.</p>
+        </div>
+        <a href="AssignProficiency.php" class="btn btn-primary">Assign badge</a>
+    </div>
     <?php render_flash($flash); ?>
     <?php if ($error): ?><div class="alert alert-danger"><?php echo h($error); ?></div><?php endif; ?>
-    <form method="post" class="ks-sheet row g-2">
+
+    <form method="post" enctype="multipart/form-data" class="ks-sheet">
         <?php echo csrf_field(); ?>
-        <div class="col-md-2"><label class="form-label">Code *</label><input class="form-control" name="scf_RegNo" value="<?php echo h($code); ?>" required></div>
-        <div class="col-md-3"><label class="form-label">Name *</label><input class="form-control" name="scf_Name" value="<?php echo h($name); ?>" required></div>
-        <div class="col-md-2"><label class="form-label">Group</label><input class="form-control" name="prof_Group" value="<?php echo h($group); ?>"></div>
-        <div class="col-md-2"><label class="form-label">Section</label><input class="form-control" name="Section" value="<?php echo h($section); ?>"></div>
-        <div class="col-md-3"><label class="form-label">Image</label><input class="form-control" name="ProficiencyPic" value="<?php echo h($pic); ?>"></div>
-        <div class="col-12"><label class="form-label">Description</label><input class="form-control" name="scf_Description" value="<?php echo h($desc); ?>"></div>
-        <div class="col-12"><button class="btn btn-success" type="submit" name="add_prof" value="1">Add proficiency</button></div>
+        <input type="hidden" name="scf_Id" value="<?php echo (int) $form['scf_Id']; ?>">
+        <input type="hidden" name="current_pic" value="<?php echo h($form['ProficiencyPic']); ?>">
+        <div class="row g-3">
+            <div class="col-md-2">
+                <label class="form-label">Code *</label>
+                <input class="form-control" name="scf_RegNo" value="<?php echo h($form['scf_RegNo']); ?>" required>
+            </div>
+            <div class="col-md-4">
+                <label class="form-label">Name *</label>
+                <input class="form-control" name="scf_Name" value="<?php echo h($form['scf_Name']); ?>" required>
+            </div>
+            <div class="col-md-3">
+                <label class="form-label">Group</label>
+                <input class="form-control" name="prof_Group" value="<?php echo h($form['prof_Group']); ?>" placeholder="Interest, service…">
+            </div>
+            <div class="col-md-3">
+                <label class="form-label">Section *</label>
+                <select class="form-select" name="Section" required>
+                    <?php foreach ($sections as $s): ?>
+                        <option value="<?php echo h($s['name']); ?>" <?php echo sections_match($form['Section'], $s['name']) ? 'selected' : ''; ?>><?php echo h($s['label']); ?></option>
+                    <?php endforeach; ?>
+                </select>
+            </div>
+            <div class="col-md-2">
+                <label class="form-label">Minimum age *</label>
+                <input class="form-control" type="number" name="age_min_years" min="0" max="40" step="0.5" value="<?php echo h($form['age_min_years']); ?>" required>
+            </div>
+            <div class="col-md-2">
+                <label class="form-label">Maximum age *</label>
+                <input class="form-control" type="number" name="age_max_years" min="0" max="40" step="0.5" value="<?php echo h($form['age_max_years']); ?>" required>
+            </div>
+            <div class="col-md-8">
+                <label class="form-label">Description</label>
+                <input class="form-control" name="scf_Description" value="<?php echo h($form['scf_Description']); ?>">
+            </div>
+            <div class="col-12">
+                <label class="form-label">Badge image <?php echo $form['ProficiencyPic'] === '' ? '*' : ''; ?></label>
+                <div class="file-field">
+                    <?php $profPicUrl = badge_web_url($form['ProficiencyPic']); ?>
+                    <img id="profPreview" class="badge-preview" alt="" <?php if ($profPicUrl !== ''): ?>src="<?php echo h($profPicUrl); ?>"<?php else: ?>hidden<?php endif; ?>>
+                    <input type="file" name="badge_image" accept="image/jpeg,image/png,image/webp,image/gif" data-file-preview="#profPreview" <?php echo $form['ProficiencyPic'] === '' ? 'required' : ''; ?>>
+                </div>
+            </div>
+            <div class="col-12 form-security"><?php echo turnstile_widget('proficiency-catalogue'); ?></div>
+            <div class="col-12 ks-auth-actions">
+                <button class="btn btn-success" type="submit" name="save_prof" value="1"><?php echo $form['scf_Id'] ? 'Save badge' : 'Add badge'; ?></button>
+                <?php if ($form['scf_Id']): ?><a class="btn btn-secondary" href="Proficiencies.php">Cancel</a><?php endif; ?>
+            </div>
+        </div>
     </form>
+
     <div class="table-responsive ks-sheet p-0">
-        <table class="table table-striped mb-0">
-            <thead><tr><th>Code</th><th>Name</th><th>Group</th><th>Section</th></tr></thead>
+        <table class="table table-striped mb-0" data-ks-table data-export-title="Proficiency badges" data-page-length="10" data-order-col="3" data-order-dir="asc">
+            <thead>
+            <tr>
+                <th class="no-sort no-export">Badge</th>
+                <th>Code</th>
+                <th>Name</th>
+                <th>Group</th>
+                <th>Section</th>
+                <th>Eligible age</th>
+                <th class="no-print no-export no-sort"></th>
+            </tr>
+            </thead>
             <tbody>
             <?php foreach ($rows as $row): ?>
                 <tr>
+                    <td class="thumb-cell no-export"><?php echo badge_img_html($row['ProficiencyPic'] ?? '', $row['scf_Name']); ?></td>
                     <td><?php echo h($row['scf_RegNo']); ?></td>
                     <td><?php echo h($row['scf_Name']); ?></td>
                     <td><?php echo h($row['prof_Group'] ?? ''); ?></td>
-                    <td><?php echo h($row['Section'] ?? ''); ?></td>
+                    <td><span class="pill"><?php echo h($row['Section'] ?? ''); ?></span></td>
+                    <td data-order="<?php echo (int) ($row['age_min_years'] ?? 0); ?>"><?php echo h(render_age_range($row['age_min_years'] ?? '', $row['age_max_years'] ?? '')); ?></td>
+                    <td class="text-nowrap no-print no-export"><a class="btn btn-sm btn-secondary" href="Proficiencies.php?edit=<?php echo (int) $row['scf_Id']; ?>">Edit</a></td>
                 </tr>
             <?php endforeach; ?>
             </tbody>
@@ -88,6 +207,7 @@ if ($res) {
 </div>
 <?php include '../components/Footer.php'; ?>
 <?php portal_scripts('../'); ?>
+<?php portal_datatable_scripts(); ?>
 </body>
 </html>
 <?php $conn->close(); $conn_wdb->close(); ?>

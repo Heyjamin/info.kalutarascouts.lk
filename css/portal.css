@@ -22,7 +22,7 @@
   --sans: "DM Sans", "Segoe UI", sans-serif;
   --mast: 3.35rem;
   --sidebar: 15rem;
-  --foot: 3.75rem;
+  --foot: 4.6rem;
   --radius: 10px;
   --shadow: 0 12px 32px rgba(63, 28, 99, 0.1);
   --safe-top: env(safe-area-inset-top, 0px);
@@ -49,11 +49,46 @@
   --ks-font-body: var(--sans);
   --ks-nav-h: var(--mast);
   --ks-shadow: var(--shadow);
+  --scroll-size: 8px;
+  --scroll-thumb: rgba(91, 44, 138, 0.28);
+  --scroll-thumb-hover: rgba(91, 44, 138, 0.48);
+  --scroll-track: transparent;
 }
 
 *, *::before, *::after { box-sizing: border-box; }
 
 html { font-size: 15px; }
+
+/* Modern thin scrollbars (Firefox + Chromium/WebKit) */
+html {
+  scrollbar-width: thin;
+  scrollbar-color: var(--scroll-thumb) var(--scroll-track);
+}
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--scroll-thumb) var(--scroll-track);
+}
+*::-webkit-scrollbar {
+  width: var(--scroll-size);
+  height: var(--scroll-size);
+}
+*::-webkit-scrollbar-track {
+  background: var(--scroll-track);
+  border-radius: 999px;
+}
+*::-webkit-scrollbar-thumb {
+  background: var(--scroll-thumb);
+  border-radius: 999px;
+  border: 2px solid transparent;
+  background-clip: padding-box;
+}
+*::-webkit-scrollbar-thumb:hover {
+  background: var(--scroll-thumb-hover);
+  background-clip: padding-box;
+}
+*::-webkit-scrollbar-corner {
+  background: transparent;
+}
 
 body {
   margin: 0;
@@ -320,6 +355,15 @@ body.is-staff .shell {
   padding: 0.85rem 0.65rem 1.25rem;
   overflow: auto;
   border-right: 1px solid rgba(255,255,255,0.06);
+  scrollbar-color: rgba(245, 197, 24, 0.35) transparent;
+}
+.sidebar::-webkit-scrollbar-thumb {
+  background: rgba(245, 197, 24, 0.28);
+  background-clip: padding-box;
+}
+.sidebar::-webkit-scrollbar-thumb:hover {
+  background: rgba(245, 197, 24, 0.5);
+  background-clip: padding-box;
 }
 .sidebar-brand {
   display: flex;
@@ -386,18 +430,21 @@ body.is-staff .shell {
   grid-area: main;
   position: relative;
   overflow: auto;
+  overscroll-behavior: contain;
   padding: 1.35rem 1.5rem 2rem;
-  background: var(--paper);
   isolation: isolate;
+  /* Scrolls with content; image tiles continuously down the full scroll height */
+  background-color: var(--paper);
+  background-image:
+    linear-gradient(rgba(247, 245, 250, 0.86), rgba(247, 245, 250, 0.86)),
+    url("serve_background.php");
+  background-repeat: no-repeat, repeat-y;
+  background-position: center top, center top;
+  background-size: 100% 100%, 100% auto;
+  background-attachment: local, local;
 }
 .content::before {
-  content: "";
-  position: absolute;
-  inset: 0;
-  z-index: 0;
-  pointer-events: none;
-  background: url("serve_background.php") center center / cover no-repeat;
-  opacity: 0.14;
+  display: none;
 }
 .page-wrap {
   position: relative;
@@ -419,15 +466,24 @@ body.is-staff .shell {
 
 .foot {
   grid-area: foot;
-  padding: 0.7rem 1rem;
+  padding: 0.55rem 1rem;
   background: #241236;
   color: rgba(255,255,255,0.65);
   font-size: 0.72rem;
   display: flex;
   flex-wrap: wrap;
-  gap: 0.35rem 1rem;
-  justify-content: space-between;
+  gap: 0.25rem 1rem;
+  justify-content: center;
   align-items: center;
+  text-align: center;
+}
+.foot-center {
+  max-width: 920px;
+  line-height: 1.45;
+}
+.foot-credit {
+  margin-top: 0.15rem;
+  opacity: 0.9;
 }
 .foot a { color: var(--gold); }
 .foot strong { color: #fff; font-weight: 600; }
@@ -499,10 +555,15 @@ body.is-auth {
   min-height: 100vh;
   display: flex;
   flex-direction: column;
-  background:
-    radial-gradient(900px 420px at 10% -10%, rgba(91, 44, 138, 0.22), transparent 55%),
-    radial-gradient(700px 360px at 100% 0%, rgba(245, 197, 24, 0.14), transparent 50%),
-    linear-gradient(165deg, #f4eef9 0%, #f7f5fa 45%, #efe8f6 100%);
+  position: relative;
+  background-color: #efe8f6;
+  background-image:
+    linear-gradient(165deg, rgba(244, 238, 249, 0.88) 0%, rgba(247, 245, 250, 0.9) 45%, rgba(239, 232, 246, 0.92) 100%),
+    url("serve_background.php");
+  background-repeat: no-repeat, no-repeat;
+  background-position: center center, center center;
+  background-size: cover, cover;
+  background-attachment: fixed, fixed;
 }
 .auth-top {
   display: flex;
@@ -521,12 +582,13 @@ body.is-auth {
 .auth-card {
   width: 100%;
   max-width: 26.5rem;
-  background: var(--card);
+  background: rgba(255, 255, 255, 0.96);
   border: 1px solid var(--line);
   border-radius: 14px;
   box-shadow: var(--shadow);
   padding: 1.75rem 1.5rem 1.5rem;
   text-align: center;
+  backdrop-filter: blur(6px);
 }
 .auth-card .brand-mark {
   justify-content: center;
@@ -796,15 +858,7 @@ body.is-auth {
   font-size: 0.78rem;
   font-weight: 500;
 }
-.dash-grid {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 0.9rem;
-  margin-bottom: 1.1rem;
-}
-@media (max-width: 980px) {
-  .dash-grid { grid-template-columns: 1fr; }
-}
+/* Legacy 3-col dash-grid superseded by admin.css .dash-board / .dash-grid */
 .dash-bars {
   list-style: none;
   margin: 0;

@@ -26,6 +26,9 @@ $pageTitles = [
     '/pages/Proficiencies.php' => 'Proficiencies',
     '/pages/AssignAward.php' => 'Assign award',
     '/pages/AssignProficiency.php' => 'Assign proficiency',
+    '/pages/BadgeExaminers.php' => 'Badge examiners',
+    '/pages/Events.php' => 'Events',
+    '/pages/EventAttendance.php' => 'Event attendance',
     '/pages/ScoutReport.php' => 'Scout report',
     '/pages/MyProfile.php' => 'My profile',
 ];
@@ -82,26 +85,45 @@ $noticeCount = count($mastNotices);
         <a class="sidebar-brand" href="/">
             <img src="<?php echo htmlspecialchars(brand_logo_url('192'), ENT_QUOTES, 'UTF-8'); ?>" alt="" width="40" height="40">
             <span>
-                <strong><?php echo htmlspecialchars(brand_product_name(), ENT_QUOTES, 'UTF-8'); ?></strong>
-                <small>Kalutara District</small>
+                <strong>Data Centre</strong>
+                <small>Kalutara District Scouts</small>
             </span>
         </a>
         <nav class="sidebar-nav">
+            <?php
+            $navIco = static function (string $name): string {
+                $icons = [
+                    'dashboard' => '<svg class="nav-ico" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 13h7V4H4v9zm0 7h7v-5H4v5zm9 0h7V11h-7v9zm0-16v5h7V4h-7z"/></svg>',
+                    'scouts' => '<svg class="nav-ico" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/></svg>',
+                    'register' => '<svg class="nav-ico" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 5v14M5 12h14"/></svg>',
+                    'award' => '<svg class="nav-ico" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="8" r="5"/><path d="M8.5 13.5 7 22l5-3 5 3-1.5-8.5"/></svg>',
+                    'badge' => '<svg class="nav-ico" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 2 15 8l6 .9-4.5 4.4L18 20l-6-3.2L6 20l1.5-6.7L3 8.9 9 8z"/></svg>',
+                    'assign' => '<svg class="nav-ico" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>',
+                    'examiner' => '<svg class="nav-ico" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M19 8v6M22 11h-6"/></svg>',
+                    'events' => '<svg class="nav-ico" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/></svg>',
+                    'report' => '<svg class="nav-ico" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M8 13h8M8 17h5"/></svg>',
+                    'external' => '<svg class="nav-ico" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><path d="M15 3h6v6M10 14 21 3"/></svg>',
+                ];
+                return $icons[$name] ?? '';
+            };
+            ?>
             <div class="sidebar-label">Overview</div>
-            <a class="<?php echo $active('/') ? 'is-active' : ''; ?>" href="/">Dashboard</a>
-            <a class="<?php echo $active('/pages/Scout.php') || $active('/pages/UpdateScout.php') || $active('/pages/IssuePin.php') ? 'is-active' : ''; ?>" href="/pages/Scout.php">Scout records</a>
+            <a class="<?php echo $active('/') ? 'is-active' : ''; ?>" href="/"><?php echo $navIco('dashboard'); ?> Dashboard</a>
+            <a class="<?php echo $active('/pages/Scout.php') || $active('/pages/UpdateScout.php') || $active('/pages/IssuePin.php') ? 'is-active' : ''; ?>" href="/pages/Scout.php"><?php echo $navIco('scouts'); ?> Scout records</a>
             <?php if ($canWrite): ?>
                 <div class="sidebar-label">Membership</div>
-                <a class="<?php echo $active('/pages/CreateScout.php') ? 'is-active' : ''; ?>" href="/pages/CreateScout.php">Register scout</a>
+                <a class="<?php echo $active('/pages/CreateScout.php') ? 'is-active' : ''; ?>" href="/pages/CreateScout.php"><?php echo $navIco('register'); ?> Register scout</a>
                 <div class="sidebar-label">Programme</div>
-                <a class="<?php echo $active('/pages/Awards.php') ? 'is-active' : ''; ?>" href="/pages/Awards.php">Award catalogue</a>
-                <a class="<?php echo $active('/pages/Proficiencies.php') ? 'is-active' : ''; ?>" href="/pages/Proficiencies.php">Proficiencies</a>
-                <a class="<?php echo $active('/pages/AssignAward.php') || $active('/pages/AssignProficiency.php') ? 'is-active' : ''; ?>" href="/pages/AssignAward.php">Assign award / badge</a>
+                <a class="<?php echo $active('/pages/Awards.php') ? 'is-active' : ''; ?>" href="/pages/Awards.php"><?php echo $navIco('award'); ?> Award catalogue</a>
+                <a class="<?php echo $active('/pages/Proficiencies.php') ? 'is-active' : ''; ?>" href="/pages/Proficiencies.php"><?php echo $navIco('badge'); ?> Proficiencies</a>
+                <a class="<?php echo $active('/pages/AssignAward.php') || $active('/pages/AssignProficiency.php') ? 'is-active' : ''; ?>" href="/pages/AssignAward.php"><?php echo $navIco('assign'); ?> Assign award / badge</a>
+                <a class="<?php echo $active('/pages/BadgeExaminers.php') ? 'is-active' : ''; ?>" href="/pages/BadgeExaminers.php"><?php echo $navIco('examiner'); ?> Badge examiners</a>
+                <a class="<?php echo $active('/pages/Events.php') || $active('/pages/EventAttendance.php') ? 'is-active' : ''; ?>" href="/pages/Events.php"><?php echo $navIco('events'); ?> Events</a>
             <?php endif; ?>
             <div class="sidebar-label">Reports</div>
-            <a class="<?php echo $active('/pages/ScoutReport.php') ? 'is-active' : ''; ?>" href="/pages/ScoutReport.php">Scout report</a>
+            <a class="<?php echo $active('/pages/ScoutReport.php') ? 'is-active' : ''; ?>" href="/pages/ScoutReport.php"><?php echo $navIco('report'); ?> Scout report</a>
             <div class="sidebar-label">District</div>
-            <a href="<?php echo htmlspecialchars(WDB_LEADERS_URL, ENT_QUOTES, 'UTF-8'); ?>" target="_blank" rel="noopener">Leaders &amp; warrants ↗</a>
+            <a href="<?php echo htmlspecialchars(WDB_LEADERS_URL, ENT_QUOTES, 'UTF-8'); ?>" target="_blank" rel="noopener"><?php echo $navIco('external'); ?> Leaders &amp; warrants</a>
         </nav>
     </aside>
 

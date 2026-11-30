@@ -7,8 +7,10 @@
 **Companion site:** https://wdb.kalutarascouts.lk  
 **Companion code:** `Kalutara_Scout_Warrant_DB/` (reference only; do not modify unless integrating shared assets)
 
-This portal **manages Scout (student) profiles only**.  
-Leader registration, warrants, and Scout Group master data are owned by the Warrant DB app on the same server.
+This portal **manages Scout (student) profiles and programme records**.  
+Leader registration, warrants, and Scout Group master data are owned by the Warrant DB app on the same server. This portal **reads** that schema (see `sql/Leaders_schema.sql`) for staff auth, group pickers, and badge-examiner import.
+
+**Doc version:** 1.1 · **Updated:** 1 December 2026
 
 ---
 
@@ -16,16 +18,16 @@ Leader registration, warrants, and Scout Group master data are owned by the Warr
 
 | Concern | System of record | Database |
 |---------|------------------|----------|
-| Scout (student) profiles, awards, proficiencies, scout PINs | **This portal** | `kalutar1_info` |
+| Scout (student) profiles, awards, proficiencies, scout PINs, badge examiners (local registry) | **This portal** | `kalutar1_info` |
 | Scout leaders, people, warrants, training | Warrant DB | `kalutar1_wdb` |
 | Scout groups (register, logos, school, reg numbers) | Warrant DB | `kalutar1_wdb` |
 | Staff accounts (administrator / operator / viewer) | Warrant DB | `kalutar1_wdb.users` |
 
 **Do not** duplicate leader CRUD or group master CRUD in this portal.  
-**Do** read leaders and groups from `kalutar1_wdb` for dropdowns, labels, and report context.  
-**Do** write scout youth data only into `kalutar1_info`.
+**Do** read leaders, people, warrants/posts, and groups from `kalutar1_wdb` for dropdowns, labels, examiner candidates, and report context.  
+**Do** write scout youth data and the local examiner registry only into `kalutar1_info`.
 
-Legacy UI screenshots under `Scout Data Portal/*.png` describe student flows (report, awards, proficiencies). Leader screens in those images are **out of scope** for this app — use WDB instead.
+Legacy UI screenshots under `Scout Data Portal/*.png` describe student flows (report, awards, proficiencies). Leader **create/edit** screens in those images are **out of scope** for this app — use WDB instead. Registering a WDB leader as a **badge examiner** (local copy) is in scope.
 
 ---
 
@@ -39,8 +41,10 @@ Browser  →  info.kalutarascouts.lk
         ┌────────┴────────┐
         ▼                 ▼
  kalutar1_info        kalutar1_wdb
- (scouts, awards,     (users, leaders,
-  scoutprof, …)        people, scout_groups, …)
+ (scouts, awards,     (users, leaders, people,
+  scoutprof,          warrants, appointment_posts,
+  badge_examiner, …)  scout_groups, …)
+  — see sql/Leaders_schema.sql
         ▲                 ▲
         │                 │
         │            wdb.kalutarascouts.lk
@@ -51,7 +55,7 @@ Browser  →  info.kalutarascouts.lk
 |--------|-------------|
 | Config | `config.php` — two MySQL connections |
 | Scout DB | `kalutar1_info` ← `sql/kalutar1_info.sql` (only SQL dump for this app) |
-| Warrant DB | `kalutar1_wdb` — read staff users, groups, leaders (no schema ownership here) |
+| Warrant DB | `kalutar1_wdb` — read staff users, groups, leaders/people/warrants (no schema ownership here; reference dump `sql/Leaders_schema.sql`) |
 | Theme | Match WDB `public/assets/app.css` tokens and brand |
 | Auth (staff) | Same mechanism as WDB staff sign-in |
 | Auth (scout) | Register number + admin-issued PIN |
@@ -78,7 +82,7 @@ $conn_wdb = new mysqli($servername, $username, $password, 'kalutar1_wdb');
 
 Use `utf8mb4`, prepared statements, Asia/Colombo (`+05:30`) where dates matter. Prefer PDO or mysqli consistently; dual connections must both be available at bootstrap.
 
-**Grants (done):** `kalutar1_scdata` has access to `kalutar1_wdb` as well as `kalutar1_info`. Even if the grant is broad (`GRANT ALL`), **application code must never INSERT/UPDATE/DELETE against `kalutar1_wdb`** — use `$conn_wdb` only for SELECT (staff auth, groups, leaders/people labels). All scout youth writes go through `$conn` → `kalutar1_info`.
+**Grants (done):** `kalutar1_scdata` has access to `kalutar1_wdb` as well as `kalutar1_info`. Even if the grant is broad (`GRANT ALL`), **application code must never INSERT/UPDATE/DELETE against `kalutar1_wdb`** — use `$conn_wdb` only for SELECT (staff auth, groups, leaders/people/warrants for examiner import). All scout youth and local examiner writes go through `$conn` → `kalutar1_info`.
 
 ### 3.2 `kalutar1_info` — scout youth data only
 
@@ -132,14 +136,39 @@ It **only** alters `kalutar1_info`. It does **not** modify `kalutar1_wdb`.
 
 ### 3.3 `kalutar1_wdb` — bind only (read)
 
-From Warrant DB schema (`Kalutara_Scout_Warrant_DB/database/schema.sql`):
+Canonical reference: **`sql/Leaders_schema.sql`** (Warrant Register tables for `kalutar1_wdb`).
 
 | Table | Use in Scout Data Portal |
 |--------|---------------------------|
 | `users` | Staff sign-in (`username`, `password_hash`, `role`, `is_active`, `activated_at`) |
 | `scout_groups` | Group dropdown / labels (`id`, `name`, `registration_number`, `school_or_institute`, `is_active`, …) |
-| `leaders` + `people` | Optional “created by / verified by” display; never edit |
-| `scout_sections` | Section catalogue if youth sections align; else keep local `scoutsection` |
+| `leaders` | Examiner candidate key (`id` → local `badge_examiner.wdb_leader_id`; `person_id`, `registration_number`, `scout_group_id`, `is_active`) |
+| `people` | Name + contact via `leaders.person_id` (`full_name`, `phone`, `email`, `address`) |
+| `warrants` | Active warrant number (`warrant_number`, `status = 'active'`, `appointment_post_id`, `scout_group_id`) |
+| `appointment_posts` | Warrant appointment title (e.g. Scout Leader) used for examiner eligibility |
+| `leader_district_appointments` + `district_posts` | Current district posts (retired_on IS NULL) for District Officer / commissioner eligibility |
+| `scout_sections` | Optional cross-check; youth portal prefers local `scoutsection` |
+
+#### Examiner candidate field mapping
+
+| Portal examiner field | WDB source |
+|-----------------------|------------|
+| `wdb_leader_id` | `leaders.id` |
+| `full_name` | `people.full_name` |
+| `warrant_no` | `warrants.warrant_number` (fallback `leaders.registration_number`) |
+| `position_name` | `appointment_posts.name` and/or `district_posts.name` |
+| `group_name` / `school_name` | `scout_groups` via `leaders.scout_group_id` (or warrant group) |
+| `address` / `contact_number` / `email_address` | `people.address` / `people.phone` / `people.email` |
+
+Implementation: `includes/examiners.php` (`fetch_wdb_examiner_candidates*`). Eligible positions: Scout Leader / Group Scout Leader / District Officer / District (Scout) Commissioner / ADC — **not** Assistant Scout Leader. Manual registration is allowed when WDB import returns no rows (`wdb_leader_id` may be NULL).
+
+### 3.4 Local examiner + programme bind columns (`kalutar1_info`)
+
+| Table / columns | Purpose |
+|-----------------|---------|
+| `badge_examiner` | Local registry of examiners (optional `wdb_leader_id` unique when set) |
+| `badge_examiner_proficiency` | Which proficiency catalogue ids an examiner may assess |
+| `scoutaward` / `scoutprof` examiner_* | Snapshot of examiner id/name/position/warrant on each pass |
 
 ---
 
@@ -186,9 +215,9 @@ Reference: `Kalutara_Scout_Warrant_DB/app/Auth/Authenticator.php` + `PasswordHas
 
 | WDB `users.role` | Portal capability |
 |------------------|-------------------|
-| `administrator` | Full scout CRUD, catalogs, issue/reset PIN, assign awards/proficiencies |
-| `operator` | Register/edit scouts, assign awards/proficiencies, view reports |
-| `viewer` | Read-only scout lists and reports |
+| `administrator` | Full scout CRUD, catalogs, badge examiners, issue/reset PIN, assign awards/proficiencies |
+| `operator` | Register/edit scouts, register examiners, assign awards/proficiencies, view reports |
+| `viewer` | Read-only scout lists, dashboard, and reports |
 
 **Do not** maintain a separate staff password table in `kalutar1_info`. One district staff account signs into WDB and into this portal with the same credentials.
 
@@ -240,10 +269,11 @@ Research inputs: SLSA Youth Programme 2021 (sections + progressive awards), Scou
 | Section picker | Local `scoutsection` (SLSA youth ages) |
 | Guardians | Manage `scout_guardian` (primary + emergency) |
 | Award / proficiency catalogs | `sc_award` / `sc_profeciency` |
-| Assign award / proficiency | Insert earned rows; age string `Y Years M Months D Days` |
-| Scout report | By reg no; print-ready youth record |
+| Badge examiners | Register from WDB leaders mapping or manual form; edit contacts / badge links |
+| Assign award / proficiency | Insert earned rows with required examiner; age string `Y Years M Months D Days` |
+| Scout report | By reg no; print-ready youth record (incl. examiner + camping nights) |
 | Issue / reset scout PIN | Admin/operator; show once |
-| Leaders / groups manage | **Link out** to `https://wdb.kalutarascouts.lk` |
+| Leaders / groups manage | **Link out** to `https://wdb.kalutarascouts.lk` (CRUD stays in WDB) |
 
 ### 6.3 Staff — professional (added)
 
@@ -258,7 +288,8 @@ Research inputs: SLSA Youth Programme 2021 (sections + progressive awards), Scou
 | **Events + attendance + camp nights** | Programme delivery; supports camping-night award rules | `scout_event`, `scout_attendance` |
 | **Activity / audit log** | Accountability for youth data changes | `scout_activity_log` |
 | **CSV roster import / export** | Census & bulk group updates; data quality | `scout_import_batch` + export UI |
-| **District census dashboard** | Counts by section, group, gender, award tier, census year | Queries on `scout` + WDB group names |
+| **Analytics dashboard** | Section KPIs, Chart.js trends/distribution, activity feeds, membership calendar (Joins / Awards / Badges) | Queries on `scout`, `scoutaward`, `scoutprof`, logs + WDB group count |
+| **Badge examiner registry** | Every award/badge pass names a Scout Leader or District Officer | `badge_examiner` (+ WDB read map) |
 | **Age-band alerts** | Flag scouts near section age limits | `scoutsection` age min/max + DOB |
 | **Highest award auto-suggest** | Keep `sc_highestAwd` consistent with `scoutaward` | App logic |
 | **Printable individual + group reports** | ADC / Group Leader packs | Report templates |
@@ -268,7 +299,7 @@ Research inputs: SLSA Youth Programme 2021 (sections + progressive awards), Scou
 
 - Anything that **writes** to `kalutar1_wdb`  
 - Warrant inquiry, warrant PDF, HQ custody  
-- Leader create/edit/training  
+- Leader create/edit/training **in WDB** (local examiner registry is allowed)  
 - Scout group create/edit/logos/certificates  
 - Staff account create (done in WDB)  
 - Full medical record storage / EHR  
@@ -290,16 +321,16 @@ Folder: `Scout Data Portal/`
 | `(17)` | New scout registration (student) |
 | `(18)(19)` | Assign award / proficiency to scout |
 
-Navigation (staff), after WDB theme:
+Navigation (staff):
 
-- Home  
-- Scouts (list)  
-- Register Scout  
-- Awards catalog / Add award  
-- Proficiencies catalog / Add proficiency  
-- Assign award / Assign proficiency  
+- Dashboard  
+- Scout records  
+- Register scout  
+- Award catalogue / Proficiencies  
+- Assign award / badge  
+- Badge examiners  
+- Events  
 - Scout report  
-- Issue PIN (on scout record)  
 - Open Leaders app (external link to WDB)  
 - Sign out  
 
@@ -348,9 +379,10 @@ Scout nav: Profile / Report only + Sign out.
 2. Lifecycle archive UI (status filters; restore).  
 3. Section history on promote/transfer.  
 4. Events + attendance (camping nights).  
-5. Audit log writes on create/update/PIN/award.  
-6. Census dashboard + CSV import/export.  
-7. Age-band alerts near section limits.
+5. Audit log writes on create/update/PIN/award/examiner.  
+6. Analytics dashboard (charts + membership calendar) + CSV import/export.  
+7. Age-band alerts near section limits.  
+8. Badge examiner registry bound to `sql/Leaders_schema.sql` read path; required examiner on award/proficiency assign.
 
 ---
 
@@ -403,7 +435,8 @@ Junior/Senior labels are retired for new data (map historically into Scout/`SC` 
 - Staff session cannot use scout PIN routes as a shortcut without role checks.  
 - Secrets (DB passwords, optional `PIN_ENCRYPTION_KEY`) in server env / untracked config — not in git.  
 - Prepared statements everywhere; htmlspecialchars on output.  
-- Optional Cloudflare Turnstile on scout PIN form (WDB already uses it on public forms).
+- Cloudflare Turnstile + CSRF (`form_guard`) on staff state-changing forms (login, examiners, assigns) and scout PIN where configured.  
+- Content-Security-Policy allows `'self'`, Cloudflare Turnstile, jQuery, Google Fonts, and `cdn.jsdelivr.net` (Tom Select / Chart.js fallback). Chart.js is also vendored at `js/vendor/chart.umd.min.js`.
 
 ---
 
@@ -414,8 +447,8 @@ Junior/Senior labels are retired for new data (map historically into Scout/`SC` 
 3. Deploy dual-config `config.php` (same user, two connections).  
 4. Run `sql/kalutar1_info.sql` on **`kalutar1_info` only** (drops leader/staff tables; adds youth feature schema). **Do not run against `kalutar1_wdb`.**  
 5. Align UI with WDB theme assets.  
-6. Verify: staff login with a WDB administrator account; group dropdown lists WDB groups; scout PIN opens only that scout’s report.  
-7. Leave leader management on `https://wdb.kalutarascouts.lk`.  
+6. Verify: staff login with a WDB administrator account; group dropdown lists WDB groups; badge examiners import maps per `sql/Leaders_schema.sql`; scout PIN opens only that scout’s report.  
+7. Leave leader **CRUD** on `https://wdb.kalutarascouts.lk`.  
 8. Confirm `SHOW TABLES` in `kalutar1_info` no longer lists `users`, `sc_master`, `sc_grouplist`.
 
 ---
@@ -425,25 +458,28 @@ Junior/Senior labels are retired for new data (map historically into Scout/`SC` 
 | Document / path | Why |
 |-----------------|-----|
 | `SRS.md` | Software requirements (what the portal must do) |
+| `sql/Leaders_schema.sql` | Warrant DB table reference for read-bind / examiner mapping |
+| `sql/kalutar1_info.sql` | Scout youth schema dump for this portal |
+| `includes/examiners.php` | Examiner schema ensure + WDB candidate fetch |
+| `js/portal-calendar.js` | Membership calendar (month/year pickers + event flags) |
+| `js/vendor/chart.umd.min.js` | Local Chart.js for dashboard analytics |
 | `Kalutara_Scout_Warrant_DB/README.md` | Hosting, roles, PIN behaviour |
 | `Kalutara_Scout_Warrant_DB/Docs/Spec.md` | WDB technical contract |
 | `Kalutara_Scout_Warrant_DB/Docs/SRS.md` | WDB requirements |
 | `Kalutara_Scout_Warrant_DB/public/assets/app.css` | Theme tokens |
 | `Kalutara_Scout_Warrant_DB/app/Auth/*` | Staff auth mechanism |
 | `Kalutara_Scout_Warrant_DB/app/Security/OwnerPinCipher.php` | PIN encryption pattern |
-| `Kalutara_Scout_Warrant_DB/database/schema.sql` | `users`, `scout_groups`, `leaders`, `people` |
-| `sql/kalutar1_info.sql` | Scout youth schema dump for this portal |
 | `Scout Data Portal/*.png` | Student UI field/flow references |
 
 ---
 
 ## 13. Summary
 
-The Scout Data Portal becomes the **youth scout membership system**:
+The Scout Data Portal is the **youth scout membership system**:
 
-1. **Looks like** the Warrant / Leaders app (shared theme).  
+1. **Branded** as Kalutara District Data Centre (purple/gold).  
 2. **Authenticates staff like** the Warrant app (`kalutar1_wdb.users` + Argon2id/password_verify).  
-3. **Reads groups (and leader context) from** `kalutar1_wdb` — **never writes WDB**.  
-4. **Stores only scout student data in** `kalutar1_info` (run `sql/kalutar1_info.sql` to update).  
+3. **Reads groups and leader/warrant context from** `kalutar1_wdb` using `sql/Leaders_schema.sql` — **never writes WDB**.  
+4. **Stores youth + local examiner data in** `kalutar1_info` (run `sql/kalutar1_info.sql` to update).  
 5. **Lets each scout sign in** with registration number + admin-issued PIN.  
-6. **Adds professional roster features:** guardians, consents, lifecycle archive, section history, events/attendance, audit log, census/CSV, SLSA award path.
+6. **Programme features:** awards/proficiencies with required examiners, events/attendance, guardians/consent/lifecycle, audit logs, analytics dashboard + membership calendar.

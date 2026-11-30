@@ -1,61 +1,93 @@
 <?php
-session_start();
-require_once __DIR__ . '/../config.php';
-require_once __DIR__ . '/../includes/auth.php';
-require_once __DIR__ . '/../includes/helpers.php';
-require_once __DIR__ . '/../includes/portal_assets.php';
+require_once __DIR__ . '/../includes/bootstrap.php';
 
 require_writer($conn);
 
 $flash = flash_pull();
 $error = '';
-$reg = trim($_GET['reg'] ?? '');
-$prof = '';
-$date = date('Y-m-d');
+$reg = request_string('sc_RegNo', 80);
+if ($reg === '') {
+    $reg = request_string('reg', 80, 'GET');
+}
+$profId = request_int('scf_Id', 0);
+$date = request_date('CompleteDate');
+if ($date === '' && $_SERVER['REQUEST_METHOD'] !== 'POST') {
+    $date = date('Y-m-d');
+}
+$scout = null;
 
-$names = [];
-$res = @$conn->query('SELECT scf_Name FROM sc_profeciency WHERE COALESCE(is_active,1)=1 ORDER BY scf_Name');
-if ($res) {
-    while ($row = $res->fetch_assoc()) {
-        $names[] = $row['scf_Name'];
+if ($reg !== '') {
+    $s = $conn->prepare('SELECT * FROM scout WHERE sc_RegNo = ? LIMIT 1');
+    $s->bind_param('s', $reg);
+    $s->execute();
+    $scout = $s->get_result()->fetch_assoc();
+    $s->close();
+    if (!$scout && $_SERVER['REQUEST_METHOD'] !== 'POST') {
+        $error = 'No scout found for that registration number.';
     }
-    $res->free();
 }
 
+$catalog = fetch_proficiency_catalog($conn);
+ensure_examiner_schema($conn);
+$examiners = fetch_registered_examiners($conn, true);
+$examinerId = request_int('examiner_id', 0);
+
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
-    if (!csrf_verify()) {
-        $error = 'Invalid security token.';
+    $guardError = null;
+    if (!form_guard('assign-proficiency', $guardError)) {
+        $error = $guardError ?? 'Security check failed.';
     } else {
-        $reg = trim($_POST['sc_RegNo'] ?? '');
-        $prof = trim($_POST['scpr_Name'] ?? '');
-        $date = trim($_POST['CompleteDate'] ?? '');
-        if ($reg === '' || $prof === '' || !valid_date($date) || $date === '') {
-            $error = 'Registration number, proficiency, and date are required.';
+        $reg = request_string('sc_RegNo', 80);
+        $profId = request_int('scf_Id', 0);
+        $examinerId = request_int('examiner_id', 0);
+        $dateRaw = request_string('CompleteDate', 10);
+        $date = request_date('CompleteDate');
+        if ($dateRaw !== '' && $date === '') {
+            $error = 'Passed date is invalid.';
+        }
+        $exam = $error === '' ? examiner_bind_payload($conn, $examinerId) : null;
+        if ($error === '' && !$exam) {
+            $error = 'Select a registered badge examiner (Scout Leader or District Officer).';
+        }
+        $check = $error !== '' ? ['error' => $error, 'scout' => [], 'item' => [], 'age' => '', 'age_years' => null] : validate_proficiency_assignment($conn, $reg, $profId, $date);
+        if ($check['error'] !== null) {
+            $error = $check['error'];
+            $scout = $check['scout'] ?: $scout;
         } else {
-            $s = $conn->prepare('SELECT sc_DOB FROM scout WHERE sc_RegNo = ? LIMIT 1');
-            $s->bind_param('s', $reg);
-            $s->execute();
-            $scout = $s->get_result()->fetch_assoc();
-            $s->close();
-            if (!$scout) {
-                $error = 'Scout not found.';
+            $name = (string) $check['item']['scf_Name'];
+            $age = $check['age'];
+            $years = $check['age_years'];
+            $yearsSql = $years === null ? '' : number_format($years, 2, '.', '');
+            $by = current_username();
+            $exId = (int) $exam['examiner_id'];
+            $exLeader = (int) $exam['examiner_leader_id'];
+            $exName = $exam['examiner_name'];
+            $exPos = $exam['examiner_position'];
+            $exWarrant = $exam['examiner_warrant'];
+            if (column_exists($conn, 'scoutprof', 'examiner_id')) {
+                $stmt = $conn->prepare('INSERT INTO scoutprof (sc_RegNo, scpr_Name, CompleteDate, age, age_years, recorded_by, examiner_id, examiner_leader_id, examiner_name, examiner_position, examiner_warrant)
+                    VALUES (?,?,?,?,NULLIF(?, \'\'),?,?,?,?,?,?)');
+                $stmt->bind_param('ssssssiisss', $reg, $name, $date, $age, $yearsSql, $by, $exId, $exLeader, $exName, $exPos, $exWarrant);
+            } elseif (column_exists($conn, 'scoutprof', 'age_years') && column_exists($conn, 'scoutprof', 'recorded_by')) {
+                $stmt = $conn->prepare('INSERT INTO scoutprof (sc_RegNo, scpr_Name, CompleteDate, age, age_years, recorded_by) VALUES (?,?,?,?,NULLIF(?, \'\'),?)');
+                $stmt->bind_param('ssssss', $reg, $name, $date, $age, $yearsSql, $by);
             } else {
-                $age = age_at_date($scout['sc_DOB'] ?? '', $date);
-                $by = current_username();
-                if (column_exists($conn, 'scoutprof', 'recorded_by')) {
-                    $stmt = $conn->prepare('INSERT INTO scoutprof (sc_RegNo, scpr_Name, CompleteDate, age, recorded_by) VALUES (?,?,?,?,?)');
-                    $stmt->bind_param('sssss', $reg, $prof, $date, $age, $by);
-                } else {
-                    $stmt = $conn->prepare('INSERT INTO scoutprof (sc_RegNo, scpr_Name, CompleteDate, age) VALUES (?,?,?,?)');
-                    $stmt->bind_param('ssss', $reg, $prof, $date, $age);
-                }
-                if ($stmt->execute()) {
-                    log_scout_activity($conn, $reg, 'prof.add', 'Proficiency assigned: ' . $prof);
-                    flash_set('success', 'Proficiency assigned.');
-                    header('Location: ScoutReport.php?reg=' . urlencode($reg));
-                    exit();
-                }
-                $error = 'Could not assign proficiency.';
+                $stmt = $conn->prepare('INSERT INTO scoutprof (sc_RegNo, scpr_Name, CompleteDate, age) VALUES (?,?,?,?)');
+                $stmt->bind_param('ssss', $reg, $name, $date, $age);
+            }
+            if ($stmt && $stmt->execute()) {
+                log_scout_activity($conn, $reg, 'prof.add', 'Proficiency assigned: ' . $name . ' (examiner: ' . $exName . ')', [
+                    'passed' => $date,
+                    'age' => $age,
+                    'examiner' => $exName,
+                    'examiner_position' => $exPos,
+                ]);
+                flash_set('success', 'Proficiency badge recorded with examiner ' . $exName . '.');
+                header('Location: ScoutReport.php?reg=' . urlencode($reg));
+                exit();
+            }
+            $error = 'Could not assign the proficiency badge.';
+            if ($stmt) {
                 $stmt->close();
             }
         }
@@ -72,32 +104,77 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 </head>
 <body class="is-staff">
 <?php include '../components/HeaderNav.php'; ?>
-<div class="container my-4" style="max-width:560px;">
-    <div class="ks-page-head"><h2>Assign proficiency</h2><a href="Proficiencies.php" class="btn btn-secondary">Catalogue</a></div>
+<div class="container my-4" style="max-width:760px;">
+    <div class="ks-page-head">
+        <div>
+            <h2>Assign proficiency badge</h2>
+            <p class="lede">A scout can receive only one proficiency badge in any 7-day week, inside that badge's age range, and only when passed by a registered Scout Leader or District Officer.</p>
+        </div>
+        <div>
+            <a href="BadgeExaminers.php" class="btn btn-secondary">Badge examiners</a>
+            <a href="Proficiencies.php" class="btn btn-secondary">Catalogue</a>
+        </div>
+    </div>
     <?php render_flash($flash); ?>
     <?php if ($error): ?><div class="alert alert-danger"><?php echo h($error); ?></div><?php endif; ?>
-    <form method="post" class="ks-sheet">
-        <?php echo csrf_field(); ?>
-        <div class="mb-3">
-            <label class="form-label">Scout registration number *</label>
-            <input class="form-control" name="sc_RegNo" value="<?php echo h($reg); ?>" required>
+
+    <form method="get" class="ks-sheet row g-2 align-items-end">
+        <div class="col-md-6">
+            <label class="form-label" for="lookup">Scout registration number</label>
+            <input class="form-control" id="lookup" name="reg" value="<?php echo h($reg); ?>" required>
         </div>
-        <div class="mb-3">
-            <label class="form-label">Proficiency *</label>
-            <select class="form-select" name="scpr_Name" required>
-                <option value="">Select…</option>
-                <?php foreach ($names as $n): ?>
-                    <option value="<?php echo h($n); ?>" <?php echo $prof === $n ? 'selected' : ''; ?>><?php echo h($n); ?></option>
-                <?php endforeach; ?>
-            </select>
-        </div>
-        <div class="mb-3">
-            <label class="form-label">Completion date *</label>
-            <input type="date" class="form-control" name="CompleteDate" value="<?php echo h($date); ?>" required>
-        </div>
-        <button class="btn btn-primary" type="submit">Assign</button>
-        <a class="btn btn-secondary" href="AssignAward.php">Assign award</a>
+        <div class="col-md-3"><button class="btn btn-secondary" type="submit">Load scout</button></div>
     </form>
+
+    <?php if ($scout): ?>
+        <form method="post" class="ks-sheet">
+            <?php echo csrf_field(); ?>
+            <input type="hidden" name="sc_RegNo" value="<?php echo h($scout['sc_RegNo']); ?>">
+            <p><strong><?php echo h(trim($scout['sc_firstName'] . ' ' . $scout['sc_lastName'])); ?></strong>
+                · <?php echo h($scout['sc_RegNo']); ?>
+                · <span class="pill"><?php echo h($scout['sc_Section'] ?? ''); ?></span></p>
+            <div class="mb-3">
+                <label class="form-label">Proficiency badge *</label>
+                <select class="form-select" name="scf_Id" required>
+                    <option value="">Select a badge in this section…</option>
+                    <?php foreach ($catalog as $row):
+                        if ((int) ($row['is_active'] ?? 1) !== 1) {
+                            continue;
+                        }
+                        if (!sections_match((string) ($scout['sc_Section'] ?? ''), (string) ($row['Section'] ?? ''))) {
+                            continue;
+                        }
+                        $label = $row['scf_Name'] . ' · ' . render_age_range($row['age_min_years'] ?? '', $row['age_max_years'] ?? '');
+                    ?>
+                        <option value="<?php echo (int) $row['scf_Id']; ?>" <?php echo $profId === (int) $row['scf_Id'] ? 'selected' : ''; ?>><?php echo h($label); ?></option>
+                    <?php endforeach; ?>
+                </select>
+            </div>
+            <div class="mb-3">
+                <label class="form-label">Passed date *</label>
+                <input type="date" class="form-control" name="CompleteDate" value="<?php echo h($date); ?>" required>
+            </div>
+            <div class="mb-3">
+                <label class="form-label">Badge examiner *</label>
+                <select class="form-select" name="examiner_id" required>
+                    <option value="">Select Scout Leader / District Officer…</option>
+                    <?php foreach ($examiners as $ex): ?>
+                        <option value="<?php echo (int) $ex['id']; ?>" <?php echo $examinerId === (int) $ex['id'] ? 'selected' : ''; ?>>
+                            <?php echo h(examiner_option_label($ex)); ?>
+                        </option>
+                    <?php endforeach; ?>
+                </select>
+                <?php if (!$examiners): ?>
+                    <p class="hint">No examiners registered yet. <a href="BadgeExaminers.php">Register from leaders database</a>.</p>
+                <?php endif; ?>
+            </div>
+            <div class="form-security"><?php echo turnstile_widget('assign-proficiency'); ?></div>
+            <div class="ks-auth-actions">
+                <button class="btn btn-primary" type="submit">Record badge</button>
+                <a class="btn btn-secondary" href="AssignAward.php?reg=<?php echo urlencode($scout['sc_RegNo']); ?>">Assign award</a>
+            </div>
+        </form>
+    <?php endif; ?>
 </div>
 <?php include '../components/Footer.php'; ?>
 <?php portal_scripts('../'); ?>

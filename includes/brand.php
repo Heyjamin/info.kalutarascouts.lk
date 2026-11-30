@@ -48,7 +48,7 @@ function brand_org_name(): string
 
 function brand_product_name(): string
 {
-    return 'Scouts Data Portal';
+    return 'Administration Data Centre';
 }
 
 /** Inline logo + title for mast / auth */

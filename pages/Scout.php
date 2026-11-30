@@ -1,9 +1,5 @@
 <?php
-session_start();
-require_once __DIR__ . '/../config.php';
-require_once __DIR__ . '/../includes/auth.php';
-require_once __DIR__ . '/../includes/helpers.php';
-require_once __DIR__ . '/../includes/portal_assets.php';
+require_once __DIR__ . '/../includes/bootstrap.php';
 
 require_staff();
 $role = app_role();
@@ -11,20 +7,25 @@ $canEdit = role_can_write($role);
 $isAdmin = role_is_admin($role);
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['archive_scout_id']) && $canEdit) {
-    if (!csrf_verify()) {
-        flash_set('danger', 'Invalid security token.');
+    $guardError = null;
+    if (!form_guard('archive-scout', $guardError)) {
+        flash_set('danger', $guardError ?? 'Security check failed.');
     } else {
-        $sid = (int) $_POST['archive_scout_id'];
-        $stmt = $conn->prepare("UPDATE scout SET sc_status = 0, membership_status = 'left', left_date = COALESCE(left_date, CURDATE()), archived_at = NOW(), sc_updatedBy = ? WHERE sc_Id = ?");
-        if ($stmt) {
-            $by = current_username();
-            $stmt->bind_param('si', $by, $sid);
-            if ($stmt->execute()) {
-                flash_set('success', 'Scout archived (history kept).');
-            } else {
-                flash_set('danger', 'Could not archive scout.');
+        $sid = request_int('archive_scout_id', 0);
+        if ($sid <= 0) {
+            flash_set('danger', 'Invalid scout record.');
+        } else {
+            $stmt = $conn->prepare("UPDATE scout SET sc_status = 0, membership_status = 'left', left_date = COALESCE(left_date, CURDATE()), archived_at = NOW(), sc_updatedBy = ? WHERE sc_Id = ?");
+            if ($stmt) {
+                $by = current_username();
+                $stmt->bind_param('si', $by, $sid);
+                if ($stmt->execute()) {
+                    flash_set('success', 'Scout archived (history kept).');
+                } else {
+                    flash_set('danger', 'Could not archive scout.');
+                }
+                $stmt->close();
             }
-            $stmt->close();
         }
     }
     header('Location: Scout.php');
@@ -32,8 +33,17 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['archive_scout_id']) &
 }
 
 $flash = flash_pull();
-$q = trim($_GET['q'] ?? '');
-$statusFilter = trim($_GET['status'] ?? 'active');
+$q = request_string('q', 100, 'GET');
+$statusFilter = request_enum('status', ['active', 'all', 'inactive', 'transferred', 'aged_out', 'left'], 'active', 'GET');
+$sectionOptions = scout_section_filter_options();
+$sectionFilter = request_enum('section', array_keys($sectionOptions), 'all', 'GET');
+$groups = fetch_wdb_groups($conn_wdb, false);
+$groupIds = ['all'];
+foreach ($groups as $g) {
+    $groupIds[] = (string) (int) $g['id'];
+}
+$groupFilter = request_enum('group', $groupIds, 'all', 'GET');
+$hasWdbGroupCol = column_exists($conn, 'scout', 'wdb_group_id');
 
 $scouts = [];
 $loadError = '';
@@ -49,6 +59,45 @@ if ($statusFilter === 'active') {
     $sql .= " AND membership_status = ?";
     $types .= 's';
     $params[] = $statusFilter;
+}
+
+$sectionValues = scout_section_filter_values($sectionFilter);
+if (count($sectionValues) === 1) {
+    $sql .= " AND sc_Section = ?";
+    $types .= 's';
+    $params[] = $sectionValues[0];
+} elseif (count($sectionValues) > 1) {
+    $placeholders = implode(',', array_fill(0, count($sectionValues), '?'));
+    $sql .= " AND sc_Section IN ($placeholders)";
+    $types .= str_repeat('s', count($sectionValues));
+    foreach ($sectionValues as $sv) {
+        $params[] = $sv;
+    }
+}
+
+if ($groupFilter !== 'all') {
+    $gid = (int) $groupFilter;
+    $groupName = '';
+    foreach ($groups as $g) {
+        if ((int) $g['id'] === $gid) {
+            $groupName = (string) $g['name'];
+            break;
+        }
+    }
+    if ($hasWdbGroupCol && $groupName !== '') {
+        $sql .= ' AND (wdb_group_id = ? OR sc_Group = ?)';
+        $types .= 'is';
+        $params[] = $gid;
+        $params[] = $groupName;
+    } elseif ($hasWdbGroupCol) {
+        $sql .= ' AND wdb_group_id = ?';
+        $types .= 'i';
+        $params[] = $gid;
+    } elseif ($groupName !== '') {
+        $sql .= ' AND sc_Group = ?';
+        $types .= 's';
+        $params[] = $groupName;
+    }
 }
 
 if ($q !== '') {
@@ -84,6 +133,7 @@ if ($stmt) {
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Scout Records</title>
     <?php portal_styles('../'); ?>
+    <?php portal_datatable_styles(); ?>
 </head>
 <body class="is-staff">
 <?php include '../components/HeaderNav.php'; ?>
@@ -98,11 +148,32 @@ if ($stmt) {
     <?php if ($loadError): ?><div class="alert alert-danger"><?php echo h($loadError); ?></div><?php endif; ?>
 
     <form class="ks-sheet row g-2 align-items-end" method="get">
-        <div class="col-md-5">
+        <div class="col-md-3">
             <label class="form-label" for="q">Search</label>
             <input class="form-control" type="search" name="q" id="q" value="<?php echo h($q); ?>" placeholder="Name, reg no, group…">
         </div>
         <div class="col-md-3">
+            <label class="form-label" for="group">Group</label>
+            <select class="form-select" name="group" id="group">
+                <option value="all" <?php echo $groupFilter === 'all' ? 'selected' : ''; ?>>All groups</option>
+                <?php foreach ($groups as $g): ?>
+                    <option value="<?php echo (int) $g['id']; ?>" <?php echo $groupFilter === (string) (int) $g['id'] ? 'selected' : ''; ?>>
+                        <?php echo h(wdb_group_option_label($g)); ?>
+                    </option>
+                <?php endforeach; ?>
+            </select>
+        </div>
+        <div class="col-md-2">
+            <label class="form-label" for="section">Section</label>
+            <select class="form-select" name="section" id="section">
+                <?php foreach ($sectionOptions as $value => $label): ?>
+                    <option value="<?php echo h($value); ?>" <?php echo $sectionFilter === $value ? 'selected' : ''; ?>>
+                        <?php echo h($label); ?>
+                    </option>
+                <?php endforeach; ?>
+            </select>
+        </div>
+        <div class="col-md-2">
             <label class="form-label" for="status">Status</label>
             <select class="form-select" name="status" id="status">
                 <option value="active" <?php echo $statusFilter === 'active' ? 'selected' : ''; ?>>Active</option>
@@ -112,14 +183,21 @@ if ($stmt) {
                 <?php endforeach; ?>
             </select>
         </div>
-        <div class="col-md-4">
+        <div class="col-md-2">
             <button class="btn btn-primary" type="submit">Filter</button>
             <a class="btn btn-secondary" href="Scout.php">Reset</a>
         </div>
     </form>
 
+    <?php if ($canEdit): ?>
+        <div class="ks-sheet form-security" id="archiveHumanCheck">
+            <p class="hint" style="margin-top:0;">Complete human verification once, then use Archive on a scout row.</p>
+            <?php echo turnstile_widget('archive-scout'); ?>
+        </div>
+    <?php endif; ?>
+
     <div class="table-responsive ks-sheet p-0">
-        <table class="table table-striped mb-0">
+        <table class="table table-striped mb-0" data-ks-table data-export-title="Scout records" data-page-length="10" data-order-col="2" data-order-dir="asc">
             <thead>
             <tr>
                 <th>Reg. No</th>
@@ -128,28 +206,25 @@ if ($stmt) {
                 <th>Section</th>
                 <th>Group</th>
                 <th>Status</th>
-                <th class="no-print">Actions</th>
+                <th class="no-print no-export no-sort">Actions</th>
             </tr>
             </thead>
             <tbody>
-            <?php if (!$scouts): ?>
-                <tr><td colspan="7" class="text-center text-muted py-4">No scouts found.</td></tr>
-            <?php endif; ?>
             <?php foreach ($scouts as $row): ?>
                 <tr>
                     <td><?php echo h($row['sc_RegNo']); ?></td>
                     <td><?php echo h($row['sc_firstName'] . ' ' . $row['sc_lastName']); ?></td>
-                    <td><?php echo h(fmt_date($row['sc_DOB'])); ?></td>
+                    <td data-order="<?php echo h($row['sc_DOB'] ?? ''); ?>"><?php echo h(fmt_date($row['sc_DOB'])); ?></td>
                     <td><?php echo h($row['sc_Section']); ?></td>
                     <td><?php echo h($row['sc_Group']); ?></td>
                     <td><?php echo h($row['membership_status']); ?></td>
-                    <td class="no-print text-nowrap">
+                    <td class="no-print no-export text-nowrap">
                         <a class="btn btn-sm btn-secondary" href="ScoutReport.php?reg=<?php echo urlencode($row['sc_RegNo']); ?>">Report</a>
                         <?php if ($canEdit): ?>
                             <a class="btn btn-sm btn-primary" href="UpdateScout.php?id=<?php echo (int) $row['sc_Id']; ?>">Edit</a>
                             <a class="btn btn-sm btn-warning" href="IssuePin.php?id=<?php echo (int) $row['sc_Id']; ?>">PIN</a>
                             <?php if ((int) $row['sc_status'] === 1): ?>
-                                <form method="post" class="d-inline" onsubmit="return confirm('Archive this scout? History is kept.');">
+                                <form method="post" class="d-inline" data-archive-form onsubmit="return window.ksArchiveSubmit(this);">
                                     <?php echo csrf_field(); ?>
                                     <input type="hidden" name="archive_scout_id" value="<?php echo (int) $row['sc_Id']; ?>">
                                     <button type="submit" class="btn btn-sm btn-outline-danger">Archive</button>
@@ -165,6 +240,27 @@ if ($stmt) {
 </div>
 <?php include '../components/Footer.php'; ?>
 <?php portal_scripts('../'); ?>
+<?php portal_datatable_scripts(); ?>
+<script>
+window.ksArchiveSubmit = function (form) {
+  if (!confirm('Archive this scout? History is kept.')) return false;
+  var host = document.getElementById('archiveHumanCheck');
+  var token = host ? host.querySelector('[name="cf-turnstile-response"]') : null;
+  if (!token || !token.value) {
+    alert('Complete the human verification check above before archiving.');
+    return false;
+  }
+  var existing = form.querySelector('input[name="cf-turnstile-response"]');
+  if (!existing) {
+    existing = document.createElement('input');
+    existing.type = 'hidden';
+    existing.name = 'cf-turnstile-response';
+    form.appendChild(existing);
+  }
+  existing.value = token.value;
+  return true;
+};
+</script>
 </body>
 </html>
 <?php

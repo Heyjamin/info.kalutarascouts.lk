@@ -1,0 +1,878 @@
+<?php
+/**
+ * Badge examiners: register Scout Leaders / District Officers from WDB,
+ * and bind them onto scout proficiency / award records.
+ */
+
+function ensure_examiner_schema(mysqli $conn): void
+{
+    static $done = false;
+    if ($done) {
+        return;
+    }
+    $done = true;
+
+    $conn->query("CREATE TABLE IF NOT EXISTS `badge_examiner` (
+        `id` INT UNSIGNED NOT NULL AUTO_INCREMENT,
+        `wdb_leader_id` INT UNSIGNED NULL DEFAULT NULL,
+        `warrant_no` VARCHAR(80) NULL DEFAULT NULL,
+        `full_name` VARCHAR(200) NOT NULL,
+        `position_name` VARCHAR(120) NOT NULL,
+        `group_name` VARCHAR(200) NULL DEFAULT NULL,
+        `school_name` VARCHAR(200) NULL DEFAULT NULL,
+        `address` VARCHAR(255) NULL DEFAULT NULL,
+        `contact_number` VARCHAR(30) NULL DEFAULT NULL,
+        `email_address` VARCHAR(150) NULL DEFAULT NULL,
+        `is_active` TINYINT(1) NOT NULL DEFAULT 1,
+        `registered_by` VARCHAR(60) NULL DEFAULT NULL,
+        `created_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        `updated_at` DATETIME NULL DEFAULT NULL ON UPDATE CURRENT_TIMESTAMP,
+        PRIMARY KEY (`id`),
+        UNIQUE KEY `uq_badge_examiner_leader` (`wdb_leader_id`),
+        KEY `idx_badge_examiner_active` (`is_active`),
+        KEY `idx_badge_examiner_name` (`full_name`)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
+
+    // Allow manual examiners without a Warrant DB leader id (multiple NULLs OK under UNIQUE).
+    @$conn->query('ALTER TABLE `badge_examiner` MODIFY `wdb_leader_id` INT UNSIGNED NULL DEFAULT NULL');
+
+    foreach ([
+        ['badge_examiner', 'address', 'VARCHAR(255) NULL DEFAULT NULL'],
+        ['badge_examiner', 'contact_number', 'VARCHAR(30) NULL DEFAULT NULL'],
+        ['badge_examiner', 'email_address', 'VARCHAR(150) NULL DEFAULT NULL'],
+    ] as [$table, $column, $definition]) {
+        if (!column_exists($conn, $table, $column)) {
+            if ($conn->query('ALTER TABLE `' . $table . '` ADD COLUMN `' . $column . '` ' . $definition)) {
+                column_exists($conn, $table, $column, true);
+            }
+        }
+    }
+
+    $conn->query("CREATE TABLE IF NOT EXISTS `badge_examiner_proficiency` (
+        `id` INT UNSIGNED NOT NULL AUTO_INCREMENT,
+        `examiner_id` INT UNSIGNED NOT NULL,
+        `proficiency_id` INT UNSIGNED NOT NULL,
+        `created_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        PRIMARY KEY (`id`),
+        UNIQUE KEY `uq_examiner_prof` (`examiner_id`, `proficiency_id`),
+        KEY `idx_exam_prof_examiner` (`examiner_id`),
+        KEY `idx_exam_prof_badge` (`proficiency_id`)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
+
+    $conn->query("CREATE TABLE IF NOT EXISTS `portal_login_log` (
+        `id` BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+        `auth_type` ENUM('staff','scout') NOT NULL,
+        `actor_name` VARCHAR(120) NOT NULL,
+        `actor_id` INT UNSIGNED NULL DEFAULT NULL,
+        `full_name` VARCHAR(200) NULL DEFAULT NULL,
+        `ip_address` VARCHAR(45) NULL DEFAULT NULL,
+        `created_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        PRIMARY KEY (`id`),
+        KEY `idx_portal_login_created` (`created_at`),
+        KEY `idx_portal_login_type` (`auth_type`)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
+
+    $examCols = [
+        ['scoutprof', 'examiner_id', 'INT UNSIGNED NULL DEFAULT NULL'],
+        ['scoutprof', 'examiner_leader_id', 'INT UNSIGNED NULL DEFAULT NULL'],
+        ['scoutprof', 'examiner_name', 'VARCHAR(200) NULL DEFAULT NULL'],
+        ['scoutprof', 'examiner_position', 'VARCHAR(120) NULL DEFAULT NULL'],
+        ['scoutprof', 'examiner_warrant', 'VARCHAR(80) NULL DEFAULT NULL'],
+        ['scoutaward', 'examiner_id', 'INT UNSIGNED NULL DEFAULT NULL'],
+        ['scoutaward', 'examiner_leader_id', 'INT UNSIGNED NULL DEFAULT NULL'],
+        ['scoutaward', 'examiner_name', 'VARCHAR(200) NULL DEFAULT NULL'],
+        ['scoutaward', 'examiner_position', 'VARCHAR(120) NULL DEFAULT NULL'],
+        ['scoutaward', 'examiner_warrant', 'VARCHAR(80) NULL DEFAULT NULL'],
+    ];
+    foreach ($examCols as [$table, $column, $definition]) {
+        if (!column_exists($conn, $table, $column)) {
+            if ($conn->query('ALTER TABLE `' . $table . '` ADD COLUMN `' . $column . '` ' . $definition)) {
+                column_exists($conn, $table, $column, true);
+            }
+        }
+    }
+}
+
+function log_portal_login(mysqli $conn, string $authType, string $actorName, ?int $actorId = null, string $fullName = ''): void
+{
+    ensure_examiner_schema($conn);
+    $authType = $authType === 'scout' ? 'scout' : 'staff';
+    $ip = substr((string) ($_SERVER['REMOTE_ADDR'] ?? ''), 0, 45);
+    $actorName = substr(trim($actorName), 0, 120);
+    $fullName = substr(trim($fullName), 0, 200);
+    if ($actorId !== null && $actorId > 0) {
+        $stmt = @$conn->prepare('INSERT INTO portal_login_log (auth_type, actor_name, actor_id, full_name, ip_address) VALUES (?,?,?,?,?)');
+        if (!$stmt) {
+            return;
+        }
+        $stmt->bind_param('ssiss', $authType, $actorName, $actorId, $fullName, $ip);
+    } else {
+        $stmt = @$conn->prepare('INSERT INTO portal_login_log (auth_type, actor_name, actor_id, full_name, ip_address) VALUES (?, ?, NULL, ?, ?)');
+        if (!$stmt) {
+            return;
+        }
+        $stmt->bind_param('ssss', $authType, $actorName, $fullName, $ip);
+    }
+    $stmt->execute();
+    $stmt->close();
+}
+
+function wdb_column_map(mysqli $conn, string $table): array
+{
+    $map = [];
+    $table = preg_replace('/[^a-zA-Z0-9_]/', '', $table);
+    if ($table === '') {
+        return $map;
+    }
+    $res = @$conn->query("SHOW COLUMNS FROM `$table`");
+    if (!$res) {
+        // Fallback when SHOW is restricted
+        $res = @$conn->query("SELECT * FROM `$table` LIMIT 0");
+        if ($res) {
+            $fields = $res->fetch_fields();
+            if (is_array($fields)) {
+                foreach ($fields as $f) {
+                    $map[strtolower($f->name)] = $f->name;
+                }
+            }
+            $res->free();
+        }
+        return $map;
+    }
+    while ($row = $res->fetch_assoc()) {
+        $map[strtolower((string) $row['Field'])] = (string) $row['Field'];
+    }
+    $res->free();
+    return $map;
+}
+
+function wdb_pick_column(array $map, array $candidates): ?string
+{
+    foreach ($candidates as $c) {
+        $key = strtolower($c);
+        if (isset($map[$key])) {
+            return $map[$key];
+        }
+    }
+    return null;
+}
+
+/**
+ * True when kalutar1_wdb matches sql/Leaders_schema.sql
+ * (leaders.person_id + people + warrants.appointment_post_id).
+ */
+function wdb_is_leaders_schema(mysqli $conn_wdb): bool
+{
+    $leaders = wdb_column_map($conn_wdb, 'leaders');
+    $people = wdb_column_map($conn_wdb, 'people');
+    return isset($leaders['id'], $leaders['person_id'], $people['id'], $people['full_name']);
+}
+
+/** Resolve the leaders table name in Warrant DB. */
+function wdb_find_leaders_table(mysqli $conn_wdb): ?string
+{
+    // Prefer Leaders_schema.sql table `leaders` (person_id / scout_group_id).
+    $preferred = ['leaders', 'sc_master', 'scout_leaders', 'leader', 'wdb_leaders'];
+    $scored = [];
+    foreach ($preferred as $name) {
+        $map = wdb_column_map($conn_wdb, $name);
+        if (!$map) {
+            continue;
+        }
+        $score = 0;
+        if ($name === 'leaders' && isset($map['person_id'], $map['scout_group_id'])) {
+            $score += 20;
+        }
+        if (isset($map['person_id'])) {
+            $score += 8;
+        }
+        if (isset($map['scm_id'])) {
+            $score += 6;
+        }
+        if (isset($map['id']) || isset($map['leader_id'])) {
+            $score += 5;
+        }
+        if (isset($map['registration_number']) || isset($map['scout_group_id'])) {
+            $score += 4;
+        }
+        if (isset($map['scm_scposition']) || isset($map['position_name']) || isset($map['position'])) {
+            $score += 3;
+        }
+        if (isset($map['scm_firstname']) || isset($map['full_name'])) {
+            $score += 2;
+        }
+        $scored[$name] = $score;
+    }
+    if ($scored) {
+        arsort($scored);
+        return (string) array_key_first($scored);
+    }
+    $res = @$conn_wdb->query('SHOW TABLES');
+    if (!$res) {
+        return null;
+    }
+    while ($row = $res->fetch_array()) {
+        $t = (string) ($row[0] ?? '');
+        if ($t !== '' && preg_match('/^(leaders|sc_master)$/i', $t)) {
+            $res->free();
+            return $t;
+        }
+    }
+    $res->data_seek(0);
+    while ($row = $res->fetch_array()) {
+        $t = (string) ($row[0] ?? '');
+        if ($t !== '' && preg_match('/leader|scoutmaster/i', $t)) {
+            $res->free();
+            return $t;
+        }
+    }
+    $res->free();
+    return null;
+}
+
+function wdb_leaders_last_error(?string $set = null): string
+{
+    static $err = '';
+    if ($set !== null) {
+        $err = $set;
+    }
+    return $err;
+}
+
+/**
+ * Candidates from sql/Leaders_schema.sql:
+ * leaders ↔ people ↔ scout_groups ↔ warrants ↔ appointment_posts
+ * (+ optional leader_district_appointments ↔ district_posts).
+ *
+ * @return list<array{leader_id:int,warrant_no:string,full_name:string,position_name:string,group_name:string,school_name:string,address?:string,contact_number?:string,email_address?:string}>
+ */
+function fetch_wdb_examiner_candidates_from_leaders_schema(mysqli $conn_wdb): array
+{
+    $out = [];
+    $hasWarrants = (bool) wdb_column_map($conn_wdb, 'warrants');
+    $hasPosts = (bool) wdb_column_map($conn_wdb, 'appointment_posts');
+    $hasDistrict = wdb_column_map($conn_wdb, 'leader_district_appointments')
+        && wdb_column_map($conn_wdb, 'district_posts');
+
+    $select = [
+        'l.id AS leader_id',
+        'l.registration_number AS leader_reg',
+        'p.full_name AS full_name',
+        'COALESCE(p.address, \'\') AS address',
+        'COALESCE(p.phone, \'\') AS contact_number',
+        'COALESCE(p.email, \'\') AS email_address',
+        'COALESCE(g.name, \'\') AS group_name',
+        'COALESCE(g.school_or_institute, \'\') AS school_name',
+    ];
+    $joins = ' FROM `leaders` l
+        INNER JOIN `people` p ON p.id = l.person_id
+        LEFT JOIN `scout_groups` g ON g.id = l.scout_group_id';
+
+    if ($hasWarrants) {
+        $select[] = 'COALESCE(w.warrant_number, \'\') AS warrant_no';
+        $select[] = 'COALESCE(wg.name, \'\') AS warrant_group_name';
+        $select[] = 'COALESCE(wg.school_or_institute, \'\') AS warrant_school_name';
+        $joins .= ' LEFT JOIN `warrants` w ON w.leader_id = l.id AND w.status = \'active\'';
+        $joins .= ' LEFT JOIN `scout_groups` wg ON wg.id = w.scout_group_id';
+        if ($hasPosts) {
+            $select[] = 'COALESCE(ap.name, \'\') AS warrant_post';
+            $joins .= ' LEFT JOIN `appointment_posts` ap ON ap.id = w.appointment_post_id';
+        } else {
+            $select[] = '\'\' AS warrant_post';
+        }
+    } else {
+        $select[] = 'COALESCE(l.registration_number, \'\') AS warrant_no';
+        $select[] = '\'\' AS warrant_group_name';
+        $select[] = '\'\' AS warrant_school_name';
+        $select[] = '\'\' AS warrant_post';
+    }
+
+    if ($hasDistrict) {
+        $select[] = 'COALESCE(dp.name, \'\') AS district_post';
+        $joins .= ' LEFT JOIN `leader_district_appointments` lda ON lda.leader_id = l.id AND lda.retired_on IS NULL';
+        $joins .= ' LEFT JOIN `district_posts` dp ON dp.id = lda.district_post_id';
+    } else {
+        $select[] = '\'\' AS district_post';
+    }
+
+    $sql = 'SELECT ' . implode(', ', $select) . $joins . ' WHERE l.is_active = 1 ORDER BY p.full_name, l.id';
+    $res = @$conn_wdb->query($sql);
+    if (!$res) {
+        wdb_leaders_last_error('Leaders_schema query failed: ' . $conn_wdb->error);
+        return $out;
+    }
+
+    /** @var array<int, array<string,mixed>> $byLeader */
+    $byLeader = [];
+    while ($row = $res->fetch_assoc()) {
+        $id = (int) ($row['leader_id'] ?? 0);
+        if ($id <= 0) {
+            continue;
+        }
+        if (!isset($byLeader[$id])) {
+            $byLeader[$id] = [
+                'leader_id' => $id,
+                'warrant_no' => '',
+                'full_name' => trim((string) ($row['full_name'] ?? '')),
+                'position_name' => '',
+                'group_name' => trim((string) ($row['group_name'] ?? '')),
+                'school_name' => trim((string) ($row['school_name'] ?? '')),
+                'address' => trim((string) ($row['address'] ?? '')),
+                'contact_number' => trim((string) ($row['contact_number'] ?? '')),
+                'email_address' => trim((string) ($row['email_address'] ?? '')),
+                '_posts' => [],
+            ];
+        }
+        $warrantNo = trim((string) ($row['warrant_no'] ?? ''));
+        if ($warrantNo === '') {
+            $warrantNo = trim((string) ($row['leader_reg'] ?? ''));
+        }
+        if ($warrantNo !== '' && $byLeader[$id]['warrant_no'] === '') {
+            $byLeader[$id]['warrant_no'] = $warrantNo;
+        }
+        if ($byLeader[$id]['group_name'] === '') {
+            $byLeader[$id]['group_name'] = trim((string) ($row['warrant_group_name'] ?? ''));
+        }
+        if ($byLeader[$id]['school_name'] === '') {
+            $byLeader[$id]['school_name'] = trim((string) ($row['warrant_school_name'] ?? ''));
+        }
+        foreach (['warrant_post', 'district_post'] as $postKey) {
+            $post = trim((string) ($row[$postKey] ?? ''));
+            if ($post !== '') {
+                $byLeader[$id]['_posts'][$post] = true;
+            }
+        }
+    }
+    $res->free();
+
+    foreach ($byLeader as $row) {
+        $chosen = '';
+        foreach (array_keys($row['_posts']) as $post) {
+            if (examiner_position_allowed($post)) {
+                $chosen = $post;
+                break;
+            }
+        }
+        unset($row['_posts']);
+        if ($chosen === '') {
+            continue;
+        }
+        $row['position_name'] = $chosen;
+        $out[] = $row;
+    }
+
+    if (!$out) {
+        wdb_leaders_last_error('No active Scout Leader / District Officer warrants or district posts matched in Leaders schema.');
+    }
+    return $out;
+}
+
+function examiner_position_allowed(string $position): bool
+{
+    $p = strtolower(trim($position));
+    if ($p === '') {
+        return false;
+    }
+    // Exclude Assistant Scout Leader / ASL (not badge examiners in this portal).
+    if (preg_match('/\bassistant\s+scout\s+leader\b|\basl\b/i', $position)) {
+        return false;
+    }
+    $ok = [
+        'scout leader',
+        'group scout leader',
+        'gsl',
+        'district officer',
+        'assistant district commissioner',
+        'adc',
+        'district commissioner',
+        'district scout commissioner',
+        'dc',
+    ];
+    foreach ($ok as $needle) {
+        if ($p === $needle || str_contains($p, $needle)) {
+            return true;
+        }
+    }
+    if (preg_match('/\bscout\s+leader\b/i', $position) && !preg_match('/\bassistant\b/i', $position)) {
+        return true;
+    }
+    if (preg_match('/\bdistrict\b/i', $position) && preg_match('/officer|commissioner/i', $position)) {
+        return true;
+    }
+    return false;
+}
+
+/**
+ * Read Scout Leader / District Officer candidates from Warrant DB (read-only).
+ * Prefers sql/Leaders_schema.sql mappings; falls back to legacy sc_master if needed.
+ *
+ * @return list<array{leader_id:int,warrant_no:string,full_name:string,position_name:string,group_name:string,school_name:string,address?:string,contact_number?:string,email_address?:string}>
+ */
+function fetch_wdb_examiner_candidates(mysqli $conn_wdb): array
+{
+    $out = [];
+    wdb_leaders_last_error('');
+
+    if (wdb_is_leaders_schema($conn_wdb)) {
+        return fetch_wdb_examiner_candidates_from_leaders_schema($conn_wdb);
+    }
+
+    $leadersTable = wdb_find_leaders_table($conn_wdb);
+    if (!$leadersTable) {
+        wdb_leaders_last_error('No leaders table found in Warrant DB (expected `leaders` per Leaders_schema.sql).');
+        return $out;
+    }
+
+    $leaders = wdb_column_map($conn_wdb, $leadersTable);
+    if (!$leaders) {
+        wdb_leaders_last_error('Could not read columns for `' . $leadersTable . '`: ' . $conn_wdb->error);
+        return $out;
+    }
+
+    $leaderId = wdb_pick_column($leaders, ['id', 'leader_id', 'scm_Id', 'scm_id']);
+    $personId = wdb_pick_column($leaders, ['person_id', 'people_id', 'personId']);
+    $groupId = wdb_pick_column($leaders, ['scout_group_id', 'group_id', 'wdb_group_id', 'scm_GroupId', 'scg_Id']);
+    $groupNameCol = wdb_pick_column($leaders, ['group_name', 'scm_Group', 'scout_group', 'group']);
+    $positionId = wdb_pick_column($leaders, ['position_id', 'scm_position_id', 'scmp_Id']);
+    $positionNameCol = wdb_pick_column($leaders, ['position_name', 'scout_position', 'sc_position', 'position', 'scm_ScPosition', 'scm_Position']);
+    // Leaders_schema: registration_number is leader reg; warrant_number lives on warrants.
+    $warrantCol = wdb_pick_column($leaders, ['warrant_number', 'warrant_no', 'registration_number', 'warrant', 'reg_no', 'scm_RegNo']);
+    $activeCol = wdb_pick_column($leaders, ['is_active', 'active', 'status', 'scm_Status']);
+    $nameOnLeader = wdb_pick_column($leaders, ['full_name', 'name', 'leader_name', 'scm_Name', 'scm_FullName']);
+    $firstOnLeader = wdb_pick_column($leaders, ['first_name', 'firstname', 'scm_firstName']);
+    $lastOnLeader = wdb_pick_column($leaders, ['last_name', 'lastname', 'scm_lastName']);
+
+    if (!$leaderId) {
+        wdb_leaders_last_error('Leaders table `' . $leadersTable . '` has no id column.');
+        return $out;
+    }
+
+    $select = ["l.`$leaderId` AS leader_id"];
+    $joins = '';
+    $where = ['1=1'];
+    $leaderRegExpr = $warrantCol ? "l.`$warrantCol`" : "''";
+    $warrantExpr = $leaderRegExpr;
+
+    $peopleTable = null;
+    foreach (['people', 'persons', 'person'] as $pt) {
+        if (wdb_column_map($conn_wdb, $pt)) {
+            $peopleTable = $pt;
+            break;
+        }
+    }
+
+    $nameExpr = null;
+    $peoplePhone = $peopleEmail = $peopleAddress = null;
+    if ($personId && $peopleTable) {
+        $people = wdb_column_map($conn_wdb, $peopleTable);
+        $pId = wdb_pick_column($people, ['id', 'person_id']);
+        $pFull = wdb_pick_column($people, ['full_name', 'name', 'display_name']);
+        $pFirst = wdb_pick_column($people, ['first_name', 'firstname', 'given_name']);
+        $pLast = wdb_pick_column($people, ['last_name', 'lastname', 'surname', 'family_name']);
+        $peoplePhone = wdb_pick_column($people, ['phone', 'telephone', 'mobile', 'contact']);
+        $peopleEmail = wdb_pick_column($people, ['email', 'email_address']);
+        $peopleAddress = wdb_pick_column($people, ['address']);
+        if ($pId) {
+            $joins .= " LEFT JOIN `$peopleTable` p ON p.`$pId` = l.`$personId`";
+            if ($pFull) {
+                $nameExpr = "p.`$pFull`";
+            } elseif ($pFirst || $pLast) {
+                $nameExpr = "TRIM(CONCAT_WS(' ', " . ($pFirst ? "p.`$pFirst`" : "''") . ", " . ($pLast ? "p.`$pLast`" : "''") . "))";
+            }
+        }
+    }
+    if ($nameExpr === null && $nameOnLeader) {
+        $nameExpr = "l.`$nameOnLeader`";
+    } elseif ($nameExpr === null && ($firstOnLeader || $lastOnLeader)) {
+        $nameExpr = "TRIM(CONCAT_WS(' ', " . ($firstOnLeader ? "l.`$firstOnLeader`" : "''") . ", " . ($lastOnLeader ? "l.`$lastOnLeader`" : "''") . "))";
+    }
+    if ($nameExpr === null) {
+        $nameExpr = "CONCAT('Leader #', l.`$leaderId`)";
+    }
+    $select[] = "$nameExpr AS full_name";
+    $select[] = ($peopleAddress ? "COALESCE(p.`$peopleAddress`, '')" : "''") . ' AS address';
+    $select[] = ($peoplePhone ? "COALESCE(p.`$peoplePhone`, '')" : "''") . ' AS contact_number';
+    $select[] = ($peopleEmail ? "COALESCE(p.`$peopleEmail`, '')" : "''") . ' AS email_address';
+
+    // Position: appointment_posts via warrants (Leaders_schema), else legacy columns.
+    $warrants = wdb_column_map($conn_wdb, 'warrants');
+    $appointmentPosts = wdb_column_map($conn_wdb, 'appointment_posts');
+    if ($warrants && $appointmentPosts
+        && isset($warrants['leader_id'], $warrants['appointment_post_id'], $appointmentPosts['id'], $appointmentPosts['name'])) {
+        $joins .= ' LEFT JOIN `warrants` w ON w.leader_id = l.`' . $leaderId . '` AND w.status = \'active\'';
+        $joins .= ' LEFT JOIN `appointment_posts` ap ON ap.id = w.appointment_post_id';
+        $select[] = "COALESCE(ap.name, '') AS position_name";
+        if (isset($warrants['warrant_number'])) {
+            $warrantExpr = "COALESCE(NULLIF(w.warrant_number, ''), $leaderRegExpr, '')";
+        }
+    } else {
+        $posTable = null;
+        if ($positionId) {
+            foreach (['positions', 'scout_positions', 'scm_position', 'leader_positions'] as $pt) {
+                if (wdb_column_map($conn_wdb, $pt)) {
+                    $posTable = $pt;
+                    break;
+                }
+            }
+        }
+        if ($positionId && $posTable) {
+            $posMap = wdb_column_map($conn_wdb, $posTable);
+            $posPk = wdb_pick_column($posMap, ['id', 'position_id', 'scmp_Id']);
+            $posName = wdb_pick_column($posMap, ['name', 'position_name', 'title', 'scmp_Name']);
+            if ($posPk && $posName) {
+                $joins .= " LEFT JOIN `$posTable` pos ON pos.`$posPk` = l.`$positionId`";
+                $select[] = "COALESCE(pos.`$posName`, '') AS position_name";
+            } elseif ($positionNameCol) {
+                $select[] = "COALESCE(l.`$positionNameCol`, '') AS position_name";
+            } else {
+                $select[] = "'' AS position_name";
+            }
+        } elseif ($positionNameCol) {
+            $select[] = "COALESCE(l.`$positionNameCol`, '') AS position_name";
+        } else {
+            $select[] = "'' AS position_name";
+        }
+    }
+
+    $select[] = "$warrantExpr AS warrant_no";
+
+    $groups = $groupId ? wdb_column_map($conn_wdb, 'scout_groups') : [];
+    if ($groupId && $groups) {
+        $gId = wdb_pick_column($groups, ['id']);
+        $gName = wdb_pick_column($groups, ['name']);
+        $gSchool = wdb_pick_column($groups, ['school_or_institute', 'school', 'institute']);
+        if ($gId && $gName) {
+            $joins .= " LEFT JOIN `scout_groups` g ON g.`$gId` = l.`$groupId`";
+            $select[] = "COALESCE(g.`$gName`, '') AS group_name";
+            $select[] = ($gSchool ? "COALESCE(g.`$gSchool`, '')" : "''") . ' AS school_name';
+        } elseif ($groupNameCol) {
+            $select[] = "COALESCE(l.`$groupNameCol`, '') AS group_name";
+            $select[] = "'' AS school_name";
+        } else {
+            $select[] = "'' AS group_name";
+            $select[] = "'' AS school_name";
+        }
+    } elseif ($groupNameCol) {
+        $select[] = "COALESCE(l.`$groupNameCol`, '') AS group_name";
+        $select[] = "'' AS school_name";
+    } else {
+        $select[] = "'' AS group_name";
+        $select[] = "'' AS school_name";
+    }
+
+    if ($activeCol && preg_match('/^(is_active|active)$/i', $activeCol)) {
+        $where[] = "(l.`$activeCol` IN (1, '1', 'active', 'Active', 'Y', 'yes') OR l.`$activeCol` IS NULL)";
+    }
+
+    $sql = 'SELECT ' . implode(', ', $select) . " FROM `$leadersTable` l" . $joins . ' WHERE ' . implode(' AND ', $where) . ' ORDER BY full_name';
+    $res = @$conn_wdb->query($sql);
+    if (!$res) {
+        wdb_leaders_last_error('Leaders query failed on `' . $leadersTable . '`: ' . $conn_wdb->error);
+        return $out;
+    }
+
+    $seen = [];
+    while ($row = $res->fetch_assoc()) {
+        $id = (int) ($row['leader_id'] ?? 0);
+        $position = trim((string) ($row['position_name'] ?? ''));
+        if ($id <= 0 || isset($seen[$id])) {
+            continue;
+        }
+        if ($position === '' || !examiner_position_allowed($position)) {
+            continue;
+        }
+        $seen[$id] = true;
+        $out[] = [
+            'leader_id' => $id,
+            'warrant_no' => trim((string) ($row['warrant_no'] ?? '')),
+            'full_name' => trim((string) ($row['full_name'] ?? '')),
+            'position_name' => $position,
+            'group_name' => trim((string) ($row['group_name'] ?? '')),
+            'school_name' => trim((string) ($row['school_name'] ?? '')),
+            'address' => trim((string) ($row['address'] ?? '')),
+            'contact_number' => trim((string) ($row['contact_number'] ?? '')),
+            'email_address' => trim((string) ($row['email_address'] ?? '')),
+        ];
+    }
+    $res->free();
+
+    if (!$out) {
+        wdb_leaders_last_error('Leaders table `' . $leadersTable . '` was readable but no eligible Scout Leader / District Officer rows matched.');
+    }
+
+    return $out;
+}
+
+/** @return list<array<string,mixed>> */
+function fetch_registered_examiners(mysqli $conn, bool $activeOnly = true): array
+{
+    ensure_examiner_schema($conn);
+    $rows = [];
+    $sql = 'SELECT * FROM badge_examiner';
+    if ($activeOnly) {
+        $sql .= ' WHERE is_active = 1';
+    }
+    $sql .= ' ORDER BY full_name';
+    $res = @$conn->query($sql);
+    if ($res) {
+        while ($row = $res->fetch_assoc()) {
+            $rows[] = $row;
+        }
+        $res->free();
+    }
+    return $rows;
+}
+
+function examiner_option_label(array $ex): string
+{
+    $name = trim((string) ($ex['full_name'] ?? ''));
+    $pos = trim((string) ($ex['position_name'] ?? ''));
+    $group = trim((string) ($ex['group_name'] ?? ''));
+    $warrant = trim((string) ($ex['warrant_no'] ?? ''));
+    $parts = array_filter([$name, $pos, $group !== '' ? $group : null, $warrant !== '' ? 'Warrant ' . $warrant : null]);
+    return implode(' · ', $parts);
+}
+
+function get_registered_examiner(mysqli $conn, int $id): ?array
+{
+    ensure_examiner_schema($conn);
+    if ($id <= 0) {
+        return null;
+    }
+    $stmt = $conn->prepare('SELECT * FROM badge_examiner WHERE id = ? AND is_active = 1 LIMIT 1');
+    if (!$stmt) {
+        return null;
+    }
+    $stmt->bind_param('i', $id);
+    $stmt->execute();
+    $row = $stmt->get_result()->fetch_assoc();
+    $stmt->close();
+    return $row ?: null;
+}
+
+function examiner_allowed_positions(): array
+{
+    return [
+        'Scout Leader',
+        'Group Scout Leader',
+        'District Officer',
+        'Assistant District Commissioner',
+        'District Commissioner',
+    ];
+}
+
+function register_badge_examiner(mysqli $conn, array $candidate, string $by): array
+{
+    ensure_examiner_schema($conn);
+    $leaderId = (int) ($candidate['leader_id'] ?? 0);
+    if ($leaderId <= 0 || trim((string) ($candidate['full_name'] ?? '')) === '') {
+        return ['ok' => false, 'error' => 'Invalid leader candidate.'];
+    }
+    if (!examiner_position_allowed((string) ($candidate['position_name'] ?? ''))) {
+        return ['ok' => false, 'error' => 'Only Scout Leaders or District Officers can be badge examiners.'];
+    }
+
+    $warrant = substr(trim((string) ($candidate['warrant_no'] ?? '')), 0, 80);
+    $name = substr(trim((string) $candidate['full_name']), 0, 200);
+    $pos = substr(trim((string) ($candidate['position_name'] ?? '')), 0, 120);
+    $group = substr(trim((string) ($candidate['group_name'] ?? '')), 0, 200);
+    $school = substr(trim((string) ($candidate['school_name'] ?? '')), 0, 200);
+    $address = substr(trim((string) ($candidate['address'] ?? '')), 0, 255);
+    $phone = substr(trim((string) ($candidate['contact_number'] ?? '')), 0, 30);
+    $email = substr(trim((string) ($candidate['email_address'] ?? '')), 0, 150);
+
+    $stmt = $conn->prepare('INSERT INTO badge_examiner
+        (wdb_leader_id, warrant_no, full_name, position_name, group_name, school_name, address, contact_number, email_address, is_active, registered_by)
+        VALUES (?,?,?,?,?,?,?,?,?,1,?)
+        ON DUPLICATE KEY UPDATE
+          warrant_no = VALUES(warrant_no),
+          full_name = VALUES(full_name),
+          position_name = VALUES(position_name),
+          group_name = VALUES(group_name),
+          school_name = VALUES(school_name),
+          address = COALESCE(VALUES(address), address),
+          contact_number = COALESCE(VALUES(contact_number), contact_number),
+          email_address = COALESCE(VALUES(email_address), email_address),
+          is_active = 1,
+          registered_by = VALUES(registered_by)');
+    if (!$stmt) {
+        return ['ok' => false, 'error' => 'Could not prepare examiner registration.'];
+    }
+    $stmt->bind_param('isssssssss', $leaderId, $warrant, $name, $pos, $group, $school, $address, $phone, $email, $by);
+    $ok = $stmt->execute();
+    $stmt->close();
+    return $ok ? ['ok' => true, 'error' => null] : ['ok' => false, 'error' => 'Could not register examiner.'];
+}
+
+/**
+ * Manual examiner registration (when Warrant DB leaders list is unavailable).
+ * @param array{full_name:string,position_name:string,warrant_no?:string,group_name?:string,school_name?:string,address?:string,contact_number?:string,email_address?:string} $data
+ */
+function register_manual_badge_examiner(mysqli $conn, array $data, string $by): array
+{
+    ensure_examiner_schema($conn);
+    $name = substr(trim((string) ($data['full_name'] ?? '')), 0, 200);
+    $pos = substr(trim((string) ($data['position_name'] ?? '')), 0, 120);
+    $warrant = substr(trim((string) ($data['warrant_no'] ?? '')), 0, 80);
+    $group = substr(trim((string) ($data['group_name'] ?? '')), 0, 200);
+    $school = substr(trim((string) ($data['school_name'] ?? '')), 0, 200);
+    $address = substr(trim((string) ($data['address'] ?? '')), 0, 255);
+    $phone = substr(trim((string) ($data['contact_number'] ?? '')), 0, 30);
+    $email = substr(trim((string) ($data['email_address'] ?? '')), 0, 150);
+
+    if ($name === '') {
+        return ['ok' => false, 'error' => 'Examiner name is required.'];
+    }
+    if (!examiner_position_allowed($pos)) {
+        return ['ok' => false, 'error' => 'Position must be Scout Leader or District Officer (or equivalent).'];
+    }
+    if ($email !== '' && !filter_var($email, FILTER_VALIDATE_EMAIL)) {
+        return ['ok' => false, 'error' => 'Email address is invalid.'];
+    }
+
+    if ($warrant !== '') {
+        $dup = $conn->prepare('SELECT id FROM badge_examiner WHERE warrant_no = ? LIMIT 1');
+        if ($dup) {
+            $dup->bind_param('s', $warrant);
+            $dup->execute();
+            if ($dup->get_result()->fetch_assoc()) {
+                $dup->close();
+                return ['ok' => false, 'error' => 'An examiner with this warrant number is already registered.'];
+            }
+            $dup->close();
+        }
+    }
+
+    $stmt = $conn->prepare('INSERT INTO badge_examiner
+        (wdb_leader_id, warrant_no, full_name, position_name, group_name, school_name, address, contact_number, email_address, is_active, registered_by)
+        VALUES (NULL,?,?,?,?,?,?,?,?,1,?)');
+    if (!$stmt) {
+        return ['ok' => false, 'error' => 'Could not prepare examiner registration.'];
+    }
+    $stmt->bind_param('sssssssss', $warrant, $name, $pos, $group, $school, $address, $phone, $email, $by);
+    $ok = $stmt->execute();
+    $err = $stmt->error;
+    $stmt->close();
+    return $ok ? ['ok' => true, 'error' => null] : ['ok' => false, 'error' => ($err !== '' ? $err : 'Could not register examiner.')];
+}
+
+function set_badge_examiner_active(mysqli $conn, int $id, bool $active): bool
+{
+    ensure_examiner_schema($conn);
+    $flag = $active ? 1 : 0;
+    $stmt = $conn->prepare('UPDATE badge_examiner SET is_active = ? WHERE id = ?');
+    if (!$stmt) {
+        return false;
+    }
+    $stmt->bind_param('ii', $flag, $id);
+    $ok = $stmt->execute();
+    $stmt->close();
+    return $ok;
+}
+
+function update_badge_examiner_profile(mysqli $conn, int $id, array $data): array
+{
+    ensure_examiner_schema($conn);
+    if ($id <= 0) {
+        return ['ok' => false, 'error' => 'Invalid examiner.'];
+    }
+    $address = substr(trim((string) ($data['address'] ?? '')), 0, 255);
+    $phone = substr(trim((string) ($data['contact_number'] ?? '')), 0, 30);
+    $email = substr(trim((string) ($data['email_address'] ?? '')), 0, 150);
+    if ($email !== '' && !filter_var($email, FILTER_VALIDATE_EMAIL)) {
+        return ['ok' => false, 'error' => 'Email address is invalid.'];
+    }
+    $stmt = $conn->prepare('UPDATE badge_examiner SET address=?, contact_number=?, email_address=? WHERE id=?');
+    if (!$stmt) {
+        return ['ok' => false, 'error' => 'Could not update examiner.'];
+    }
+    $stmt->bind_param('sssi', $address, $phone, $email, $id);
+    $ok = $stmt->execute();
+    $stmt->close();
+    return $ok ? ['ok' => true, 'error' => null] : ['ok' => false, 'error' => 'Update failed.'];
+}
+
+/** @return list<int> */
+function fetch_examiner_proficiency_ids(mysqli $conn, int $examinerId): array
+{
+    ensure_examiner_schema($conn);
+    $ids = [];
+    $stmt = $conn->prepare('SELECT proficiency_id FROM badge_examiner_proficiency WHERE examiner_id = ?');
+    if (!$stmt) {
+        return $ids;
+    }
+    $stmt->bind_param('i', $examinerId);
+    $stmt->execute();
+    $res = $stmt->get_result();
+    while ($row = $res->fetch_assoc()) {
+        $ids[] = (int) $row['proficiency_id'];
+    }
+    $stmt->close();
+    return $ids;
+}
+
+function sync_examiner_proficiencies(mysqli $conn, int $examinerId, array $proficiencyIds): bool
+{
+    ensure_examiner_schema($conn);
+    if ($examinerId <= 0) {
+        return false;
+    }
+    $conn->query('DELETE FROM badge_examiner_proficiency WHERE examiner_id = ' . (int) $examinerId);
+    $stmt = $conn->prepare('INSERT INTO badge_examiner_proficiency (examiner_id, proficiency_id) VALUES (?,?)');
+    if (!$stmt) {
+        return false;
+    }
+    foreach ($proficiencyIds as $pid) {
+        $pid = (int) $pid;
+        if ($pid <= 0) {
+            continue;
+        }
+        $stmt->bind_param('ii', $examinerId, $pid);
+        $stmt->execute();
+    }
+    $stmt->close();
+    return true;
+}
+
+/** Active examiners who may examine a given proficiency (or all if none linked yet). */
+function fetch_examiners_for_proficiency(mysqli $conn, int $proficiencyId): array
+{
+    $all = fetch_registered_examiners($conn, true);
+    if ($proficiencyId <= 0) {
+        return $all;
+    }
+    $linked = [];
+    $hasAnyLinks = false;
+    foreach ($all as $ex) {
+        $ids = fetch_examiner_proficiency_ids($conn, (int) $ex['id']);
+        if ($ids) {
+            $hasAnyLinks = true;
+        }
+        if (!$ids || in_array($proficiencyId, $ids, true)) {
+            $linked[] = $ex;
+        }
+    }
+    // If no examiner has badge links configured yet, fall back to all active examiners
+    return $hasAnyLinks ? array_values(array_filter($linked, static function ($ex) use ($conn, $proficiencyId) {
+        $ids = fetch_examiner_proficiency_ids($conn, (int) $ex['id']);
+        return !$ids || in_array($proficiencyId, $ids, true);
+    })) : $all;
+}
+
+/**
+ * @return array{examiner_id:?int,examiner_leader_id:?int,examiner_name:string,examiner_position:string,examiner_warrant:string}|null
+ */
+function examiner_bind_payload(mysqli $conn, int $examinerId): ?array
+{
+    $ex = get_registered_examiner($conn, $examinerId);
+    if (!$ex) {
+        return null;
+    }
+    return [
+        'examiner_id' => (int) $ex['id'],
+        'examiner_leader_id' => (int) $ex['wdb_leader_id'],
+        'examiner_name' => (string) $ex['full_name'],
+        'examiner_position' => (string) $ex['position_name'],
+        'examiner_warrant' => (string) ($ex['warrant_no'] ?? ''),
+    ];
+}

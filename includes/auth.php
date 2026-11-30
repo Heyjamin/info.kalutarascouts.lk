@@ -50,7 +50,14 @@ function csrf_field()
 function csrf_verify()
 {
     $sent = (string) ($_POST['csrf_token'] ?? '');
-    return $sent !== '' && hash_equals((string) ($_SESSION['csrf_token'] ?? ''), $sent);
+    $session = (string) ($_SESSION['csrf_token'] ?? '');
+    if ($sent === '' || $session === '' || !hash_equals($session, $sent)) {
+        return false;
+    }
+    // Rotate after successful check to limit replay of captured tokens.
+    unset($_SESSION['csrf_token']);
+    csrf_token();
+    return true;
 }
 
 /** Staff attempt against kalutar1_wdb.users */
@@ -97,6 +104,10 @@ function staff_attempt(mysqli $conn_wdb, string $username, string $password): bo
     $_SESSION['full_name'] = (string) $fullName;
     $_SESSION['auth_type'] = 'staff';
     csrf_token();
+    global $conn;
+    if (isset($conn) && $conn instanceof mysqli && function_exists('log_portal_login')) {
+        log_portal_login($conn, 'staff', (string) $_SESSION['username'], (int) $id, (string) $fullName);
+    }
     return true;
 }
 
@@ -124,6 +135,10 @@ function require_staff()
     if (($_SESSION['auth_type'] ?? '') !== 'staff') {
         header('Location: /pages/Login.php');
         exit();
+    }
+    global $conn;
+    if (isset($conn) && $conn instanceof mysqli && function_exists('ensure_portal_schema')) {
+        ensure_portal_schema($conn);
     }
 }
 
@@ -221,6 +236,9 @@ function scout_attempt(mysqli $conn, string $regNo, string $pin): bool
     $_SESSION['scout_id'] = (int) $id;
     $_SESSION['scout_reg_no'] = $dbReg;
     csrf_token();
+    if (function_exists('log_portal_login')) {
+        log_portal_login($conn, 'scout', $dbReg, (int) $id, $dbReg);
+    }
     return true;
 }
 
@@ -229,6 +247,10 @@ function require_scout()
     if (($_SESSION['auth_type'] ?? '') !== 'scout' || empty($_SESSION['scout_reg_no'])) {
         header('Location: /pages/ScoutLogin.php');
         exit();
+    }
+    global $conn;
+    if (isset($conn) && $conn instanceof mysqli && function_exists('ensure_portal_schema')) {
+        ensure_portal_schema($conn);
     }
 }
 

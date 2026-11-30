@@ -1,9 +1,5 @@
 <?php
-session_start();
-require_once __DIR__ . '/../config.php';
-require_once __DIR__ . '/../includes/auth.php';
-require_once __DIR__ . '/../includes/helpers.php';
-require_once __DIR__ . '/../includes/portal_assets.php';
+require_once __DIR__ . '/../includes/bootstrap.php';
 
 if (($_SESSION['auth_type'] ?? '') === 'scout' && !empty($_SESSION['scout_reg_no'])) {
     header('Location: /pages/MyProfile.php');
@@ -14,16 +10,21 @@ $errors = [];
 $regNo = '';
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
-    if (!csrf_verify()) {
-        $errors['login'] = 'Invalid security token. Please try again.';
+    $guardError = null;
+    if (!form_guard('scout-login', $guardError)) {
+        $errors['login'] = $guardError ?? 'Security check failed.';
     } else {
-        $regNo = trim($_POST['sc_RegNo'] ?? '');
-        $pin = (string) ($_POST['access_pin'] ?? '');
+        $regNo = request_string('sc_RegNo', 80);
+        $pin = sanitize_string($_POST['access_pin'] ?? '', 12);
         if ($regNo === '') {
-            $errors['sc_RegNo'] = 'Registration number is required';
+            $errors['sc_RegNo'] = 'Registration number is required.';
+        } elseif (!preg_match('/^[0-9A-Za-z\/\-]+$/', $regNo)) {
+            $errors['sc_RegNo'] = 'Registration number format is invalid.';
         }
         if ($pin === '') {
-            $errors['access_pin'] = 'Access PIN is required';
+            $errors['access_pin'] = 'Access PIN is required.';
+        } elseif (!preg_match('/^\d{4,6}$/', $pin)) {
+            $errors['access_pin'] = 'Access PIN must be 4–6 digits.';
         }
         if (!$errors) {
             if (scout_attempt($conn, $regNo, $pin)) {
@@ -59,19 +60,20 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         </div>
         <h1>View my record</h1>
         <p class="lede">Enter your registration number and the access PIN given by ADC Admin.</p>
-        <form method="post" autocomplete="off">
+        <form method="post" autocomplete="off" novalidate>
             <?php echo csrf_field(); ?>
             <div class="mb-3">
                 <label for="sc_RegNo" class="form-label">Registration number</label>
-                <input type="text" class="form-control" id="sc_RegNo" name="sc_RegNo"
-                       value="<?php echo h($regNo); ?>" placeholder="e.g. 14/129/3042/2026/SI/M">
+                <input type="text" class="form-control" id="sc_RegNo" name="sc_RegNo" maxlength="80" required
+                       value="<?php echo h($regNo); ?>" placeholder="e.g. 14/10/001/2026/SC/M">
                 <?php if (isset($errors['sc_RegNo'])): ?><div class="text-danger"><?php echo h($errors['sc_RegNo']); ?></div><?php endif; ?>
             </div>
             <div class="mb-3">
                 <label for="access_pin" class="form-label">Access PIN</label>
-                <input type="password" class="form-control" id="access_pin" name="access_pin" inputmode="numeric">
+                <input type="password" class="form-control" id="access_pin" name="access_pin" inputmode="numeric" maxlength="6" required>
                 <?php if (isset($errors['access_pin'])): ?><div class="text-danger"><?php echo h($errors['access_pin']); ?></div><?php endif; ?>
             </div>
+            <div class="form-security"><?php echo turnstile_widget('scout-login'); ?></div>
             <?php if (isset($errors['login'])): ?>
                 <div class="alert alert-danger py-2"><?php echo h($errors['login']); ?></div>
             <?php endif; ?>

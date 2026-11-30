@@ -429,8 +429,11 @@ CREATE TABLE IF NOT EXISTS `scout_event` (
   `title` VARCHAR(200) NOT NULL,
   `event_type` VARCHAR(80) NULL DEFAULT NULL COMMENT 'camp, hike, course, ceremony, other',
   `location` VARCHAR(200) NULL DEFAULT NULL,
+  `description` TEXT NULL,
   `starts_on` DATE NOT NULL,
   `ends_on` DATE NULL DEFAULT NULL,
+  `is_night_stay` TINYINT(1) NOT NULL DEFAULT 0,
+  `nights_count` SMALLINT UNSIGNED NULL DEFAULT NULL,
   `wdb_group_id` INT UNSIGNED NULL DEFAULT NULL COMMENT 'NULL = district-wide',
   `notes` TEXT NULL,
   `created_by` VARCHAR(60) NULL DEFAULT NULL,
@@ -439,6 +442,35 @@ CREATE TABLE IF NOT EXISTS `scout_event` (
   PRIMARY KEY (`id`),
   KEY `idx_event_dates` (`starts_on`, `ends_on`),
   KEY `idx_event_group` (`wdb_group_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Badge examiners (portal registry; leaders sourced from WDB)
+CREATE TABLE IF NOT EXISTS `badge_examiner` (
+  `id` INT UNSIGNED NOT NULL AUTO_INCREMENT,
+  `wdb_leader_id` INT UNSIGNED NOT NULL,
+  `warrant_no` VARCHAR(80) NULL DEFAULT NULL,
+  `full_name` VARCHAR(200) NOT NULL,
+  `position_name` VARCHAR(120) NOT NULL,
+  `group_name` VARCHAR(200) NULL DEFAULT NULL,
+  `school_name` VARCHAR(200) NULL DEFAULT NULL,
+  `address` VARCHAR(255) NULL DEFAULT NULL,
+  `contact_number` VARCHAR(30) NULL DEFAULT NULL,
+  `email_address` VARCHAR(150) NULL DEFAULT NULL,
+  `is_active` TINYINT(1) NOT NULL DEFAULT 1,
+  `registered_by` VARCHAR(60) NULL DEFAULT NULL,
+  `created_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `updated_at` DATETIME NULL DEFAULT NULL ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uq_badge_examiner_leader` (`wdb_leader_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS `badge_examiner_proficiency` (
+  `id` INT UNSIGNED NOT NULL AUTO_INCREMENT,
+  `examiner_id` INT UNSIGNED NOT NULL,
+  `proficiency_id` INT UNSIGNED NOT NULL,
+  `created_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uq_examiner_prof` (`examiner_id`, `proficiency_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE IF NOT EXISTS `scout_attendance` (
@@ -496,6 +528,30 @@ INSERT INTO `info_settings` (`setting_key`, `setting_value`, `updated_by`) VALUE
 ON DUPLICATE KEY UPDATE `setting_value` = VALUES(`setting_value`);
 
 -- =============================================================================
+-- 5b. Section-wise award rules: eligible ages + mandatory proficiency badges
+--     Badge image files live on the app host (uploads/awards, uploads/badges).
+--     The stored path is sc_award.sc_AwardPic / sc_profeciency.ProficiencyPic.
+-- =============================================================================
+
+CALL info_add_column_if_missing('sc_award', 'age_min_years', 'DECIMAL(4,1) NULL DEFAULT NULL');
+CALL info_add_column_if_missing('sc_award', 'age_max_years', 'DECIMAL(4,1) NULL DEFAULT NULL');
+CALL info_add_column_if_missing('sc_profeciency', 'age_min_years', 'DECIMAL(4,1) NULL DEFAULT NULL');
+CALL info_add_column_if_missing('sc_profeciency', 'age_max_years', 'DECIMAL(4,1) NULL DEFAULT NULL');
+CALL info_add_column_if_missing('scoutaward', 'age_years', 'DECIMAL(6,2) NULL DEFAULT NULL');
+CALL info_add_column_if_missing('scoutprof', 'age_years', 'DECIMAL(6,2) NULL DEFAULT NULL');
+
+CREATE TABLE IF NOT EXISTS `award_required_badge` (
+  `id` INT UNSIGNED NOT NULL AUTO_INCREMENT,
+  `award_id` INT UNSIGNED NOT NULL,
+  `proficiency_id` INT UNSIGNED NOT NULL,
+  `created_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uq_award_prof` (`award_id`, `proficiency_id`),
+  KEY `idx_award_req_award` (`award_id`),
+  KEY `idx_award_req_prof` (`proficiency_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- =============================================================================
 -- 6. Seed section history for existing scouts (one open row from current section)
 -- =============================================================================
 
@@ -534,8 +590,8 @@ DROP PROCEDURE IF EXISTS `info_add_index_if_missing`;
 --
 -- Expected youth tables after update:
 --   scout, scoutaward, scoutprof, scoutsection, sc_award, sc_profeciency,
---   sc_profilepic, scout_guardian, scout_section_history, scout_activity_log,
---   scout_event, scout_attendance, scout_import_batch, info_settings
+--   award_required_badge, sc_profilepic, scout_guardian, scout_section_history,
+--   scout_activity_log, scout_event, scout_attendance, scout_import_batch, info_settings
 --
 -- Must NOT exist here anymore (live in kalutar1_wdb):
 --   users, user_role, sc_master, sc_grouplist, scm_*, sm_*, scoutmasterleft

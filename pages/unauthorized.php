@@ -1,7 +1,5 @@
 <?php
-session_start();
-require_once __DIR__ . '/../includes/portal_assets.php';
-require_once __DIR__ . '/../includes/auth.php';
+require_once __DIR__ . '/../includes/bootstrap.php';
 ?>
 <!DOCTYPE html>
 <html lang="en">
