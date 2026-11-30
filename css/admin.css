@@ -1082,8 +1082,9 @@ code {
 
 /* ---------- Scout Profile Report / print ---------- */
 .scout-report {
-  max-width: 210mm;
-  margin: 0 auto 1.5rem;
+  width: 100%;
+  max-width: none;
+  margin: 0 0 1.5rem;
   padding: 1.15rem 1.25rem 1rem;
   background: #fff;
   border: 1px solid var(--line);
@@ -1360,6 +1361,13 @@ code {
   font-weight: 650;
   color: var(--ink);
   word-break: break-word;
+}
+.report-meta-fit strong {
+  white-space: nowrap;
+  overflow: hidden;
+  word-break: normal;
+  overflow-wrap: normal;
+  line-height: 1.25;
 }
 .report-address {
   margin-top: 0.75rem;
@@ -1715,31 +1723,43 @@ select.ts-hidden-accessible {
     page-break-inside: avoid;
   }
 
+  /* Flow naturally across A4 pages; break only when content exceeds page length */
   .report-section {
     break-inside: auto;
     page-break-inside: auto;
   }
 
-  /* Start Awards / Proficiencies / Events on a new A4 page when possible */
   .report-section--break {
-    break-before: page;
-    page-break-before: always;
+    break-before: auto;
+    page-break-before: auto;
   }
 
   .report-identity {
-    break-after: avoid;
-    page-break-after: avoid;
+    break-inside: avoid;
+    page-break-inside: avoid;
   }
 
+  /* Keep section title with the start of its content when a natural page break is needed */
   .report-section-head {
     break-after: avoid;
     page-break-after: avoid;
   }
 
   .report-section-head + .report-table-wrap,
-  .report-section-head + .report-empty {
+  .report-section-head + .report-empty,
+  .report-section-head + .report-footnote {
     break-before: avoid;
     page-break-before: avoid;
+  }
+
+  .report-table-wrap {
+    break-inside: auto;
+    page-break-inside: auto;
+  }
+
+  .report-table {
+    break-inside: auto;
+    page-break-inside: auto;
   }
 
   .report-table thead {
@@ -1751,6 +1771,8 @@ select.ts-hidden-accessible {
   }
 
   .report-table tr {
+    break-inside: avoid;
+    page-break-inside: avoid;
     orphans: 3;
     widows: 3;
   }
@@ -1805,6 +1827,12 @@ select.ts-hidden-accessible {
   .report-pill {
     background: #fff !important;
     box-shadow: none !important;
+  }
+
+  .report-meta-fit strong {
+    white-space: nowrap !important;
+    word-break: normal !important;
+    overflow-wrap: normal !important;
   }
 
   .report-colophon {

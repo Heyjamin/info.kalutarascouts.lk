@@ -192,8 +192,9 @@ foreach ($scoutEvents as $se) {
                     }
                     foreach ($metaBits as $label => $value):
                         $show = trim((string) $value) !== '' ? (string) $value : '—';
+                        $fit = in_array($label, ['Email', 'Highest award'], true) ? ' report-meta-fit' : '';
                     ?>
-                        <div><span><?php echo h($label); ?></span><strong><?php echo h($show); ?></strong></div>
+                        <div class="<?php echo trim($fit); ?>"><span><?php echo h($label); ?></span><strong><?php echo h($show); ?></strong></div>
                     <?php endforeach; ?>
                 </div>
                 <?php if (!empty($scout['sc_Address'])): ?>
@@ -229,8 +230,8 @@ foreach ($scoutEvents as $se) {
             </section>
 
             <?php
-            render_programme_section('Awards', $awards, (string) ($scout['sc_DOB'] ?? ''), 'No awards recorded.', 'report-section--break');
-            render_programme_section('Proficiency badges', $profs, (string) ($scout['sc_DOB'] ?? ''), 'No proficiency badges recorded.', 'report-section--break');
+            render_programme_section('Awards', $awards, (string) ($scout['sc_DOB'] ?? ''), 'No awards recorded.');
+            render_programme_section('Proficiency badges', $profs, (string) ($scout['sc_DOB'] ?? ''), 'No proficiency badges recorded.');
             render_scout_events_section($scoutEvents, (int) $totalNights, true);
             ?>
 
@@ -242,6 +243,29 @@ foreach ($scoutEvents as $se) {
 <?php portal_scripts('../'); ?>
 <script>
 (function () {
+  function fitReportMetaText() {
+    document.querySelectorAll('.report-meta-fit strong').forEach(function (el) {
+      el.style.fontSize = '';
+      var style = window.getComputedStyle(el);
+      var max = parseFloat(style.fontSize) || 14;
+      var min = 7;
+      var size = max;
+      el.style.whiteSpace = 'nowrap';
+      while (size > min && el.scrollWidth > el.clientWidth + 1) {
+        size -= 0.4;
+        el.style.fontSize = size + 'px';
+      }
+    });
+  }
+  fitReportMetaText();
+  window.addEventListener('resize', fitReportMetaText);
+  window.addEventListener('beforeprint', fitReportMetaText);
+  if (window.matchMedia) {
+    try {
+      window.matchMedia('print').addListener(fitReportMetaText);
+    } catch (e) {}
+  }
+
   var form = document.querySelector('[data-scout-event-form]');
   if (!form) return;
   form.addEventListener('submit', function (e) {

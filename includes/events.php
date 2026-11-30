@@ -540,7 +540,7 @@ function fetch_active_scout_options(mysqli $conn, int $limit = 2000): array
  */
 function render_scout_events_section(array $events, int $totalNights = 0, bool $staffView = false): void
 {
-    echo '<section class="report-section report-section--break">';
+    echo '<section class="report-section">';
     echo '<div class="report-section-head"><h3 class="report-h">Events participated</h3></div>';
     if (!$events) {
         echo '<p class="report-empty">No event participation recorded yet.</p>';

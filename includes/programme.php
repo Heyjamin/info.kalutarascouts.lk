@@ -695,20 +695,6 @@ function render_programme_section(string $title, array $rows, string $dob, strin
         echo '</section>';
         return;
     }
-    // Screen-only summary cards (no badge images — images appear once in the table).
-    echo '<div class="badge-grid no-print">';
-    foreach ($rows as $row) {
-        $age = $row['age'] !== '' ? $row['age'] : age_at_date($dob, $row['CompleteDate']);
-        echo '<article class="badge-card">';
-        echo '<strong>' . h($row['name']) . '</strong>';
-        echo '<span>' . h(fmt_date($row['CompleteDate'])) . '</span>';
-        echo '<span>' . h($age) . '</span>';
-        if (!empty($row['examiner'])) {
-            echo '<span class="hint">Examiner: ' . h($row['examiner']) . '</span>';
-        }
-        echo '</article>';
-    }
-    echo '</div>';
     echo '<div class="report-table-wrap"><table class="table table-sm report-table">';
     echo '<thead><tr><th>Badge</th><th>Name</th><th>Passed</th><th>Age on that date</th><th>Examiner</th></tr></thead><tbody>';
     foreach ($rows as $row) {

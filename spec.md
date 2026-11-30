@@ -256,7 +256,7 @@ Research inputs: SLSA Youth Programme 2021 (sections + progressive awards), Scou
 | Feature | Description |
 |---------|-------------|
 | Scout sign-in | Reg no + PIN |
-| My profile / report | Personal details, awards/proficiencies (screen summary cards + table with badge images once each), section history, print (table only) |
+| My profile / report | Personal details, awards/proficiencies in tables (with badge images), section history; full-width on screen, A4 on print |
 | My attendance (read) | Events the scout is registered for / attended |
 | Sign out | Clears scout session |
 
@@ -274,7 +274,7 @@ Research inputs: SLSA Youth Programme 2021 (sections + progressive awards), Scou
 | Award / proficiency catalogs | `sc_award` / `sc_profeciency` |
 | Badge examiners | Register from WDB leaders mapping or manual form; edit contacts; set award and proficiency eligibility separately; manual photo upload or WDB `leaders.photo_path` link |
 | Assign award / proficiency | Insert earned rows with required examiner eligible for that badge only; age string `Y Years M Months D Days` |
-| Scout report | By reg no; A4 print/PDF with official district brand header/footer, group logo + scarf from WDB, section page breaks, examiner + camping nights. Badge images only in tables; summary cards are screen-only |
+| Scout report | By reg no; full-width web view; A4 print/PDF with official district brand header/footer, group logo + scarf from WDB, multi-page flow (natural breaks only), examiner + camping nights. Awards/proficiencies shown in tables only |
 | Issue / reset scout PIN | Admin/operator; show once |
 | Leaders / groups manage | **Link out** to `https://wdb.kalutarascouts.lk` (CRUD stays in WDB) |
 
@@ -374,7 +374,7 @@ Scout nav: Profile / Report only + Sign out.
 
 1. Catalogs + assign screens (from screenshot field lists).  
 2. Scout report with corrected age text; badge images once in tables (not repeated on cards).  
-3. Print stylesheet (hide nav/actions and badge summary cards; keep tables with images).
+3. Print stylesheet (A4 multi-page flow; hide nav/actions; awards/proficiencies as tables with images; no forced section page breaks).
 
 ### Phase 5 — Professional membership features
 

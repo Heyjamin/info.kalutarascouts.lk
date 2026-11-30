@@ -72,15 +72,16 @@ $wdbGroup = $groupId > 0 ? fetch_wdb_group($conn_wdb, $groupId) : null;
                 ];
                 foreach ($metaBits as $label => $value):
                     $show = trim((string) $value) !== '' ? (string) $value : '—';
+                    $fit = in_array($label, ['Email', 'Highest award'], true) ? ' report-meta-fit' : '';
                 ?>
-                    <div><span><?php echo h($label); ?></span><strong><?php echo h($show); ?></strong></div>
+                    <div class="<?php echo trim($fit); ?>"><span><?php echo h($label); ?></span><strong><?php echo h($show); ?></strong></div>
                 <?php endforeach; ?>
             </div>
         </section>
 
         <?php
-        render_programme_section('Awards', $awards, (string) ($scout['sc_DOB'] ?? ''), 'No awards yet.', 'report-section--break');
-        render_programme_section('Proficiency badges', $profs, (string) ($scout['sc_DOB'] ?? ''), 'No proficiency badges yet.', 'report-section--break');
+        render_programme_section('Awards', $awards, (string) ($scout['sc_DOB'] ?? ''), 'No awards yet.');
+        render_programme_section('Proficiency badges', $profs, (string) ($scout['sc_DOB'] ?? ''), 'No proficiency badges yet.');
         render_scout_events_section($scoutEvents, (int) $totalNights, false);
         ?>
 
@@ -89,6 +90,32 @@ $wdbGroup = $groupId > 0 ? fetch_wdb_group($conn_wdb, $groupId) : null;
 </div>
 <?php include '../components/Footer.php'; ?>
 <?php portal_scripts('../'); ?>
+<script>
+(function () {
+  function fitReportMetaText() {
+    document.querySelectorAll('.report-meta-fit strong').forEach(function (el) {
+      el.style.fontSize = '';
+      var style = window.getComputedStyle(el);
+      var max = parseFloat(style.fontSize) || 14;
+      var min = 7;
+      var size = max;
+      el.style.whiteSpace = 'nowrap';
+      while (size > min && el.scrollWidth > el.clientWidth + 1) {
+        size -= 0.4;
+        el.style.fontSize = size + 'px';
+      }
+    });
+  }
+  fitReportMetaText();
+  window.addEventListener('resize', fitReportMetaText);
+  window.addEventListener('beforeprint', fitReportMetaText);
+  if (window.matchMedia) {
+    try {
+      window.matchMedia('print').addListener(fitReportMetaText);
+    } catch (e) {}
+  }
+})();
+</script>
 </body>
 </html>
 <?php
