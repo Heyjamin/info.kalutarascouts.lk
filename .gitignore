@@ -1,0 +1,42 @@
+# OS
+.DS_Store
+Thumbs.db
+Desktop.ini
+
+# Editors / IDEs
+.idea/
+.vscode/
+*.swp
+*.swo
+*~
+
+# Environment & secrets
+.env
+.env.*
+!.env.example
+reset_admin_password.php
+
+# Logs
+*.log
+error_log
+**/error_log
+
+# Composer
+/vendor/
+
+# Node (if used later)
+/node_modules/
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+
+# Caches & temp
+*.cache
+*.tmp
+*.temp
+.sass-cache/
+.phpunit.result.cache
+
+# Uploads / user-generated (uncomment if you add these folders)
+# /uploads/
+# /tmp/

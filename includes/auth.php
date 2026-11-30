@@ -1,0 +1,268 @@
+<?php
+/**
+ * Authentication for Kalutara Scouts Data Portal.
+ * Staff: kalutar1_wdb.users (same accounts as Warrant DB).
+ * Scout: kalutar1_info.scout registration number + hashed PIN.
+ */
+
+const WDB_LEADERS_URL = 'https://adm.kalutarascouts.lk';
+
+/** Map WDB / legacy role strings to portal roles */
+function normalize_user_role($role)
+{
+    $key = strtolower(trim((string) $role));
+    $map = [
+        'administrator' => 'administrator',
+        'admin' => 'administrator',
+        'operator' => 'operator',
+        'officer' => 'operator',
+        'manager' => 'operator',
+        'editor' => 'operator',
+        'viewer' => 'viewer',
+        'guest' => 'viewer',
+    ];
+    return $map[$key] ?? $key;
+}
+
+function role_can_write($role)
+{
+    return in_array(normalize_user_role($role), ['administrator', 'operator'], true);
+}
+
+function role_is_admin($role)
+{
+    return normalize_user_role($role) === 'administrator';
+}
+
+function csrf_token()
+{
+    if (empty($_SESSION['csrf_token'])) {
+        $_SESSION['csrf_token'] = bin2hex(random_bytes(32));
+    }
+    return $_SESSION['csrf_token'];
+}
+
+function csrf_field()
+{
+    return '<input type="hidden" name="csrf_token" value="' . htmlspecialchars(csrf_token(), ENT_QUOTES, 'UTF-8') . '">';
+}
+
+function csrf_verify()
+{
+    $sent = (string) ($_POST['csrf_token'] ?? '');
+    return $sent !== '' && hash_equals((string) ($_SESSION['csrf_token'] ?? ''), $sent);
+}
+
+/** Staff attempt against kalutar1_wdb.users */
+function staff_attempt(mysqli $conn_wdb, string $username, string $password): bool
+{
+    $username = trim($username);
+    if ($username === '' || $password === '') {
+        return false;
+    }
+
+    $sql = 'SELECT id, username, password_hash, role, full_name, is_active, activated_at
+            FROM users WHERE username = ? LIMIT 1';
+    $stmt = $conn_wdb->prepare($sql);
+    if (!$stmt) {
+        error_log('staff_attempt prepare: ' . $conn_wdb->error);
+        return false;
+    }
+    $stmt->bind_param('s', $username);
+    $stmt->execute();
+    $stmt->bind_result($id, $dbUser, $hash, $role, $fullName, $isActive, $activatedAt);
+    $found = $stmt->fetch();
+    $stmt->close();
+
+    // Timing-safe path when user missing
+    $dummy = '$argon2id$v=19$m=65536,t=4,p=1$dGltZV9zYWZlX2R1bW15X3NhbHQ$dGltZV9zYWZlX2R1bW15X2hhc2hfZm9ydHljaGFycw';
+    if (!$found || !is_string($hash) || $hash === '') {
+        password_verify($password, $dummy);
+        return false;
+    }
+
+    if (!(int) $isActive || $activatedAt === null || $activatedAt === '') {
+        return false;
+    }
+
+    if (!password_verify($password, $hash)) {
+        return false;
+    }
+
+    session_regenerate_id(true);
+    unset($_SESSION['scout_id'], $_SESSION['scout_reg_no'], $_SESSION['scout_auth']);
+    $_SESSION['user_id'] = (int) $id;
+    $_SESSION['username'] = $dbUser !== '' ? $dbUser : $username;
+    $_SESSION['user_role'] = normalize_user_role($role);
+    $_SESSION['full_name'] = (string) $fullName;
+    $_SESSION['auth_type'] = 'staff';
+    csrf_token();
+    return true;
+}
+
+function staff_sign_out()
+{
+    $_SESSION = [];
+    if (ini_get('session.use_cookies')) {
+        $p = session_get_cookie_params();
+        setcookie(session_name(), '', time() - 42000, $p['path'], $p['domain'], $p['secure'], $p['httponly']);
+    }
+    session_destroy();
+}
+
+function require_login()
+{
+    if (!isset($_SESSION['user_id']) || ($_SESSION['auth_type'] ?? '') === 'scout') {
+        header('Location: /pages/Login.php');
+        exit();
+    }
+}
+
+function require_staff()
+{
+    require_login();
+    if (($_SESSION['auth_type'] ?? '') !== 'staff') {
+        header('Location: /pages/Login.php');
+        exit();
+    }
+}
+
+/** @deprecated use require_staff */
+function require_non_guest()
+{
+    require_staff();
+}
+
+/**
+ * @param mysqli|null $conn Unused (kept for call-site compatibility); roles come from session / WDB.
+ * @param array $allowedAppRoles administrator|operator|viewer (aliases admin|officer accepted)
+ */
+function require_roles($conn, array $allowedAppRoles)
+{
+    require_staff();
+    $role = normalize_user_role($_SESSION['user_role'] ?? '');
+    $allowed = array_map('normalize_user_role', $allowedAppRoles);
+    if (!in_array($role, $allowed, true)) {
+        header('Location: /pages/unauthorized.php');
+        exit();
+    }
+    return $role;
+}
+
+function require_writer($conn = null)
+{
+    return require_roles($conn, ['administrator', 'operator']);
+}
+
+function require_admin($conn = null)
+{
+    return require_roles($conn, ['administrator']);
+}
+
+/* ---------- Scout PIN auth ---------- */
+
+function scout_attempt(mysqli $conn, string $regNo, string $pin): bool
+{
+    $regNo = trim($regNo);
+    $pin = trim($pin);
+    if ($regNo === '' || $pin === '') {
+        return false;
+    }
+
+    // Simple rate limit: 8 fails / 15 min per IP+reg
+    $key = 'pin_fail_' . md5(($regNo) . '|' . ($_SERVER['REMOTE_ADDR'] ?? ''));
+    $bucket = $_SESSION[$key] ?? ['n' => 0, 't' => time()];
+    if ((time() - (int) $bucket['t']) > 900) {
+        $bucket = ['n' => 0, 't' => time()];
+    }
+    if ((int) $bucket['n'] >= 8) {
+        return false;
+    }
+
+    $sql = 'SELECT sc_Id, sc_RegNo, access_pin, sc_status, membership_status
+            FROM scout WHERE sc_RegNo = ? LIMIT 1';
+    $stmt = $conn->prepare($sql);
+    if (!$stmt) {
+        error_log('scout_attempt prepare: ' . $conn->error);
+        return false;
+    }
+    $stmt->bind_param('s', $regNo);
+    $stmt->execute();
+    $stmt->bind_result($id, $dbReg, $hash, $status, $membership);
+    $found = $stmt->fetch();
+    $stmt->close();
+
+    $dummy = '$2y$10$usesomesillystringforebgeakGresym9a.H2/8n.6n.6n.6n.';
+    if (!$found || !is_string($hash) || $hash === '') {
+        password_verify($pin, $dummy);
+        $bucket['n']++;
+        $bucket['t'] = time();
+        $_SESSION[$key] = $bucket;
+        return false;
+    }
+
+    if ((int) $status === 0 || in_array((string) $membership, ['left', 'aged_out'], true)) {
+        $bucket['n']++;
+        $_SESSION[$key] = $bucket;
+        return false;
+    }
+
+    if (!password_verify($pin, $hash)) {
+        $bucket['n']++;
+        $bucket['t'] = time();
+        $_SESSION[$key] = $bucket;
+        return false;
+    }
+
+    unset($_SESSION[$key]);
+    session_regenerate_id(true);
+    unset($_SESSION['user_id'], $_SESSION['user_role'], $_SESSION['username'], $_SESSION['full_name']);
+    $_SESSION['auth_type'] = 'scout';
+    $_SESSION['scout_id'] = (int) $id;
+    $_SESSION['scout_reg_no'] = $dbReg;
+    csrf_token();
+    return true;
+}
+
+function require_scout()
+{
+    if (($_SESSION['auth_type'] ?? '') !== 'scout' || empty($_SESSION['scout_reg_no'])) {
+        header('Location: /pages/ScoutLogin.php');
+        exit();
+    }
+}
+
+function scout_sign_out()
+{
+    unset($_SESSION['scout_id'], $_SESSION['scout_reg_no'], $_SESSION['auth_type']);
+    session_regenerate_id(true);
+}
+
+function issue_scout_pin(mysqli $conn, string $regNo, ?string $forcedPin = null): ?string
+{
+    $pin = $forcedPin;
+    if ($pin === null || $pin === '') {
+        $pin = (string) random_int(1000, 999999);
+        $pin = str_pad($pin, 4, '0', STR_PAD_LEFT);
+        if (strlen($pin) > 6) {
+            $pin = substr($pin, -6);
+        }
+    }
+    $hash = password_hash($pin, PASSWORD_DEFAULT);
+    $by = current_username();
+    $sql = 'UPDATE scout SET access_pin = ?, pin_issued_at = NOW(), pin_issued_by = ? WHERE sc_RegNo = ?';
+    $stmt = $conn->prepare($sql);
+    if (!$stmt) {
+        return null;
+    }
+    $stmt->bind_param('sss', $hash, $by, $regNo);
+    $ok = $stmt->execute();
+    $stmt->close();
+    if (!$ok) {
+        return null;
+    }
+    if (function_exists('log_scout_activity')) {
+        log_scout_activity($conn, $regNo, 'pin.issue', 'Access PIN issued/reset');
+    }
+    return $pin;
+}

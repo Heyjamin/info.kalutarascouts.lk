@@ -1,0 +1,404 @@
+<?php
+/**
+ * Shared helpers for Kalutara Scouts Data Portal (youth data in kalutar1_info).
+ * Requires config.php ($conn, $conn_wdb) and includes/auth.php.
+ */
+
+function h($value)
+{
+    return htmlspecialchars((string) $value, ENT_QUOTES, 'UTF-8');
+}
+
+function current_username()
+{
+    $name = trim((string) ($_SESSION['username'] ?? ''));
+    return $name !== '' ? $name : 'system';
+}
+
+function app_role($conn = null)
+{
+    return normalize_user_role($_SESSION['user_role'] ?? '');
+}
+
+function flash_set($type, $message)
+{
+    $_SESSION['flash'] = ['type' => $type, 'message' => $message];
+}
+
+function flash_pull()
+{
+    if (!isset($_SESSION['flash'])) {
+        return null;
+    }
+    $flash = $_SESSION['flash'];
+    unset($_SESSION['flash']);
+    return $flash;
+}
+
+function render_flash(?array $flash)
+{
+    if (!$flash) {
+        return;
+    }
+    $type = ($flash['type'] ?? '') === 'success' ? 'success' : 'danger';
+    echo '<div class="alert alert-' . $type . '">' . h($flash['message']) . '</div>';
+}
+
+function valid_phone($value)
+{
+    $v = trim((string) $value);
+    if ($v === '') {
+        return true;
+    }
+    return (bool) preg_match('/^\+?\d{9,11}$/', $v);
+}
+
+function valid_date($value)
+{
+    if ($value === '' || $value === null) {
+        return true;
+    }
+    $d = DateTime::createFromFormat('Y-m-d', (string) $value);
+    return $d && $d->format('Y-m-d') === $value;
+}
+
+function fmt_date($value)
+{
+    $value = (string) $value;
+    if ($value === '' || strpos($value, '0000') === 0) {
+        return '';
+    }
+    $ts = strtotime($value);
+    return $ts ? date('d-m-Y', $ts) : '';
+}
+
+function date_input_value($value)
+{
+    $value = (string) $value;
+    return ($value === '' || strpos($value, '0000') === 0) ? '' : $value;
+}
+
+/** Age string at a completion date: "Y Years M Months D Days" */
+function age_at_date(?string $dob, ?string $onDate): string
+{
+    if (!$dob || !$onDate || strpos($dob, '0000') === 0) {
+        return '';
+    }
+    try {
+        $from = new DateTime($dob);
+        $to = new DateTime($onDate);
+        if ($to < $from) {
+            return '';
+        }
+        $diff = $from->diff($to);
+        return $diff->y . ' Years ' . $diff->m . ' Months ' . $diff->d . ' Days';
+    } catch (Throwable $e) {
+        return '';
+    }
+}
+
+/**
+ * Active Scout groups from Warrant DB (read-only).
+ * @return list<array{id:int,reg:string,name:string,school:string}>
+ */
+function fetch_wdb_groups(mysqli $conn_wdb, bool $activeOnly = true)
+{
+    $groups = [];
+    $sql = 'SELECT id, registration_number, name, school_or_institute
+            FROM scout_groups';
+    if ($activeOnly) {
+        $sql .= ' WHERE is_active = 1';
+    }
+    $sql .= ' ORDER BY name';
+    $res = $conn_wdb->query($sql);
+    if ($res) {
+        while ($row = $res->fetch_assoc()) {
+            $groups[] = [
+                'id' => (int) $row['id'],
+                'reg' => (string) $row['registration_number'],
+                'name' => (string) $row['name'],
+                'school' => (string) $row['school_or_institute'],
+            ];
+        }
+        $res->free();
+    }
+    return $groups;
+}
+
+/** Resolve WDB group id → name (empty if missing) */
+function wdb_group_name(mysqli $conn_wdb, $groupId): string
+{
+    $groupId = (int) $groupId;
+    if ($groupId <= 0) {
+        return '';
+    }
+    $stmt = $conn_wdb->prepare('SELECT name FROM scout_groups WHERE id = ? LIMIT 1');
+    if (!$stmt) {
+        return '';
+    }
+    $stmt->bind_param('i', $groupId);
+    $stmt->execute();
+    $stmt->bind_result($name);
+    $found = $stmt->fetch();
+    $stmt->close();
+    return $found ? (string) $name : '';
+}
+
+/**
+ * Canonical youth sections (aligned with WDB scout_sections).
+ * Reg-number codes: SU / SI / CU / SC / RO
+ *
+ * @return list<array{code:string,name:string,label:string,age_min:?float,age_max:?float}>
+ */
+function scout_section_catalog()
+{
+    return [
+        ['code' => 'SU', 'name' => 'Supipi', 'label' => 'Supipi', 'age_min' => 3.0, 'age_max' => 5.0],
+        ['code' => 'SI', 'name' => 'Singithi', 'label' => 'Singithi', 'age_min' => 5.0, 'age_max' => 7.0],
+        ['code' => 'CU', 'name' => 'Cub', 'label' => 'Cub', 'age_min' => 7.0, 'age_max' => 11.0],
+        ['code' => 'SC', 'name' => 'Scout', 'label' => 'Scout', 'age_min' => 10.5, 'age_max' => 18.0],
+        ['code' => 'RO', 'name' => 'Rover', 'label' => 'Rover', 'age_min' => 17.5, 'age_max' => 26.0],
+    ];
+}
+
+function scout_section_codes()
+{
+    return array_column(scout_section_catalog(), 'code');
+}
+
+function scout_section_name_from_code(string $code): string
+{
+    $code = strtoupper(trim($code));
+    foreach (scout_section_catalog() as $s) {
+        if ($s['code'] === $code) {
+            return $s['name'];
+        }
+    }
+    return $code;
+}
+
+function scout_section_code_from_name(string $name): string
+{
+    $key = strtolower(trim($name));
+    $aliases = [
+        'supipi' => 'SU', 'supipi scout' => 'SU',
+        'singithi' => 'SI', 'singithi scout' => 'SI',
+        'cub' => 'CU', 'cub scout' => 'CU',
+        'scout' => 'SC', 'junior scout' => 'SC', 'senior scout' => 'SC',
+        'rover' => 'RO', 'rover scout' => 'RO',
+    ];
+    if (isset($aliases[$key])) {
+        return $aliases[$key];
+    }
+    $upper = strtoupper($name);
+    return in_array($upper, scout_section_codes(), true) ? $upper : '';
+}
+
+/** District static segment for scout reg numbers (Kalutara = 14) */
+function scout_district_reg_no(mysqli $conn = null): string
+{
+    if ($conn instanceof mysqli && column_exists($conn, 'info_settings', 'setting_key')) {
+        $res = @$conn->query("SELECT setting_value FROM info_settings WHERE setting_key = 'district_reg_no' LIMIT 1");
+        if ($res && ($row = $res->fetch_assoc()) && trim((string) $row['setting_value']) !== '') {
+            $res->free();
+            return trim((string) $row['setting_value']);
+        }
+        if ($res) {
+            $res->free();
+        }
+    }
+    return '14';
+}
+
+/**
+ * Scout register number format:
+ * DistrictRegNo / GroupRegNo / Serial / Year / SectionCode / Gender
+ * Example: 14/129/3042/2026/SI/M
+ */
+function scout_reg_pattern(): string
+{
+    $codes = implode('|', scout_section_codes());
+    return '/^(\d+)\/(\d+)\/(\d+)\/((?:19|20)\d{2})\/(' . $codes . ')\/([MF])$/i';
+}
+
+function parse_scout_reg_no(string $reg): ?array
+{
+    $reg = trim($reg);
+    if (!preg_match(scout_reg_pattern(), $reg, $m)) {
+        return null;
+    }
+    return [
+        'district' => $m[1],
+        'group' => $m[2],
+        'serial' => $m[3],
+        'year' => $m[4],
+        'section_code' => strtoupper($m[5]),
+        'gender_code' => strtoupper($m[6]),
+        'section_name' => scout_section_name_from_code($m[5]),
+        'gender' => strtoupper($m[6]) === 'F' ? 'Female' : 'Male',
+    ];
+}
+
+function build_scout_reg_no(string $district, string $group, $serial, $year, string $sectionCode, string $genderCode): string
+{
+    $district = preg_replace('/\D+/', '', $district);
+    $group = preg_replace('/\D+/', '', $group);
+    $serial = preg_replace('/\D+/', '', (string) $serial);
+    $year = preg_replace('/\D+/', '', (string) $year);
+    $sectionCode = strtoupper(trim($sectionCode));
+    $genderCode = strtoupper(substr(trim($genderCode), 0, 1));
+    if ($genderCode === 'E') {
+        $genderCode = 'F'; // Female → F (already)
+    }
+    if (!in_array($genderCode, ['M', 'F'], true)) {
+        $genderCode = $genderCode === 'FEMALE' ? 'F' : 'M';
+    }
+    return $district . '/' . $group . '/' . $serial . '/' . $year . '/' . $sectionCode . '/' . $genderCode;
+}
+
+function validate_scout_reg_no(string $reg, ?string &$error = null): bool
+{
+    if (parse_scout_reg_no($reg) === null) {
+        $error = 'Use format District/Group/Serial/Year/Section/Gender — e.g. 14/129/3042/2026/SI/M (sections SU, SI, CU, SC, RO; gender M or F).';
+        return false;
+    }
+    return true;
+}
+
+function gender_code_from_label(string $gender): string
+{
+    $g = strtolower(trim($gender));
+    return ($g === 'f' || $g === 'female') ? 'F' : 'M';
+}
+
+/** Next serial number for new registrations (district-wide max + 1) */
+function next_scout_serial(mysqli $conn, string $district = '14'): int
+{
+    $district = preg_replace('/\D+/', '', $district);
+    $max = 0;
+    $stmt = $conn->prepare("SELECT sc_RegNo FROM scout WHERE sc_RegNo LIKE ?");
+    if ($stmt) {
+        $like = $district . '/%';
+        $stmt->bind_param('s', $like);
+        $stmt->execute();
+        $res = $stmt->get_result();
+        while ($row = $res->fetch_assoc()) {
+            $p = parse_scout_reg_no($row['sc_RegNo']);
+            if ($p && (int) $p['serial'] > $max) {
+                $max = (int) $p['serial'];
+            }
+        }
+        $stmt->close();
+    }
+    return $max + 1;
+}
+
+/** Youth section names for dropdowns */
+function fetch_scout_sections(mysqli $conn)
+{
+    $sections = [];
+    $res = @$conn->query("SELECT scsec_Name FROM scoutsection WHERE COALESCE(is_active,1) = 1 AND scsec_Code IN ('SU','SI','CU','SC','RO') ORDER BY COALESCE(sort_order, scsec_Id), scsec_Name");
+    if ($res) {
+        while ($row = $res->fetch_assoc()) {
+            $sections[] = $row['scsec_Name'];
+        }
+        $res->free();
+    }
+    if (count($sections) < 5) {
+        $sections = array_column(scout_section_catalog(), 'name');
+    }
+    return $sections;
+}
+
+function membership_status_options()
+{
+    return [
+        'active' => 'Active',
+        'inactive' => 'Inactive',
+        'transferred' => 'Transferred',
+        'aged_out' => 'Aged out',
+        'left' => 'Left',
+    ];
+}
+
+function log_scout_activity(mysqli $conn, ?string $regNo, string $action, string $summary, $meta = null)
+{
+    $actorType = ($_SESSION['auth_type'] ?? '') === 'scout' ? 'scout' : 'staff';
+    $actor = $actorType === 'scout'
+        ? (string) ($_SESSION['scout_reg_no'] ?? '')
+        : current_username();
+    $ip = substr((string) ($_SERVER['REMOTE_ADDR'] ?? ''), 0, 45);
+    $metaJson = $meta === null ? null : json_encode($meta);
+
+    $sql = 'INSERT INTO scout_activity_log (sc_RegNo, actor_type, actor_name, action, summary, meta_json, ip_address)
+            VALUES (?, ?, ?, ?, ?, ?, ?)';
+    $stmt = @$conn->prepare($sql);
+    if (!$stmt) {
+        return;
+    }
+    $stmt->bind_param('sssssss', $regNo, $actorType, $actor, $action, $summary, $metaJson, $ip);
+    $stmt->execute();
+    $stmt->close();
+}
+
+function column_exists(mysqli $conn, string $table, string $column): bool
+{
+    static $cache = [];
+    $key = $table . '.' . $column;
+    if (isset($cache[$key])) {
+        return $cache[$key];
+    }
+    $table = preg_replace('/[^a-zA-Z0-9_]/', '', $table);
+    $column = preg_replace('/[^a-zA-Z0-9_]/', '', $column);
+    $res = $conn->query("SHOW COLUMNS FROM `$table` LIKE '$column'");
+    $cache[$key] = $res && $res->num_rows > 0;
+    if ($res) {
+        $res->free();
+    }
+    return $cache[$key];
+}
+
+/** @deprecated local groups removed — use fetch_wdb_groups */
+function fetch_scout_groups(mysqli $conn)
+{
+    global $conn_wdb;
+    if (!isset($conn_wdb) || !($conn_wdb instanceof mysqli)) {
+        return [];
+    }
+    $out = [];
+    foreach (fetch_wdb_groups($conn_wdb) as $g) {
+        $out[] = [
+            'scg_Id' => $g['id'],
+            'scg_RegNo' => $g['reg'],
+            'scg_Name' => $g['name'],
+        ];
+    }
+    return $out;
+}
+
+function fetch_positions(mysqli $conn)
+{
+    return [];
+}
+
+function ensure_portal_schema(mysqli $conn)
+{
+    // Schema updates are applied via sql/kalutar1_info.sql — no auto-migrate.
+}
+
+function portal_shell_start(string $title, string $base = '../', array $extraCss = [])
+{
+    echo '<!DOCTYPE html><html lang="en"><head>';
+    echo '<meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">';
+    echo '<title>' . h($title) . '</title>';
+    echo '<link rel="icon" type="image/x-icon" href="/img/favicon/favicon.ico">';
+    portal_styles($base, $extraCss);
+    echo '</head><body class="has-scene">';
+}
+
+function portal_shell_end(string $base = '../')
+{
+    include __DIR__ . '/../components/Footer.php';
+    portal_scripts($base);
+    echo '</body></html>';
+}

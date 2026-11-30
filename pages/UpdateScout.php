@@ -1,222 +1,277 @@
 <?php
-// Start the session
 session_start();
+require_once __DIR__ . '/../config.php';
+require_once __DIR__ . '/../includes/auth.php';
+require_once __DIR__ . '/../includes/helpers.php';
+require_once __DIR__ . '/../includes/portal_assets.php';
 
-include '../config.php'; // Database connection
+require_writer($conn);
 
-// Check if the user is logged in
-if (!isset($_SESSION['user_id'])) {
-    header('Location: /pages/Login.php');
+$id = (int) ($_GET['id'] ?? $_POST['sc_Id'] ?? 0);
+if ($id <= 0) {
+    flash_set('danger', 'Scout not found.');
+    header('Location: Scout.php');
     exit();
 }
 
-// Fetch user role from the session or database
-$user_id = $_SESSION['user_id'];
-$sql = "SELECT role FROM users WHERE user_id = ?";
-$stmt = $conn->prepare($sql);
-$stmt->bind_param("i", $user_id);
+$stmt = $conn->prepare('SELECT * FROM scout WHERE sc_Id = ? LIMIT 1');
+$stmt->bind_param('i', $id);
 $stmt->execute();
-$stmt->bind_result($role);
-$stmt->fetch();
+$scout = $stmt->get_result()->fetch_assoc();
 $stmt->close();
-
-// Redirect based on role
-if ($role === 'guest') {
-    header('Location: /pages/guest.php');
-    exit();
-} elseif ($role !== 'admin' && $role !== 'officer') {
-    header('Location: /pages/unauthorized.php');
+if (!$scout) {
+    flash_set('danger', 'Scout not found.');
+    header('Location: Scout.php');
     exit();
 }
 
 $errors = [];
-$scout_register_number = "";
-$first_name = "";
-$last_name = "";
-$date_of_birth = "";
-$gender = "";
-$contact_number = "";
-$email = "";
-$group_id = "";
+$sections = scout_section_catalog();
+$groups = fetch_wdb_groups($conn_wdb, false);
+$statusOpts = membership_status_options();
 
-if (isset($_GET['scout_id'])) {
-    $scout_id = $_GET['scout_id'];
+if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+    if (!csrf_verify()) {
+        $errors['general'] = 'Invalid security token.';
+    } else {
+        $reg = trim($_POST['sc_RegNo'] ?? '');
+        $first = trim($_POST['sc_firstName'] ?? '');
+        $last = trim($_POST['sc_lastName'] ?? '');
+        $dob = trim($_POST['sc_DOB'] ?? '');
+        $gender = trim($_POST['sc_Gender'] ?? '');
+        $phone = trim($_POST['sc_Telephone'] ?? '');
+        $email = trim($_POST['sc_Email'] ?? '');
+        $address = trim($_POST['sc_Address'] ?? '');
+        $section = trim($_POST['sc_Section'] ?? '');
+        $join = trim($_POST['sc_JoinDate'] ?? '');
+        $gid = (int) ($_POST['wdb_group_id'] ?? 0);
+        $ms = trim($_POST['membership_status'] ?? 'active');
+        $highest = trim($_POST['sc_highestAwd'] ?? '');
+        $preferred = trim($_POST['preferred_name'] ?? '');
+        $patrol = trim($_POST['patrol_name'] ?? '');
+        $school = trim($_POST['school_name'] ?? '');
+        $grade = trim($_POST['grade_class'] ?? '');
+        $en = trim($_POST['emergency_name'] ?? '');
+        $ep = trim($_POST['emergency_phone'] ?? '');
+        $er = trim($_POST['emergency_relation'] ?? '');
+        $photoConsent = isset($_POST['photo_consent']) ? 1 : 0;
+        $notes = trim($_POST['staff_notes'] ?? '');
 
-    // Fetch existing data
-    $sql = "SELECT scout_register_number, first_name, last_name, date_of_birth, gender, contact_number, email, group_id FROM scouts WHERE scout_id = ?";
-    $stmt = $conn->prepare($sql);
-    $stmt->bind_param("i", $scout_id);
-    $stmt->execute();
-    $stmt->bind_result($scout_register_number, $first_name, $last_name, $date_of_birth, $gender, $contact_number, $email, $group_id);
-    $stmt->fetch();
-    $stmt->close();
-}
-
-// Fetch scout groups for the dropdown
-$sql = "SELECT group_id, group_name FROM scout_groups";
-$stmt = $conn->prepare($sql);
-$stmt->execute();
-
-// Manually fetch all rows
-$scout_groups = [];
-$stmt->bind_result($group_id, $group_name);
-while ($stmt->fetch()) {
-    $scout_groups[] = ['group_id' => $group_id, 'group_name' => $group_name];
-}
-$stmt->close();
-
-if ($_SERVER["REQUEST_METHOD"] === "POST") {
-    $scout_register_number = $_POST['scout_register_number'];
-    $first_name = $_POST['first_name'];
-    $last_name = $_POST['last_name'];
-    $date_of_birth = $_POST['date_of_birth'];
-    $gender = $_POST['gender'];
-    $contact_number = $_POST['contact_number'];
-    $email = $_POST['email'];
-    $group_id = $_POST['group_id'];
-
-    // Validation
-    if (empty($first_name)) {
-        $errors['first_name'] = "First name is required";
-    }
-    if (empty($last_name)) {
-        $errors['last_name'] = "Last name is required";
-    }
-    if (empty($date_of_birth)) {
-        $errors['date_of_birth'] = "Date of birth is required";
-    }
-    if (empty($gender)) {
-        $errors['gender'] = "Gender is required";
-    }
-    if (empty($contact_number)) {
-        $errors['contact_number'] = "Contact number is required";
-    } elseif (!preg_match("/^0\d{9}$/", $contact_number)) {
-        $errors['contact_number'] = "Contact number must be 10 digits and start with 0";
-    }
-    if (empty($email)) {
-        $errors['email'] = "Email is required";
-    } elseif (!filter_var($email, FILTER_VALIDATE_EMAIL)) {
-        $errors['email'] = "Email is invalid";
-    }
-    if (empty($group_id)) {
-        $errors['group_id'] = "Scout group is required";
-    }
-
-    // If no errors, update the database
-    if (empty($errors)) {
-        $created_by = $_SESSION['user_id'];
-        $created_on = date('Y-m-d');
-
-        $sql = "UPDATE scouts SET first_name = ?, last_name = ?, date_of_birth = ?, gender = ?, contact_number = ?, email = ?, group_id = ?, created_by = ?, created_on = ? WHERE scout_id = ?";
-        $stmt = $conn->prepare($sql);
-        $stmt->bind_param("sssssssisi", $first_name, $last_name, $date_of_birth, $gender, $contact_number, $email, $group_id, $created_by, $created_on, $scout_id);
-
-        if ($stmt->execute()) {
-            header("Location: Scout.php");
-            exit();
-        } else {
-            echo "Error: " . $stmt->error;
+        if ($reg === '' || $first === '' || $last === '') {
+            $errors['general'] = 'Registration number and name are required.';
         }
+        $regErr = null;
+        $parsed = parse_scout_reg_no($reg);
+        if ($reg !== '' && $parsed === null) {
+            // Allow legacy reg numbers already on file; warn only when changing to invalid new format
+            $legacy = (string) ($scout['sc_RegNo'] ?? '');
+            if ($reg !== $legacy && !validate_scout_reg_no($reg, $regErr)) {
+                $errors['sc_RegNo'] = $regErr;
+            }
+        } elseif ($parsed !== null) {
+            $section = $parsed['section_name'];
+            $gender = $parsed['gender'];
+        }
+        $secCode = scout_section_code_from_name($section);
+        if ($secCode === '') {
+            $errors['sc_Section'] = 'Section must be Supipi, Singithi, Cub, Scout, or Rover';
+        } else {
+            $section = scout_section_name_from_code($secCode);
+        }
+        if ($dob !== '' && !valid_date($dob)) {
+            $errors['sc_DOB'] = 'Invalid date of birth';
+        }
+        if ($join !== '' && !valid_date($join)) {
+            $errors['sc_JoinDate'] = 'Invalid join date';
+        }
+        if (!isset($statusOpts[$ms])) {
+            $ms = 'active';
+        }
+        $groupName = $gid > 0 ? wdb_group_name($conn_wdb, $gid) : ($scout['sc_Group'] ?? '');
+        if ($gid > 0 && $groupName === '') {
+            $errors['wdb_group_id'] = 'Invalid Scout group';
+        }
+
+        $chk = $conn->prepare('SELECT sc_Id FROM scout WHERE sc_RegNo = ? AND sc_Id <> ? LIMIT 1');
+        $chk->bind_param('si', $reg, $id);
+        $chk->execute();
+        $chk->store_result();
+        if ($chk->num_rows > 0) {
+            $errors['sc_RegNo'] = 'Registration number already in use';
+        }
+        $chk->close();
+
+        if (!$errors) {
+            $by = current_username();
+            $oldSection = $scout['sc_Section'] ?? '';
+            $status = in_array($ms, ['left', 'aged_out'], true) ? 0 : 1;
+            $dobVal = $dob !== '' ? $dob : null;
+            $joinVal = $join !== '' ? $join : null;
+
+            if (column_exists($conn, 'scout', 'wdb_group_id')) {
+                $sql = 'UPDATE scout SET sc_RegNo=?, sc_firstName=?, sc_lastName=?, sc_Address=?, sc_Telephone=?, sc_Email=?,
+                        sc_Section=?, sc_DOB=?, sc_Gender=?, sc_Group=?, wdb_group_id=?, sc_JoinDate=?, sc_status=?,
+                        membership_status=?, sc_highestAwd=?, preferred_name=?, patrol_name=?, school_name=?, grade_class=?,
+                        emergency_name=?, emergency_phone=?, emergency_relation=?, photo_consent=?, staff_notes=?, sc_updatedBy=?
+                        WHERE sc_Id=?';
+                $stmt = $conn->prepare($sql);
+                $gidVal = $gid > 0 ? $gid : 0;
+                $stmt->bind_param(
+                    'ssssssssssisisissssssssissi',
+                    $reg, $first, $last, $address, $phone, $email, $section, $dobVal, $gender, $groupName,
+                    $gidVal, $joinVal, $status, $ms, $highest, $preferred, $patrol, $school, $grade,
+                    $en, $ep, $er, $photoConsent, $notes, $by, $id
+                );
+            } else {
+                $sql = 'UPDATE scout SET sc_RegNo=?, sc_firstName=?, sc_lastName=?, sc_Address=?, sc_Telephone=?, sc_Email=?,
+                        sc_Section=?, sc_DOB=?, sc_Gender=?, sc_Group=?, sc_JoinDate=?, sc_status=?, sc_highestAwd=?, sc_updatedBy=?
+                        WHERE sc_Id=?';
+                $stmt = $conn->prepare($sql);
+                $stmt->bind_param(
+                    'sssssssssssissi',
+                    $reg, $first, $last, $address, $phone, $email, $section, $dobVal, $gender, $groupName,
+                    $joinVal, $status, $highest, $by, $id
+                );
+            }
+
+            if ($stmt && $stmt->execute()) {
+                if ($section !== '' && $section !== $oldSection && column_exists($conn, 'scout_section_history', 'sc_RegNo')) {
+                    $conn->query("UPDATE scout_section_history SET ended_on = CURDATE() WHERE sc_RegNo = '" . $conn->real_escape_string($reg) . "' AND ended_on IS NULL");
+                    $h = $conn->prepare('INSERT INTO scout_section_history (sc_RegNo, section_name, started_on, recorded_by) VALUES (?,?,CURDATE(),?)');
+                    if ($h) {
+                        $h->bind_param('sss', $reg, $section, $by);
+                        $h->execute();
+                        $h->close();
+                    }
+                }
+                log_scout_activity($conn, $reg, 'scout.update', 'Scout profile updated');
+                flash_set('success', 'Scout updated.');
+                header('Location: Scout.php');
+                exit();
+            }
+            $errors['general'] = 'Could not update scout.';
+            error_log($stmt ? $stmt->error : $conn->error);
+        }
+
+        $scout = array_merge($scout, [
+            'sc_RegNo' => $reg, 'sc_firstName' => $first, 'sc_lastName' => $last,
+            'sc_DOB' => $dob, 'sc_Gender' => $gender, 'sc_Telephone' => $phone, 'sc_Email' => $email,
+            'sc_Address' => $address, 'sc_Section' => $section, 'sc_JoinDate' => $join,
+            'wdb_group_id' => $gid, 'membership_status' => $ms, 'sc_highestAwd' => $highest,
+            'preferred_name' => $preferred, 'patrol_name' => $patrol, 'school_name' => $school,
+            'grade_class' => $grade, 'emergency_name' => $en, 'emergency_phone' => $ep,
+            'emergency_relation' => $er, 'staff_notes' => $notes, 'photo_consent' => $photoConsent,
+        ]);
     }
 }
 ?>
-
 <!DOCTYPE html>
 <html lang="en">
-
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <link rel="stylesheet" href="../css/styles.css">
-    <link rel="stylesheet" href="../css/css/bootstrap.min.css">
-    <title>Update Scout</title>
+    <title>Edit Scout</title>
+    <?php portal_styles('../'); ?>
 </head>
-
-<body>
-    <?php include '../components/HeaderNav.php'; ?>
-    <div class="d-flex vh-100 bg-light justify-content-center align-items-center">
-        <div class="w-50 bg-white rounded p-3">
-            <form method="post">
-                <h2>Update Scout</h2>
-                <div class="mb-2">
-                    <label>Scout Register Number</label>
-                    <input type="text" name="scout_register_number" placeholder="Enter Scout Register Number"
-                        class="form-control" value="<?php echo htmlspecialchars($scout_register_number); ?>" readonly />
-                </div>
-                <div class="mb-2">
-                    <label>First Name</label>
-                    <input type="text" name="first_name" placeholder="Enter First Name" class="form-control"
-                        value="<?php echo htmlspecialchars($first_name); ?>" />
-                    <?php if (isset($errors['first_name'])): ?>
-                        <small class="text-danger"><?php echo $errors['first_name']; ?></small>
-                    <?php endif; ?>
-                </div>
-                <div class="mb-2">
-                    <label>Last Name</label>
-                    <input type="text" name="last_name" placeholder="Enter Last Name" class="form-control"
-                        value="<?php echo htmlspecialchars($last_name); ?>" />
-                    <?php if (isset($errors['last_name'])): ?>
-                        <small class="text-danger"><?php echo $errors['last_name']; ?></small>
-                    <?php endif; ?>
-                </div>
-                <div class="mb-2">
-                    <label>Date of Birth</label>
-                    <input type="date" name="date_of_birth" class="form-control"
-                        value="<?php echo htmlspecialchars($date_of_birth); ?>" />
-                    <?php if (isset($errors['date_of_birth'])): ?>
-                        <small class="text-danger"><?php echo $errors['date_of_birth']; ?></small>
-                    <?php endif; ?>
-                </div>
-                <div class="mb-2">
-                    <label>Gender</label>
-                    <select name="gender" class="form-control">
-                        <option value="">Select Gender</option>
-                        <option value="Male" <?php if ($gender == "Male") echo "selected"; ?>>Male</option>
-                        <option value="Female" <?php if ($gender == "Female") echo "selected"; ?>>Female</option>
-                    </select>
-                    <?php if (isset($errors['gender'])): ?>
-                        <small class="text-danger"><?php echo $errors['gender']; ?></small>
-                    <?php endif; ?>
-                </div>
-                <div class="mb-2">
-                    <label>Contact Number</label>
-                    <input type="text" name="contact_number" placeholder="Enter Contact Number" class="form-control"
-                        value="<?php echo htmlspecialchars($contact_number); ?>" />
-                    <?php if (isset($errors['contact_number'])): ?>
-                        <small class="text-danger"><?php echo $errors['contact_number']; ?></small>
-                    <?php endif; ?>
-                </div>
-                <div class="mb-2">
-                    <label>Email</label>
-                    <input type="email" name="email" placeholder="Enter Email" class="form-control"
-                        value="<?php echo htmlspecialchars($email); ?>" />
-                    <?php if (isset($errors['email'])): ?>
-                        <small class="text-danger"><?php echo $errors['email']; ?></small>
-                    <?php endif; ?>
-                </div>
-                <div class="mb-2">
-                    <label>Scout Group</label>
-                    <select name="group_id" class="form-control">
-                        <option value="">Select Scout Group</option>
-                        <?php foreach ($scout_groups as $group): ?>
-                            <option value="<?php echo $group['group_id']; ?>" <?php if ($group_id == $group['group_id']) echo 'selected'; ?>>
-                                <?php echo htmlspecialchars($group['group_name']); ?>
-                            </option>
-                        <?php endforeach; ?>
-                    </select>
-                    <?php if (isset($errors['group_id'])): ?>
-                        <small class="text-danger"><?php echo $errors['group_id']; ?></small>
-                    <?php endif; ?>
-                </div>
-                <button class="btn btn-success" type="submit">
-                    Update
-                </button>
-            </form>
+<body class="is-staff">
+<?php include '../components/HeaderNav.php'; ?>
+<div class="container my-4" style="max-width:820px;">
+    <div class="ks-page-head">
+        <h2>Edit scout</h2>
+        <div>
+            <a class="btn btn-warning" href="IssuePin.php?id=<?php echo $id; ?>">Issue PIN</a>
+            <a class="btn btn-secondary" href="ScoutReport.php?reg=<?php echo urlencode($scout['sc_RegNo']); ?>">Report</a>
+            <a class="btn btn-secondary" href="Scout.php">Back</a>
         </div>
     </div>
-    <script src="../js/js/bootstrap.bundle.min.js"></script>
+    <?php if (isset($errors['general'])): ?><div class="alert alert-danger"><?php echo h($errors['general']); ?></div><?php endif; ?>
+    <form method="post" class="ks-sheet">
+        <?php echo csrf_field(); ?>
+        <input type="hidden" name="sc_Id" value="<?php echo $id; ?>">
+        <div class="row g-3">
+            <div class="col-md-6">
+                <label class="form-label">Registration number *</label>
+                <input class="form-control" name="sc_RegNo" value="<?php echo h($scout['sc_RegNo']); ?>" required>
+                <div class="form-text">New format: <code>14/129/3042/2026/SI/M</code> (District/Group/Serial/Year/Section/Gender)</div>
+                <?php if (isset($errors['sc_RegNo'])): ?><div class="text-danger"><?php echo h($errors['sc_RegNo']); ?></div><?php endif; ?>
+            </div>
+            <div class="col-md-6">
+                <label class="form-label">Scout group</label>
+                <select class="form-select" name="wdb_group_id">
+                    <option value="0">— Keep / unset —</option>
+                    <?php foreach ($groups as $g): ?>
+                        <option value="<?php echo (int) $g['id']; ?>" <?php echo (int) ($scout['wdb_group_id'] ?? 0) === (int) $g['id'] ? 'selected' : ''; ?>>
+                            <?php echo h($g['name']); ?>
+                        </option>
+                    <?php endforeach; ?>
+                </select>
+                <div class="form-text">Current label: <?php echo h($scout['sc_Group'] ?? ''); ?></div>
+            </div>
+            <div class="col-md-6"><label class="form-label">First name</label><input class="form-control" name="sc_firstName" value="<?php echo h($scout['sc_firstName']); ?>" required></div>
+            <div class="col-md-6"><label class="form-label">Last name</label><input class="form-control" name="sc_lastName" value="<?php echo h($scout['sc_lastName']); ?>" required></div>
+            <div class="col-md-4"><label class="form-label">DOB</label><input type="date" class="form-control" name="sc_DOB" value="<?php echo h(date_input_value($scout['sc_DOB'] ?? '')); ?>"></div>
+            <div class="col-md-4">
+                <label class="form-label">Gender</label>
+                <select class="form-select" name="sc_Gender">
+                    <option value="">—</option>
+                    <option value="Male" <?php echo ($scout['sc_Gender'] ?? '') === 'Male' ? 'selected' : ''; ?>>Male</option>
+                    <option value="Female" <?php echo ($scout['sc_Gender'] ?? '') === 'Female' ? 'selected' : ''; ?>>Female</option>
+                </select>
+            </div>
+            <div class="col-md-4">
+                <label class="form-label">Section</label>
+                <select class="form-select" name="sc_Section">
+                    <?php
+                    $curSec = $scout['sc_Section'] ?? '';
+                    $curCode = scout_section_code_from_name($curSec);
+                    foreach ($sections as $s):
+                        $sel = ($curCode === $s['code'] || strcasecmp($curSec, $s['name']) === 0);
+                    ?>
+                        <option value="<?php echo h($s['name']); ?>" <?php echo $sel ? 'selected' : ''; ?>>
+                            <?php echo h($s['label']); ?> (<?php echo h($s['code']); ?>)
+                        </option>
+                    <?php endforeach; ?>
+                </select>
+                <?php if (isset($errors['sc_Section'])): ?><div class="text-danger"><?php echo h($errors['sc_Section']); ?></div><?php endif; ?>
+            </div>
+            <div class="col-md-4"><label class="form-label">Join date</label><input type="date" class="form-control" name="sc_JoinDate" value="<?php echo h(date_input_value($scout['sc_JoinDate'] ?? '')); ?>"></div>
+            <div class="col-md-4">
+                <label class="form-label">Membership status</label>
+                <select class="form-select" name="membership_status">
+                    <?php foreach ($statusOpts as $k => $label): ?>
+                        <option value="<?php echo h($k); ?>" <?php echo ($scout['membership_status'] ?? 'active') === $k ? 'selected' : ''; ?>><?php echo h($label); ?></option>
+                    <?php endforeach; ?>
+                </select>
+            </div>
+            <div class="col-md-4"><label class="form-label">Highest award</label><input class="form-control" name="sc_highestAwd" value="<?php echo h($scout['sc_highestAwd'] ?? ''); ?>"></div>
+            <div class="col-md-4"><label class="form-label">Telephone</label><input class="form-control" name="sc_Telephone" value="<?php echo h($scout['sc_Telephone'] ?? ''); ?>"></div>
+            <div class="col-md-4"><label class="form-label">Email</label><input class="form-control" name="sc_Email" value="<?php echo h($scout['sc_Email'] ?? ''); ?>"></div>
+            <div class="col-md-4"><label class="form-label">Preferred name</label><input class="form-control" name="preferred_name" value="<?php echo h($scout['preferred_name'] ?? ''); ?>"></div>
+            <div class="col-12"><label class="form-label">Address</label><textarea class="form-control" name="sc_Address" rows="2"><?php echo h($scout['sc_Address'] ?? ''); ?></textarea></div>
+            <div class="col-md-4"><label class="form-label">Patrol</label><input class="form-control" name="patrol_name" value="<?php echo h($scout['patrol_name'] ?? ''); ?>"></div>
+            <div class="col-md-4"><label class="form-label">School</label><input class="form-control" name="school_name" value="<?php echo h($scout['school_name'] ?? ''); ?>"></div>
+            <div class="col-md-4"><label class="form-label">Grade</label><input class="form-control" name="grade_class" value="<?php echo h($scout['grade_class'] ?? ''); ?>"></div>
+            <div class="col-md-4"><label class="form-label">Emergency name</label><input class="form-control" name="emergency_name" value="<?php echo h($scout['emergency_name'] ?? ''); ?>"></div>
+            <div class="col-md-4"><label class="form-label">Emergency phone</label><input class="form-control" name="emergency_phone" value="<?php echo h($scout['emergency_phone'] ?? ''); ?>"></div>
+            <div class="col-md-4"><label class="form-label">Relation</label><input class="form-control" name="emergency_relation" value="<?php echo h($scout['emergency_relation'] ?? ''); ?>"></div>
+            <div class="col-12">
+                <div class="form-check">
+                    <input class="form-check-input" type="checkbox" name="photo_consent" id="photo_consent" <?php echo !empty($scout['photo_consent']) ? 'checked' : ''; ?>>
+                    <label class="form-check-label" for="photo_consent">Photo consent on file</label>
+                </div>
+            </div>
+            <div class="col-12"><label class="form-label">Staff notes</label><textarea class="form-control" name="staff_notes" rows="2"><?php echo h($scout['staff_notes'] ?? ''); ?></textarea></div>
+        </div>
+        <div class="mt-3 ks-auth-actions">
+            <button type="submit" class="btn btn-primary">Save changes</button>
+            <a href="Scout.php" class="btn btn-secondary">Cancel</a>
+        </div>
+    </form>
+</div>
+<?php include '../components/Footer.php'; ?>
+<?php portal_scripts('../'); ?>
 </body>
-
 </html>
-
-<?php $conn->close(); ?>
+<?php
+$conn->close();
+$conn_wdb->close();

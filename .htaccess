@@ -21,6 +21,8 @@ deny from 69.171.0.0/16
 </IfModule>
 # php -- END cPanel-generated handler, do not edit
 
+# Hotlink protection — allow empty Referer (needed for CSS backgrounds)
+RewriteCond %{HTTP_REFERER} !^$
 RewriteCond %{HTTP_REFERER} !^http://info.kalutarascouts.lk/.*$      [NC]
 RewriteCond %{HTTP_REFERER} !^http://info.kalutarascouts.lk$      [NC]
 RewriteCond %{HTTP_REFERER} !^http://kalutarascouts.lk/.*$      [NC]
@@ -45,5 +47,8 @@ RewriteCond %{HTTP_REFERER} !^https://www.kalutarascouts.lk/.*$      [NC]
 RewriteCond %{HTTP_REFERER} !^https://www.kalutarascouts.lk$      [NC]
 RewriteCond %{HTTP_REFERER} !^https://www.scdata.kalutarascouts.lk/.*$      [NC]
 RewriteCond %{HTTP_REFERER} !^https://www.scdata.kalutarascouts.lk$      [NC]
+RewriteCond %{HTTP_REFERER} !^http://adm.kalutarascouts.lk/.*$      [NC]
+RewriteCond %{HTTP_REFERER} !^http://adm.kalutarascouts.lk$      [NC]
+RewriteCond %{HTTP_REFERER} !^https://adm.kalutarascouts.lk/.*$      [NC]
+RewriteCond %{HTTP_REFERER} !^https://adm.kalutarascouts.lk$      [NC]
 RewriteRule .*\.(jpg|jpeg|gif|png|bmp)$ - [F,NC]
-

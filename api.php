@@ -1,43 +1,17 @@
 <?php
+session_start();
 header('Content-Type: application/json');
-require 'config.php';
 
-$method = $_SERVER['REQUEST_METHOD'];
-
-switch ($method) {
-    case 'GET':
-        if (isset($_GET['total'])) {
-            $total = fetchTotalScouts();
-            echo json_encode(['total' => $total]);
-        } else {
-            $limit = $_GET['limit'] ?? 10;
-            $offset = $_GET['offset'] ?? 0;
-            $scouts = fetchScouts($limit, $offset);
-            echo json_encode($scouts);
-        }
-        break;
-
-    case 'POST':
-        $data = json_decode(file_get_contents('php://input'), true);
-        $result = createScout($data);
-        echo json_encode(['success' => $result]);
-        break;
-
-    case 'PUT':
-        parse_str(file_get_contents('php://input'), $data);
-        $scout_id = $_GET['scout_id'];
-        $result = updateScout($scout_id, $data);
-        echo json_encode(['success' => $result]);
-        break;
-
-    case 'DELETE':
-        $scout_id = $_GET['scout_id'];
-        $result = deleteScout($scout_id);
-        echo json_encode(['success' => $result]);
-        break;
-
-    default:
-        echo json_encode(['error' => 'Invalid Request']);
-        break;
+// Require an authenticated non-guest session for any API access
+if (!isset($_SESSION['user_id']) || (int) $_SESSION['user_id'] === 0 || ($_SESSION['user_role'] ?? '') === 'guest') {
+    http_response_code(401);
+    echo json_encode(['error' => 'Unauthorized']);
+    exit();
 }
-?>
+
+// JSON scout CRUD helpers are not implemented yet — keep endpoint closed safely
+http_response_code(501);
+echo json_encode([
+    'error' => 'Not Implemented',
+    'message' => 'The scout JSON API is not available. Use the web pages under /pages/ instead.'
+]);

@@ -1,24 +1,34 @@
 <?php
-// Database configuration
+// Dual-database configuration
+// User kalutar1_scdata has access to both kalutar1_info and kalutar1_wdb.
+// Schema (scouts): sql/kalutar1_info.sql
+// Spec: scout youth R/W on $conn; WDB bind/auth SELECT-only on $conn_wdb.
+
 $servername = "localhost";
 $username = "kalutar1_scdata";
-$password = "xb-%;$WEoKHcq!oI";
-$dbname = "kalutar1_info";
+$password = 'xb-%;$WEoKHcq!oI';
 
-// Create connection
+$dbname = "kalutar1_info";      // scout (student) data — read/write
+$dbname_wdb = "kalutar1_wdb";   // leaders, groups, staff users — read / auth only
+
+mysqli_report(MYSQLI_REPORT_OFF);
+
 $conn = new mysqli($servername, $username, $password, $dbname);
-
-// Check connection
 if ($conn->connect_error) {
-    die("Connection failed: " . $conn->connect_error);
+    http_response_code(500);
+    die("Connection failed (info): " . $conn->connect_error);
 }
-
-// Set character set to utf8mb4 for better Unicode support
 if (!$conn->set_charset("utf8mb4")) {
-    die("Error loading character set utf8mb4: " . $conn->error);
+    http_response_code(500);
+    die("Error loading character set utf8mb4 (info): " . $conn->error);
 }
-?>
-<head>
-  <link rel="icon" type="image/x-icon" href="/img/favicon/favicon.ico">
-</head>
 
+$conn_wdb = new mysqli($servername, $username, $password, $dbname_wdb);
+if ($conn_wdb->connect_error) {
+    http_response_code(500);
+    die("Connection failed (wdb): " . $conn_wdb->connect_error);
+}
+if (!$conn_wdb->set_charset("utf8mb4")) {
+    http_response_code(500);
+    die("Error loading character set utf8mb4 (wdb): " . $conn_wdb->error);
+}

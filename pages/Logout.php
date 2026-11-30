@@ -1,24 +1,9 @@
 <?php
-// Start the session
 session_start();
+require_once __DIR__ . '/../includes/auth.php';
 
-// Unset all session variables
-$_SESSION = array();
+$wasScout = ($_SESSION['auth_type'] ?? '') === 'scout';
+staff_sign_out();
 
-// If it's desired to kill the session, also delete the session cookie.
-// Note: This will destroy the session, and not just the session data!
-if (ini_get("session.use_cookies")) {
-    $params = session_get_cookie_params();
-    setcookie(session_name(), '', time() - 42000,
-        $params["path"], $params["domain"],
-        $params["secure"], $params["httponly"]
-    );
-}
-
-// Destroy the session
-session_destroy();
-
-// Redirect to the login page or home page
-header("Location: /index.php"); // Change to the appropriate URL if needed
+header('Location: ' . ($wasScout ? '/pages/ScoutLogin.php' : '/pages/Login.php'));
 exit();
-?>
