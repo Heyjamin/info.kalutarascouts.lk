@@ -447,7 +447,7 @@ CREATE TABLE IF NOT EXISTS `scout_event` (
 -- Badge examiners (portal registry; leaders sourced from WDB)
 CREATE TABLE IF NOT EXISTS `badge_examiner` (
   `id` INT UNSIGNED NOT NULL AUTO_INCREMENT,
-  `wdb_leader_id` INT UNSIGNED NOT NULL,
+  `wdb_leader_id` INT UNSIGNED NULL DEFAULT NULL,
   `warrant_no` VARCHAR(80) NULL DEFAULT NULL,
   `full_name` VARCHAR(200) NOT NULL,
   `position_name` VARCHAR(120) NOT NULL,
@@ -471,6 +471,17 @@ CREATE TABLE IF NOT EXISTS `badge_examiner_proficiency` (
   `created_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY (`id`),
   UNIQUE KEY `uq_examiner_prof` (`examiner_id`, `proficiency_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS `badge_examiner_award` (
+  `id` INT UNSIGNED NOT NULL AUTO_INCREMENT,
+  `examiner_id` INT UNSIGNED NOT NULL,
+  `award_id` INT UNSIGNED NOT NULL,
+  `created_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uq_examiner_award` (`examiner_id`, `award_id`),
+  KEY `idx_exam_award_examiner` (`examiner_id`),
+  KEY `idx_exam_award_badge` (`award_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE IF NOT EXISTS `scout_attendance` (

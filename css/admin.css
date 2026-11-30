@@ -285,6 +285,10 @@ code {
   gap: 0.9rem;
   align-items: stretch; /* each row matches the tallest card */
 }
+.dash-grid > .ks-sheet,
+.dash-grid > .dash-panel {
+  margin-bottom: 0; /* ks-sheet default margin breaks equal row heights */
+}
 .dash-span-3 { grid-column: span 3; }
 .dash-span-4 { grid-column: span 4; }
 .dash-span-6 { grid-column: span 6; }
@@ -501,7 +505,8 @@ code {
   display: flex;
   flex-direction: column;
   min-width: 0;
-  height: 100%; /* fill row max height */
+  min-height: 100%; /* fill row max height without flex % collapse */
+  height: 100%;
   padding: 0.9rem 1rem;
 }
 .dash-panel-head {
@@ -526,29 +531,38 @@ code {
 .dash-panel-scroll .dash-feed,
 .dash-panel-scroll .dash-activity {
   flex: 1 1 auto;
-  max-height: none;
+  max-height: 280px;
   min-height: 0;
   overflow: auto;
 }
+/* Fixed base height + flex grow: Chart.js needs a real box, not height:100% of auto */
 .dash-chart-wrap {
   position: relative;
   width: 100%;
-  min-height: 150px;
-  flex: 1 1 auto; /* grow so stretched cards fill evenly */
+  height: 160px;
+  flex: 1 1 auto;
+  min-height: 160px;
 }
 .dash-chart-wrap canvas {
+  position: absolute;
+  inset: 0;
   display: block;
   width: 100% !important;
   height: 100% !important;
 }
-.dash-chart-lg { min-height: 180px; }
-.dash-chart-donut { min-height: 140px; }
+.dash-chart-lg {
+  height: 190px;
+  min-height: 190px;
+}
+.dash-chart-donut {
+  height: 150px;
+  min-height: 150px;
+}
 .dash-figure-row {
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: 0.55rem;
-  margin-top: auto;
-  padding-top: 0.55rem;
+  margin-top: 0.55rem;
   flex: 0 0 auto;
 }
 .ks-cal {
@@ -581,8 +595,8 @@ code {
 }
 .dash-status-figures {
   list-style: none;
-  margin-top: auto;
-  padding: 0.55rem 0 0;
+  margin: 0.55rem 0 0;
+  padding: 0;
   display: grid;
   gap: 0.55rem;
   flex: 0 0 auto;
@@ -962,6 +976,41 @@ code {
   padding-bottom: 0.4rem;
   border-bottom: 1px solid var(--line);
   font-size: 1.05rem;
+}
+.guardian-block .hint {
+  margin: -0.35rem 0 0.85rem;
+  color: var(--muted, #6b6570);
+  font-size: 0.9rem;
+}
+.guardian-card {
+  margin: 0 0 0.85rem;
+  padding: 0.85rem 0.9rem 1rem;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.55);
+}
+.guardian-card:last-child { margin-bottom: 0; }
+.guardian-card-title {
+  display: block;
+  font-size: 0.92rem;
+  letter-spacing: 0.01em;
+  color: var(--ink, #2a2430);
+}
+.examiner-elig-list {
+  max-height: 240px;
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 0.65rem;
+}
+.examiner-elig-list .form-check {
+  margin: 0.15rem 0;
+}
+.examiner-subhead {
+  margin: 0 0 0.35rem;
+  font-size: 1rem;
+  padding-bottom: 0.35rem;
+  border-bottom: 1px solid var(--line);
 }
 
 /* ---------- Catalogue ---------- */

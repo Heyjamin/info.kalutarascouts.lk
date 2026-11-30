@@ -911,6 +911,19 @@ $nowLabel = date('l, d M Y · H:i');
         }
       });
     }
+
+    // Re-measure after flex/grid row heights settle (avoids collapsed chart boxes)
+    function resizeDashCharts() {
+      document.querySelectorAll('.dash-chart-wrap canvas').forEach(function (canvas) {
+        var chart = Chart.getChart(canvas);
+        if (chart) chart.resize();
+      });
+    }
+    requestAnimationFrame(function () {
+      resizeDashCharts();
+      requestAnimationFrame(resizeDashCharts);
+    });
+    window.addEventListener('resize', resizeDashCharts);
   }
 
   if (window.Chart) {

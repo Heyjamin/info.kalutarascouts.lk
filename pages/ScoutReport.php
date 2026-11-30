@@ -190,11 +190,10 @@ foreach ($scoutEvents as $se) {
                 </table>
             <?php endif; ?>
 
-            <?php render_scout_events_section($scoutEvents, (int) $totalNights, true); ?>
-
             <?php
             render_programme_section('Awards', $awards, (string) ($scout['sc_DOB'] ?? ''), 'No awards recorded.');
             render_programme_section('Proficiency badges', $profs, (string) ($scout['sc_DOB'] ?? ''), 'No proficiency badges recorded.');
+            render_scout_events_section($scoutEvents, (int) $totalNights, true);
             ?>
         </div>
     <?php endif; ?>

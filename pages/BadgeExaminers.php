@@ -6,13 +6,21 @@ ensure_examiner_schema($conn);
 
 $flash = flash_pull();
 $error = '';
+$awardCatalog = fetch_award_catalog($conn, true);
+$profCatalog = fetch_proficiency_catalog($conn);
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $guardError = null;
     if (!form_guard('badge-examiners', $guardError)) {
         flash_set('danger', $guardError ?? 'Security check failed.');
-    } elseif (isset($_POST['register_leader_id'])) {
+        header('Location: BadgeExaminers.php');
+        exit();
+    }
+
+    if (isset($_POST['register_leader_id'])) {
         $leaderId = request_int('register_leader_id', 0);
+        $awardIds = request_id_list('award_ids');
+        $profIds = request_id_list('proficiency_ids');
         $candidate = null;
         foreach (fetch_wdb_examiner_candidates($conn_wdb) as $row) {
             if ((int) $row['leader_id'] === $leaderId) {
@@ -22,19 +30,34 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         }
         if (!$candidate) {
             flash_set('danger', 'Leader not found or not eligible as a badge examiner.');
-        } else {
-            $result = register_badge_examiner($conn, $candidate, current_username());
-            if ($result['ok']) {
-                log_scout_activity($conn, null, 'examiner.register', 'Registered badge examiner: ' . $candidate['full_name'], [
-                    'wdb_leader_id' => $leaderId,
-                    'position' => $candidate['position_name'],
-                ]);
-                flash_set('success', 'Badge examiner registered: ' . $candidate['full_name']);
-            } else {
-                flash_set('danger', $result['error'] ?? 'Could not register examiner.');
-            }
+            header('Location: BadgeExaminers.php');
+            exit();
         }
-    } elseif (isset($_POST['register_manual_examiner'])) {
+        $result = register_badge_examiner($conn, $candidate, current_username());
+        if ($result['ok']) {
+            $eid = (int) ($result['id'] ?? 0);
+            if ($eid > 0) {
+                sync_examiner_awards($conn, $eid, $awardIds);
+                sync_examiner_proficiencies($conn, $eid, $profIds);
+            }
+            log_scout_activity($conn, null, 'examiner.register', 'Registered badge examiner: ' . $candidate['full_name'], [
+                'wdb_leader_id' => $leaderId,
+                'position' => $candidate['position_name'],
+                'awards' => count($awardIds),
+                'proficiencies' => count($profIds),
+            ]);
+            flash_set('success', 'Badge examiner registered: ' . $candidate['full_name']);
+            header('Location: BadgeExaminers.php' . ($eid > 0 ? '?edit=' . $eid : ''));
+            exit();
+        }
+        flash_set('danger', $result['error'] ?? 'Could not register examiner.');
+        header('Location: BadgeExaminers.php?from_leader=' . $leaderId);
+        exit();
+    }
+
+    if (isset($_POST['register_manual_examiner'])) {
+        $awardIds = request_id_list('award_ids');
+        $profIds = request_id_list('proficiency_ids');
         $result = register_manual_badge_examiner($conn, [
             'full_name' => request_string('full_name', 200),
             'position_name' => request_string('position_name', 120),
@@ -46,14 +69,26 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             'email_address' => request_string('email_address', 150),
         ], current_username());
         if ($result['ok']) {
+            $eid = (int) ($result['id'] ?? 0);
+            if ($eid > 0) {
+                sync_examiner_awards($conn, $eid, $awardIds);
+                sync_examiner_proficiencies($conn, $eid, $profIds);
+            }
             log_scout_activity($conn, null, 'examiner.register', 'Registered badge examiner (manual): ' . request_string('full_name', 200), [
                 'position' => request_string('position_name', 120),
+                'awards' => count($awardIds),
+                'proficiencies' => count($profIds),
             ]);
             flash_set('success', 'Badge examiner registered: ' . request_string('full_name', 200));
-        } else {
-            flash_set('danger', $result['error'] ?? 'Could not register examiner.');
+            header('Location: BadgeExaminers.php' . ($eid > 0 ? '?edit=' . $eid : ''));
+            exit();
         }
-    } elseif (isset($_POST['toggle_examiner_id'])) {
+        flash_set('danger', $result['error'] ?? 'Could not register examiner.');
+        header('Location: BadgeExaminers.php?new=1');
+        exit();
+    }
+
+    if (isset($_POST['toggle_examiner_id'])) {
         $eid = request_int('toggle_examiner_id', 0);
         $active = request_int('set_active', 0) === 1;
         if ($eid > 0 && set_badge_examiner_active($conn, $eid, $active)) {
@@ -61,34 +96,80 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         } else {
             flash_set('danger', 'Could not update examiner status.');
         }
-    } elseif (isset($_POST['save_examiner_profile'])) {
+        header('Location: BadgeExaminers.php');
+        exit();
+    }
+
+    if (isset($_POST['save_examiner_profile'])) {
         $eid = request_int('examiner_id', 0);
         $result = update_badge_examiner_profile($conn, $eid, [
             'address' => request_string('address', 255),
             'contact_number' => request_string('contact_number', 30),
             'email_address' => request_string('email_address', 150),
         ]);
-        $profIds = [];
-        if (!empty($_POST['proficiency_ids']) && is_array($_POST['proficiency_ids'])) {
-            foreach ($_POST['proficiency_ids'] as $pid) {
-                $profIds[] = (int) $pid;
-            }
-        }
-        if ($result['ok']) {
-            sync_examiner_proficiencies($conn, $eid, $profIds);
-            flash_set('success', 'Examiner contact details and proficiency badges saved.');
-            header('Location: BadgeExaminers.php?edit=' . $eid);
-            exit();
-        }
-        flash_set('danger', $result['error'] ?? 'Could not save examiner profile.');
+        flash_set($result['ok'] ? 'success' : 'danger', $result['ok'] ? 'Contact details saved.' : ($result['error'] ?? 'Could not save examiner profile.'));
         header('Location: BadgeExaminers.php?edit=' . $eid);
         exit();
     }
+
+    if (isset($_POST['save_examiner_awards'])) {
+        $eid = request_int('examiner_id', 0);
+        $awardIds = request_id_list('award_ids');
+        $exists = false;
+        if ($eid > 0) {
+            $chk = $conn->prepare('SELECT id FROM badge_examiner WHERE id = ? LIMIT 1');
+            if ($chk) {
+                $chk->bind_param('i', $eid);
+                $chk->execute();
+                $exists = (bool) $chk->get_result()->fetch_assoc();
+                $chk->close();
+            }
+        }
+        if ($exists && sync_examiner_awards($conn, $eid, $awardIds)) {
+            log_scout_activity($conn, null, 'examiner.awards', 'Updated examiner award eligibility', [
+                'examiner_id' => $eid,
+                'count' => count($awardIds),
+            ]);
+            flash_set('success', 'Awards this examiner may pass were updated.');
+        } else {
+            flash_set('danger', 'Could not update award eligibility.');
+        }
+        header('Location: BadgeExaminers.php?edit=' . $eid . '#examiner-awards');
+        exit();
+    }
+
+    if (isset($_POST['save_examiner_proficiencies'])) {
+        $eid = request_int('examiner_id', 0);
+        $profIds = request_id_list('proficiency_ids');
+        $exists = false;
+        if ($eid > 0) {
+            $chk = $conn->prepare('SELECT id FROM badge_examiner WHERE id = ? LIMIT 1');
+            if ($chk) {
+                $chk->bind_param('i', $eid);
+                $chk->execute();
+                $exists = (bool) $chk->get_result()->fetch_assoc();
+                $chk->close();
+            }
+        }
+        if ($exists && sync_examiner_proficiencies($conn, $eid, $profIds)) {
+            log_scout_activity($conn, null, 'examiner.proficiencies', 'Updated examiner proficiency eligibility', [
+                'examiner_id' => $eid,
+                'count' => count($profIds),
+            ]);
+            flash_set('success', 'Proficiency badges this examiner may assess were updated.');
+        } else {
+            flash_set('danger', 'Could not update proficiency eligibility.');
+        }
+        header('Location: BadgeExaminers.php?edit=' . $eid . '#examiner-proficiencies');
+        exit();
+    }
+
     header('Location: BadgeExaminers.php');
     exit();
 }
 
 $editId = request_int('edit', 0, 'GET');
+$fromLeaderId = request_int('from_leader', 0, 'GET');
 $editExaminer = null;
 foreach (fetch_registered_examiners($conn, false) as $row) {
     if ((int) $row['id'] === $editId) {
@@ -96,8 +177,8 @@ foreach (fetch_registered_examiners($conn, false) as $row) {
         break;
     }
 }
+$editAwardIds = $editExaminer ? fetch_examiner_award_ids($conn, (int) $editExaminer['id']) : [];
 $editProfIds = $editExaminer ? fetch_examiner_proficiency_ids($conn, (int) $editExaminer['id']) : [];
-$profCatalog = fetch_proficiency_catalog($conn);
 
 $registered = fetch_registered_examiners($conn, false);
 $registeredLeaderIds = [];
@@ -109,13 +190,21 @@ foreach ($registered as $row) {
 }
 $candidates = fetch_wdb_examiner_candidates($conn_wdb);
 $available = [];
+$fromLeader = null;
 foreach ($candidates as $row) {
-    if (!isset($registeredLeaderIds[(int) $row['leader_id']])) {
+    $lid = (int) $row['leader_id'];
+    if ($fromLeaderId > 0 && $lid === $fromLeaderId) {
+        $fromLeader = $row;
+    }
+    if (!isset($registeredLeaderIds[$lid])) {
         $available[] = $row;
     }
 }
+if ($fromLeader && isset($registeredLeaderIds[(int) $fromLeader['leader_id']])) {
+    $fromLeader = null;
+}
 $wdbGroups = function_exists('fetch_wdb_groups') ? fetch_wdb_groups($conn_wdb, true) : [];
-$showManual = request_string('new', 20, 'GET') === '1' || !$available;
+$showManual = (request_string('new', 20, 'GET') === '1' || !$available) && !$editExaminer && !$fromLeader;
 ?>
 <!DOCTYPE html>
 <html lang="en">
@@ -147,7 +236,37 @@ $showManual = request_string('new', 20, 'GET') === '1' || !$available;
         <?php echo turnstile_widget('badge-examiners'); ?>
     </div>
 
-    <?php if ($showManual && !$editExaminer): ?>
+    <?php if ($fromLeader && !$editExaminer): ?>
+        <form method="post" class="ks-sheet" id="register-examiner" data-examiner-form style="margin-bottom:1rem;">
+            <?php echo csrf_field(); ?>
+            <input type="hidden" name="register_leader_id" value="<?php echo (int) $fromLeader['leader_id']; ?>">
+            <h3 style="margin-top:0;">Register leader as badge examiner</h3>
+            <p class="hint">
+                <strong><?php echo h($fromLeader['full_name']); ?></strong>
+                · <?php echo h($fromLeader['position_name']); ?>
+                <?php if (!empty($fromLeader['group_name'])): ?> · <?php echo h($fromLeader['group_name']); ?><?php endif; ?>
+                <?php if (!empty($fromLeader['warrant_no'])): ?> · Warrant <?php echo h($fromLeader['warrant_no']); ?><?php endif; ?>
+            </p>
+            <div class="row g-3">
+                <div class="col-md-6">
+                    <label class="form-label">Awards eligible to pass as examiner</label>
+                    <?php render_examiner_eligibility_checklist('award_ids', $awardCatalog, [], 'sca_Id', 'sca_Name', 'section_name', 'No awards in the catalogue yet.'); ?>
+                    <p class="hint">Select awards this leader may examine and pass.</p>
+                </div>
+                <div class="col-md-6">
+                    <label class="form-label">Proficiency badges eligible to assess</label>
+                    <?php render_examiner_eligibility_checklist('proficiency_ids', $profCatalog, [], 'scf_Id', 'scf_Name', 'Section', 'No proficiency badges in the catalogue yet.'); ?>
+                    <p class="hint">Optional — can also be set later from examiner details.</p>
+                </div>
+                <div class="col-12 ks-auth-actions">
+                    <button class="btn btn-success" type="submit">Register examiner</button>
+                    <a class="btn btn-secondary" href="BadgeExaminers.php">Cancel</a>
+                </div>
+            </div>
+        </form>
+    <?php endif; ?>
+
+    <?php if ($showManual): ?>
         <form method="post" class="ks-sheet" id="register-examiner" data-examiner-form style="margin-bottom:1rem;">
             <?php echo csrf_field(); ?>
             <input type="hidden" name="register_manual_examiner" value="1">
@@ -200,6 +319,14 @@ $showManual = request_string('new', 20, 'GET') === '1' || !$available;
                     <label class="form-label">Email</label>
                     <input type="email" class="form-control" name="email_address" maxlength="150">
                 </div>
+                <div class="col-md-6">
+                    <label class="form-label">Awards eligible to pass as examiner</label>
+                    <?php render_examiner_eligibility_checklist('award_ids', $awardCatalog, [], 'sca_Id', 'sca_Name', 'section_name', 'No awards in the catalogue yet.'); ?>
+                </div>
+                <div class="col-md-6">
+                    <label class="form-label">Proficiency badges eligible to assess</label>
+                    <?php render_examiner_eligibility_checklist('proficiency_ids', $profCatalog, [], 'scf_Id', 'scf_Name', 'Section', 'No proficiency badges in the catalogue yet.'); ?>
+                </div>
                 <div class="col-12 ks-auth-actions">
                     <button class="btn btn-success" type="submit">Register examiner</button>
                     <?php if ($available): ?>
@@ -211,13 +338,15 @@ $showManual = request_string('new', 20, 'GET') === '1' || !$available;
     <?php endif; ?>
 
     <?php if ($editExaminer): ?>
-        <form method="post" class="ks-sheet" data-examiner-form>
-            <?php echo csrf_field(); ?>
-            <input type="hidden" name="examiner_id" value="<?php echo (int) $editExaminer['id']; ?>">
-            <input type="hidden" name="save_examiner_profile" value="1">
+        <div class="ks-sheet" style="margin-bottom:1rem;">
             <h3 style="margin-top:0;">Examiner profile · <?php echo h($editExaminer['full_name']); ?></h3>
             <p class="hint"><?php echo h($editExaminer['position_name']); ?><?php echo !empty($editExaminer['group_name']) ? ' · ' . h($editExaminer['group_name']) : ''; ?></p>
-            <div class="row g-3">
+
+            <form method="post" data-examiner-form class="row g-3" style="margin-bottom:1.25rem;">
+                <?php echo csrf_field(); ?>
+                <input type="hidden" name="examiner_id" value="<?php echo (int) $editExaminer['id']; ?>">
+                <input type="hidden" name="save_examiner_profile" value="1">
+                <div class="col-12"><h4 class="examiner-subhead">Contact details</h4></div>
                 <div class="col-md-6">
                     <label class="form-label">Address</label>
                     <textarea class="form-control" name="address" rows="2"><?php echo h($editExaminer['address'] ?? ''); ?></textarea>
@@ -230,25 +359,40 @@ $showManual = request_string('new', 20, 'GET') === '1' || !$available;
                     <label class="form-label">Email address</label>
                     <input type="email" class="form-control" name="email_address" value="<?php echo h($editExaminer['email_address'] ?? ''); ?>">
                 </div>
+                <div class="col-12 ks-auth-actions">
+                    <button class="btn btn-success" type="submit">Save contact details</button>
+                </div>
+            </form>
+
+            <form method="post" id="examiner-awards" data-examiner-form class="row g-3" style="margin-bottom:1.25rem;">
+                <?php echo csrf_field(); ?>
+                <input type="hidden" name="examiner_id" value="<?php echo (int) $editExaminer['id']; ?>">
+                <input type="hidden" name="save_examiner_awards" value="1">
                 <div class="col-12">
-                    <label class="form-label">Proficiency badges this examiner may assess</label>
-                    <div class="req-list" style="max-height:220px;overflow:auto;border:1px solid var(--line);border-radius:10px;padding:0.65rem;">
-                        <?php foreach ($profCatalog as $p): ?>
-                            <label class="form-check">
-                                <input class="form-check-input" type="checkbox" name="proficiency_ids[]" value="<?php echo (int) $p['scf_Id']; ?>"
-                                    <?php echo in_array((int) $p['scf_Id'], $editProfIds, true) ? 'checked' : ''; ?>>
-                                <span class="form-check-label"><?php echo h($p['scf_Name']); ?> · <?php echo h($p['Section'] ?? ''); ?></span>
-                            </label>
-                        <?php endforeach; ?>
-                    </div>
-                    <p class="hint">One examiner can assess many proficiency badges.</p>
+                    <h4 class="examiner-subhead">Awards this examiner may pass</h4>
+                    <p class="hint">Tick awards to add eligibility; untick to remove.</p>
+                    <?php render_examiner_eligibility_checklist('award_ids', $awardCatalog, $editAwardIds, 'sca_Id', 'sca_Name', 'section_name', 'No awards in the catalogue yet.'); ?>
                 </div>
                 <div class="col-12 ks-auth-actions">
-                    <button class="btn btn-success" type="submit">Save examiner details</button>
+                    <button class="btn btn-success" type="submit">Save awards</button>
+                </div>
+            </form>
+
+            <form method="post" id="examiner-proficiencies" data-examiner-form class="row g-3">
+                <?php echo csrf_field(); ?>
+                <input type="hidden" name="examiner_id" value="<?php echo (int) $editExaminer['id']; ?>">
+                <input type="hidden" name="save_examiner_proficiencies" value="1">
+                <div class="col-12">
+                    <h4 class="examiner-subhead">Proficiency badges this examiner may assess</h4>
+                    <p class="hint">Tick badges to add eligibility; untick to remove. Managed separately from awards.</p>
+                    <?php render_examiner_eligibility_checklist('proficiency_ids', $profCatalog, $editProfIds, 'scf_Id', 'scf_Name', 'Section', 'No proficiency badges in the catalogue yet.'); ?>
+                </div>
+                <div class="col-12 ks-auth-actions">
+                    <button class="btn btn-success" type="submit">Save proficiency badges</button>
                     <a class="btn btn-secondary" href="BadgeExaminers.php">Close</a>
                 </div>
-            </div>
-        </form>
+            </form>
+        </div>
     <?php endif; ?>
 
     <div class="dash-split" style="margin-bottom:1rem;">
@@ -284,11 +428,7 @@ $showManual = request_string('new', 20, 'GET') === '1' || !$available;
                                 <td><?php echo h($row['group_name'] !== '' ? $row['group_name'] : ($row['school_name'] ?? '')); ?></td>
                                 <td><?php echo h($row['warrant_no']); ?></td>
                                 <td class="no-export no-print">
-                                    <form method="post" class="d-inline" data-examiner-form>
-                                        <?php echo csrf_field(); ?>
-                                        <input type="hidden" name="register_leader_id" value="<?php echo (int) $row['leader_id']; ?>">
-                                        <button class="btn btn-sm btn-success" type="submit">Register</button>
-                                    </form>
+                                    <a class="btn btn-sm btn-success" href="BadgeExaminers.php?from_leader=<?php echo (int) $row['leader_id']; ?>#register-examiner">Register</a>
                                 </td>
                             </tr>
                         <?php endforeach; ?>
@@ -318,6 +458,8 @@ $showManual = request_string('new', 20, 'GET') === '1' || !$available;
                         <tbody>
                         <?php foreach ($registered as $row):
                             $active = (int) ($row['is_active'] ?? 0) === 1;
+                            $aidCount = count(fetch_examiner_award_ids($conn, (int) $row['id']));
+                            $pidCount = count(fetch_examiner_proficiency_ids($conn, (int) $row['id']));
                         ?>
                             <tr>
                                 <td>
@@ -325,6 +467,7 @@ $showManual = request_string('new', 20, 'GET') === '1' || !$available;
                                     <?php if (!empty($row['warrant_no'])): ?>
                                         <div class="hint">Warrant <?php echo h($row['warrant_no']); ?></div>
                                     <?php endif; ?>
+                                    <div class="hint"><?php echo (int) $aidCount; ?> awards · <?php echo (int) $pidCount; ?> proficiencies</div>
                                 </td>
                                 <td><?php echo h($row['position_name']); ?></td>
                                 <td><?php echo h($row['group_name'] ?? ''); ?></td>

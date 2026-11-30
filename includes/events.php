@@ -248,6 +248,198 @@ function fetch_scout_guardians(mysqli $conn, string $reg): array
     return $rows;
 }
 
+/** @return list<string> */
+function guardian_relation_options(): array
+{
+    return ['Parent', 'Mother', 'Father', 'Guardian', 'Grandparent', 'Aunt', 'Uncle', 'Sibling', 'Other'];
+}
+
+/** Blank guardian row for forms. */
+function empty_guardian_row(): array
+{
+    return [
+        'id' => 0,
+        'full_name' => '',
+        'relation' => 'Parent',
+        'phone' => '',
+        'email' => '',
+        'address' => '',
+        'is_primary' => 0,
+        'is_emergency' => 0,
+    ];
+}
+
+/**
+ * Read guardian rows from POST (guardian[0][full_name], …).
+ * @return list<array{full_name:string,relation:string,phone:string,email:string,address:string,is_primary:int,is_emergency:int}>
+ */
+function parse_guardians_from_post(): array
+{
+    $raw = $_POST['guardian'] ?? null;
+    if (!is_array($raw)) {
+        return [];
+    }
+    $out = [];
+    $primarySeen = false;
+    foreach ($raw as $row) {
+        if (!is_array($row)) {
+            continue;
+        }
+        $name = sanitize_string((string) ($row['full_name'] ?? ''), 150);
+        if ($name === '') {
+            continue;
+        }
+        $relation = sanitize_string((string) ($row['relation'] ?? 'Parent'), 80);
+        if ($relation === '') {
+            $relation = 'Parent';
+        }
+        $phone = sanitize_string((string) ($row['phone'] ?? ''), 20);
+        $emailRaw = trim((string) ($row['email'] ?? ''));
+        $email = '';
+        if ($emailRaw !== '') {
+            $valid = filter_var($emailRaw, FILTER_VALIDATE_EMAIL);
+            $email = $valid ? substr($valid, 0, 150) : '';
+        }
+        $address = sanitize_string((string) ($row['address'] ?? ''), 255);
+        $isPrimary = !empty($row['is_primary']) ? 1 : 0;
+        $isEmergency = !empty($row['is_emergency']) ? 1 : 0;
+        if ($isPrimary) {
+            if ($primarySeen) {
+                $isPrimary = 0;
+            } else {
+                $primarySeen = true;
+            }
+        }
+        $out[] = [
+            'full_name' => $name,
+            'relation' => $relation,
+            'phone' => $phone,
+            'email' => $email,
+            'address' => $address,
+            'is_primary' => $isPrimary,
+            'is_emergency' => $isEmergency,
+        ];
+    }
+    if ($out && !$primarySeen) {
+        $out[0]['is_primary'] = 1;
+    }
+    return $out;
+}
+
+/**
+ * Replace all guardians for a scout with the provided list.
+ * @param list<array<string,mixed>> $guardians
+ */
+function sync_scout_guardians(mysqli $conn, string $reg, array $guardians): bool
+{
+    ensure_events_schema($conn);
+    $reg = trim($reg);
+    if ($reg === '') {
+        return false;
+    }
+    $del = $conn->prepare('DELETE FROM scout_guardian WHERE sc_RegNo = ?');
+    if (!$del) {
+        return false;
+    }
+    $del->bind_param('s', $reg);
+    if (!$del->execute()) {
+        $del->close();
+        return false;
+    }
+    $del->close();
+
+    if (!$guardians) {
+        return true;
+    }
+    $ins = $conn->prepare('INSERT INTO scout_guardian
+        (sc_RegNo, full_name, relation, phone, email, address, is_primary, is_emergency)
+        VALUES (?,?,?,?,?,?,?,?)');
+    if (!$ins) {
+        return false;
+    }
+    foreach ($guardians as $g) {
+        $name = substr(trim((string) ($g['full_name'] ?? '')), 0, 150);
+        if ($name === '') {
+            continue;
+        }
+        $relation = substr(trim((string) ($g['relation'] ?? 'Parent')), 0, 80);
+        $phone = substr(trim((string) ($g['phone'] ?? '')), 0, 20);
+        $email = substr(trim((string) ($g['email'] ?? '')), 0, 150);
+        $address = substr(trim((string) ($g['address'] ?? '')), 0, 255);
+        $isPrimary = !empty($g['is_primary']) ? 1 : 0;
+        $isEmergency = !empty($g['is_emergency']) ? 1 : 0;
+        $ins->bind_param('ssssssii', $reg, $name, $relation, $phone, $email, $address, $isPrimary, $isEmergency);
+        $ins->execute();
+    }
+    $ins->close();
+    return true;
+}
+
+/**
+ * Pad guardian list to $slots for form rendering.
+ * @param list<array<string,mixed>> $existing
+ * @return list<array<string,mixed>>
+ */
+function guardians_for_form(array $existing, int $slots = 2): array
+{
+    $rows = array_values($existing);
+    while (count($rows) < $slots) {
+        $rows[] = empty_guardian_row();
+    }
+    return $rows;
+}
+
+/** Render guardian fields block for create/edit scout forms. */
+function render_guardian_form_fields(array $guardians, string $heading = 'Guardian details'): void
+{
+    $relations = guardian_relation_options();
+    echo '<div class="form-block guardian-block">';
+    echo '<h3>' . h($heading) . '</h3>';
+    echo '<p class="hint">Parents or guardians for this scout. Mark one as primary; optionally mark emergency contacts.</p>';
+    foreach ($guardians as $i => $g) {
+        $n = (int) $i;
+        $name = (string) ($g['full_name'] ?? '');
+        $relation = (string) ($g['relation'] ?? 'Parent');
+        $phone = (string) ($g['phone'] ?? '');
+        $email = (string) ($g['email'] ?? '');
+        $address = (string) ($g['address'] ?? '');
+        $isPrimary = !empty($g['is_primary']);
+        $isEmergency = !empty($g['is_emergency']);
+        echo '<div class="guardian-card row g-3">';
+        echo '<div class="col-12"><strong class="guardian-card-title">Guardian ' . ($n + 1) . '</strong></div>';
+        echo '<div class="col-md-6"><label class="form-label">Full name</label>';
+        echo '<input class="form-control" name="guardian[' . $n . '][full_name]" value="' . h($name) . '" maxlength="150"></div>';
+        echo '<div class="col-md-6"><label class="form-label">Relation</label>';
+        echo '<select class="form-select" name="guardian[' . $n . '][relation]">';
+        $found = false;
+        foreach ($relations as $rel) {
+            $sel = strcasecmp($relation, $rel) === 0;
+            if ($sel) {
+                $found = true;
+            }
+            echo '<option value="' . h($rel) . '"' . ($sel ? ' selected' : '') . '>' . h($rel) . '</option>';
+        }
+        if ($relation !== '' && !$found) {
+            echo '<option value="' . h($relation) . '" selected>' . h($relation) . '</option>';
+        }
+        echo '</select></div>';
+        echo '<div class="col-md-4"><label class="form-label">Phone</label>';
+        echo '<input class="form-control" name="guardian[' . $n . '][phone]" value="' . h($phone) . '" maxlength="20"></div>';
+        echo '<div class="col-md-4"><label class="form-label">Email</label>';
+        echo '<input type="email" class="form-control" name="guardian[' . $n . '][email]" value="' . h($email) . '" maxlength="150"></div>';
+        echo '<div class="col-md-4"><label class="form-label">Address</label>';
+        echo '<input class="form-control" name="guardian[' . $n . '][address]" value="' . h($address) . '" maxlength="255"></div>';
+        echo '<div class="col-md-6"><label class="form-check">';
+        echo '<input class="form-check-input" type="checkbox" name="guardian[' . $n . '][is_primary]" value="1"' . ($isPrimary ? ' checked' : '') . '>';
+        echo '<span class="form-check-label">Primary guardian</span></label></div>';
+        echo '<div class="col-md-6"><label class="form-check">';
+        echo '<input class="form-check-input" type="checkbox" name="guardian[' . $n . '][is_emergency]" value="1"' . ($isEmergency ? ' checked' : '') . '>';
+        echo '<span class="form-check-label">Emergency contact</span></label></div>';
+        echo '</div>';
+    }
+    echo '</div>';
+}
+
 /**
  * Events a scout participated in (registered / attended / absent / excused).
  * @return list<array<string,mixed>>

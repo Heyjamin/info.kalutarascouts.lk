@@ -159,7 +159,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                         $h->close();
                     }
                 }
+                $oldReg = (string) ($scout['sc_RegNo'] ?? '');
+                $guardians = parse_guardians_from_post();
+                if ($oldReg !== '' && $oldReg !== $reg) {
+                    // Drop rows keyed to the previous registration number before writing the new one.
+                    $conn->query("DELETE FROM scout_guardian WHERE sc_RegNo = '" . $conn->real_escape_string($oldReg) . "'");
+                }
+                sync_scout_guardians($conn, $reg, $guardians);
                 log_scout_activity($conn, $reg, 'scout.update', 'Scout profile updated');
+                log_scout_activity($conn, $reg, 'guardian.sync', 'Guardian details saved (' . count($guardians) . ')');
                 flash_set('success', 'Scout updated.');
                 header('Location: Scout.php');
                 exit();
@@ -179,6 +187,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         ]);
     }
 }
+
+$guardianForm = guardians_for_form(
+    $_SERVER['REQUEST_METHOD'] === 'POST'
+        ? parse_guardians_from_post()
+        : fetch_scout_guardians($conn, (string) ($scout['sc_RegNo'] ?? '')),
+    2
+);
 ?>
 <!DOCTYPE html>
 <html lang="en">
@@ -203,6 +218,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     <form method="post" class="ks-sheet">
         <?php echo csrf_field(); ?>
         <input type="hidden" name="sc_Id" value="<?php echo $id; ?>">
+        <div class="form-block">
         <div class="row g-3">
             <div class="col-md-6">
                 <label class="form-label">Registration number *</label>
@@ -276,10 +292,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             </div>
             <div class="col-12"><label class="form-label">Staff notes</label><textarea class="form-control" name="staff_notes" rows="2"><?php echo h($scout['staff_notes'] ?? ''); ?></textarea></div>
         </div>
+        </div>
+        <?php render_guardian_form_fields($guardianForm); ?>
+        <div class="form-block">
         <div class="form-security"><?php echo turnstile_widget('update-scout'); ?></div>
         <div class="mt-3 ks-auth-actions">
             <button type="submit" class="btn btn-primary">Save changes</button>
             <a href="Scout.php" class="btn btn-secondary">Cancel</a>
+        </div>
         </div>
     </form>
 </div>

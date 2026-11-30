@@ -208,6 +208,25 @@ function fetch_proficiency_catalog(mysqli $conn): array
     return $rows;
 }
 
+/** @return list<array<string,mixed>> */
+function fetch_award_catalog(mysqli $conn, bool $activeOnly = true): array
+{
+    $rows = [];
+    $sql = 'SELECT * FROM sc_award';
+    if ($activeOnly) {
+        $sql .= ' WHERE COALESCE(is_active,1)=1';
+    }
+    $sql .= ' ORDER BY section_name, COALESCE(sort_order, sca_Id), sca_Name';
+    $res = @$conn->query($sql);
+    if ($res) {
+        while ($row = $res->fetch_assoc()) {
+            $rows[] = $row;
+        }
+        $res->free();
+    }
+    return $rows;
+}
+
 /** @return list<int> */
 function award_required_ids(mysqli $conn, int $awardId): array
 {

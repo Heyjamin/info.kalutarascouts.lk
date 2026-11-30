@@ -6,6 +6,7 @@
  */
 
 const WDB_LEADERS_URL = 'https://adm.kalutarascouts.lk';
+const WDB_STAFF_ACCOUNT_URL = 'https://adm.kalutarascouts.lk/sign-in';
 
 /** Map WDB / legacy role strings to portal roles */
 function normalize_user_role($role)

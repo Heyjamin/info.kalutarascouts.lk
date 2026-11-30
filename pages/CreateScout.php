@@ -188,6 +188,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                         $h->close();
                     }
                 }
+                $guardians = parse_guardians_from_post();
+                sync_scout_guardians($conn, $builtReg, $guardians);
+                if ($guardians) {
+                    log_scout_activity($conn, $builtReg, 'guardian.sync', 'Guardian details saved (' . count($guardians) . ')');
+                }
                 flash_set('success', 'Scout registered: ' . $builtReg);
                 header('Location: Scout.php');
                 exit();
@@ -202,6 +207,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 } else {
     $builtReg = '';
 }
+$guardianForm = guardians_for_form(
+    $_SERVER['REQUEST_METHOD'] === 'POST' ? parse_guardians_from_post() : [],
+    2
+);
 ?>
 <!DOCTYPE html>
 <html lang="en">
@@ -345,6 +354,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 <input class="form-control" name="emergency_relation" value="<?php echo h($fields['emergency_relation']); ?>">
             </div>
                     </div>
+                </div>
+                <?php render_guardian_form_fields($guardianForm); ?>
+                <div class="form-block">
                     <div class="form-security"><?php echo turnstile_widget('register-scout'); ?></div>
                     <div class="mt-3 ks-auth-actions">
                         <button type="submit" class="btn btn-primary">Save scout</button>

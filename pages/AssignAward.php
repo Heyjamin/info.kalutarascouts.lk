@@ -36,8 +36,10 @@ if ($res) {
     $res->free();
 }
 ensure_examiner_schema($conn);
-$examiners = fetch_registered_examiners($conn, true);
 $examinerId = request_int('examiner_id', 0);
+$examiners = $awardId > 0
+    ? fetch_examiners_for_award($conn, $awardId)
+    : fetch_registered_examiners($conn, true);
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $guardError = null;
@@ -55,6 +57,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $exam = $error === '' ? examiner_bind_payload($conn, $examinerId) : null;
         if ($error === '' && !$exam) {
             $error = 'Select a registered badge examiner (Scout Leader or District Officer).';
+        }
+        if ($error === '' && $exam && $awardId > 0) {
+            $eligible = fetch_examiners_for_award($conn, $awardId);
+            $eligibleIds = array_map(static fn ($row) => (int) $row['id'], $eligible);
+            if (!in_array((int) $exam['examiner_id'], $eligibleIds, true)) {
+                $error = 'That examiner is not eligible to pass the selected award.';
+            }
         }
         $check = $error !== '' ? ['error' => $error, 'scout' => [], 'item' => [], 'age' => '', 'age_years' => null] : validate_award_assignment($conn, $reg, $awardId, $date);
         if ($check['error'] !== null) {
@@ -145,7 +154,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 · <span class="pill"><?php echo h($scout['sc_Section'] ?? ''); ?></span></p>
             <div class="mb-3">
                 <label class="form-label">Award *</label>
-                <select class="form-select" name="sca_Id" required>
+                <select class="form-select" name="sca_Id" id="assign_award_id" required>
                     <option value="">Select an award in this section…</option>
                     <?php foreach ($catalog as $row):
                         if (!sections_match((string) ($scout['sc_Section'] ?? ''), (string) ($row['section_name'] ?? ''))) {
@@ -163,16 +172,26 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             </div>
             <div class="mb-3">
                 <label class="form-label">Badge examiner *</label>
-                <select class="form-select" name="examiner_id" required>
+                <select class="form-select" name="examiner_id" id="assign_examiner_id" required>
                     <option value="">Select Scout Leader / District Officer…</option>
-                    <?php foreach ($examiners as $ex): ?>
+                    <?php
+                    $examinerMap = [];
+                    foreach (fetch_registered_examiners($conn, true) as $ex) {
+                        $examinerMap[(int) $ex['id']] = [
+                            'label' => examiner_option_label($ex),
+                            'awards' => fetch_examiner_award_ids($conn, (int) $ex['id']),
+                        ];
+                    }
+                    foreach ($examiners as $ex):
+                    ?>
                         <option value="<?php echo (int) $ex['id']; ?>" <?php echo $examinerId === (int) $ex['id'] ? 'selected' : ''; ?>>
                             <?php echo h(examiner_option_label($ex)); ?>
                         </option>
                     <?php endforeach; ?>
                 </select>
+                <p class="hint">List filters to examiners eligible for the selected award when eligibility is configured.</p>
                 <?php if (!$examiners): ?>
-                    <p class="hint">No examiners registered yet. <a href="BadgeExaminers.php">Register from leaders database</a>.</p>
+                    <p class="hint">No eligible examiners. <a href="BadgeExaminers.php">Register or update examiner awards</a>.</p>
                 <?php endif; ?>
             </div>
             <div class="form-security"><?php echo turnstile_widget('assign-award'); ?></div>
@@ -185,6 +204,39 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 </div>
 <?php include '../components/Footer.php'; ?>
 <?php portal_scripts('../'); ?>
+<script>
+(function () {
+  var awardSel = document.getElementById('assign_award_id');
+  var examSel = document.getElementById('assign_examiner_id');
+  if (!awardSel || !examSel) return;
+  var map = <?php echo json_encode($examinerMap ?? [], JSON_UNESCAPED_UNICODE); ?>;
+  var anyLinked = Object.keys(map).some(function (id) {
+    return (map[id].awards || []).length > 0;
+  });
+  function refresh() {
+    var awardId = parseInt(awardSel.value || '0', 10);
+    var current = examSel.value;
+    examSel.innerHTML = '';
+    var blank = document.createElement('option');
+    blank.value = '';
+    blank.textContent = 'Select Scout Leader / District Officer…';
+    examSel.appendChild(blank);
+    Object.keys(map).forEach(function (id) {
+      var row = map[id];
+      var awards = row.awards || [];
+      var ok = !anyLinked || !awards.length || !awardId || awards.indexOf(awardId) !== -1;
+      if (!ok) return;
+      var opt = document.createElement('option');
+      opt.value = id;
+      opt.textContent = row.label;
+      if (String(current) === String(id)) opt.selected = true;
+      examSel.appendChild(opt);
+    });
+  }
+  awardSel.addEventListener('change', refresh);
+  refresh();
+})();
+</script>
 </body>
 </html>
 <?php $conn->close(); $conn_wdb->close(); ?>

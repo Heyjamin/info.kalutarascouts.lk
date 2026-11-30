@@ -169,7 +169,7 @@ $noticeCount = count($mastNotices);
                         <strong><?php echo htmlspecialchars($userLabel, ENT_QUOTES, 'UTF-8'); ?></strong>
                         <span><?php echo htmlspecialchars($role, ENT_QUOTES, 'UTF-8'); ?></span>
                     </div>
-                    <a class="mast-dropdown-item" href="<?php echo htmlspecialchars(WDB_LEADERS_URL, ENT_QUOTES, 'UTF-8'); ?>" target="_blank" rel="noopener">Manage staff account ↗</a>
+                    <a class="mast-dropdown-item" href="<?php echo htmlspecialchars(WDB_STAFF_ACCOUNT_URL, ENT_QUOTES, 'UTF-8'); ?>" target="_blank" rel="noopener">Manage staff account ↗</a>
                     <a class="mast-dropdown-item is-danger" href="/pages/Logout.php">Sign out</a>
                 </div>
             </div>

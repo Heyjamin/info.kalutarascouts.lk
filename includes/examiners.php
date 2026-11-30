@@ -59,6 +59,17 @@ function ensure_examiner_schema(mysqli $conn): void
         KEY `idx_exam_prof_badge` (`proficiency_id`)
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
 
+    $conn->query("CREATE TABLE IF NOT EXISTS `badge_examiner_award` (
+        `id` INT UNSIGNED NOT NULL AUTO_INCREMENT,
+        `examiner_id` INT UNSIGNED NOT NULL,
+        `award_id` INT UNSIGNED NOT NULL,
+        `created_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        PRIMARY KEY (`id`),
+        UNIQUE KEY `uq_examiner_award` (`examiner_id`, `award_id`),
+        KEY `idx_exam_award_examiner` (`examiner_id`),
+        KEY `idx_exam_award_badge` (`award_id`)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
+
     $conn->query("CREATE TABLE IF NOT EXISTS `portal_login_log` (
         `id` BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
         `auth_type` ENUM('staff','scout') NOT NULL,
@@ -701,7 +712,21 @@ function register_badge_examiner(mysqli $conn, array $candidate, string $by): ar
     $stmt->bind_param('isssssssss', $leaderId, $warrant, $name, $pos, $group, $school, $address, $phone, $email, $by);
     $ok = $stmt->execute();
     $stmt->close();
-    return $ok ? ['ok' => true, 'error' => null] : ['ok' => false, 'error' => 'Could not register examiner.'];
+    if (!$ok) {
+        return ['ok' => false, 'error' => 'Could not register examiner.'];
+    }
+    $id = (int) $conn->insert_id;
+    if ($id <= 0) {
+        $find = $conn->prepare('SELECT id FROM badge_examiner WHERE wdb_leader_id = ? LIMIT 1');
+        if ($find) {
+            $find->bind_param('i', $leaderId);
+            $find->execute();
+            $row = $find->get_result()->fetch_assoc();
+            $find->close();
+            $id = (int) ($row['id'] ?? 0);
+        }
+    }
+    return ['ok' => true, 'id' => $id, 'error' => null];
 }
 
 /**
@@ -752,8 +777,11 @@ function register_manual_badge_examiner(mysqli $conn, array $data, string $by): 
     $stmt->bind_param('sssssssss', $warrant, $name, $pos, $group, $school, $address, $phone, $email, $by);
     $ok = $stmt->execute();
     $err = $stmt->error;
+    $id = (int) $conn->insert_id;
     $stmt->close();
-    return $ok ? ['ok' => true, 'error' => null] : ['ok' => false, 'error' => ($err !== '' ? $err : 'Could not register examiner.')];
+    return $ok
+        ? ['ok' => true, 'id' => $id, 'error' => null]
+        : ['ok' => false, 'error' => ($err !== '' ? $err : 'Could not register examiner.')];
 }
 
 function set_badge_examiner_active(mysqli $conn, int $id, bool $active): bool
@@ -790,6 +818,23 @@ function update_badge_examiner_profile(mysqli $conn, int $id, array $data): arra
     $ok = $stmt->execute();
     $stmt->close();
     return $ok ? ['ok' => true, 'error' => null] : ['ok' => false, 'error' => 'Update failed.'];
+}
+
+/** @return list<int> */
+function request_id_list(string $key): array
+{
+    $raw = $_POST[$key] ?? null;
+    if (!is_array($raw)) {
+        return [];
+    }
+    $ids = [];
+    foreach ($raw as $v) {
+        $id = (int) $v;
+        if ($id > 0) {
+            $ids[$id] = $id;
+        }
+    }
+    return array_values($ids);
 }
 
 /** @return list<int> */
@@ -834,29 +879,127 @@ function sync_examiner_proficiencies(mysqli $conn, int $examinerId, array $profi
     return true;
 }
 
+/** @return list<int> */
+function fetch_examiner_award_ids(mysqli $conn, int $examinerId): array
+{
+    ensure_examiner_schema($conn);
+    $ids = [];
+    $stmt = $conn->prepare('SELECT award_id FROM badge_examiner_award WHERE examiner_id = ?');
+    if (!$stmt) {
+        return $ids;
+    }
+    $stmt->bind_param('i', $examinerId);
+    $stmt->execute();
+    $res = $stmt->get_result();
+    while ($row = $res->fetch_assoc()) {
+        $ids[] = (int) $row['award_id'];
+    }
+    $stmt->close();
+    return $ids;
+}
+
+function sync_examiner_awards(mysqli $conn, int $examinerId, array $awardIds): bool
+{
+    ensure_examiner_schema($conn);
+    if ($examinerId <= 0) {
+        return false;
+    }
+    $conn->query('DELETE FROM badge_examiner_award WHERE examiner_id = ' . (int) $examinerId);
+    $stmt = $conn->prepare('INSERT INTO badge_examiner_award (examiner_id, award_id) VALUES (?,?)');
+    if (!$stmt) {
+        return false;
+    }
+    foreach ($awardIds as $aid) {
+        $aid = (int) $aid;
+        if ($aid <= 0) {
+            continue;
+        }
+        $stmt->bind_param('ii', $examinerId, $aid);
+        $stmt->execute();
+    }
+    $stmt->close();
+    return true;
+}
+
+/**
+ * Active examiners eligible for an item, using configured links.
+ * Examiners with no links remain eligible until any examiner is linked for that kind.
+ * @param callable(mysqli,int):list<int> $fetchIds
+ * @return list<array<string,mixed>>
+ */
+function fetch_examiners_for_linked_item(mysqli $conn, int $itemId, callable $fetchIds): array
+{
+    $all = fetch_registered_examiners($conn, true);
+    if ($itemId <= 0) {
+        return $all;
+    }
+    $hasAnyLinks = false;
+    $matched = [];
+    foreach ($all as $ex) {
+        $ids = $fetchIds($conn, (int) $ex['id']);
+        if ($ids) {
+            $hasAnyLinks = true;
+            if (in_array($itemId, $ids, true)) {
+                $matched[] = $ex;
+            }
+        } else {
+            $matched[] = $ex;
+        }
+    }
+    if (!$hasAnyLinks) {
+        return $all;
+    }
+    return array_values(array_filter($matched, static function ($ex) use ($conn, $itemId, $fetchIds) {
+        $ids = $fetchIds($conn, (int) $ex['id']);
+        return !$ids || in_array($itemId, $ids, true);
+    }));
+}
+
 /** Active examiners who may examine a given proficiency (or all if none linked yet). */
 function fetch_examiners_for_proficiency(mysqli $conn, int $proficiencyId): array
 {
-    $all = fetch_registered_examiners($conn, true);
-    if ($proficiencyId <= 0) {
-        return $all;
+    return fetch_examiners_for_linked_item($conn, $proficiencyId, 'fetch_examiner_proficiency_ids');
+}
+
+/** Active examiners who may pass a given award (or all if none linked yet). */
+function fetch_examiners_for_award(mysqli $conn, int $awardId): array
+{
+    return fetch_examiners_for_linked_item($conn, $awardId, 'fetch_examiner_award_ids');
+}
+
+/** Render multi-select checklist for examiner eligibility. */
+function render_examiner_eligibility_checklist(
+    string $fieldName,
+    array $catalog,
+    array $selectedIds,
+    string $idKey,
+    string $labelKey,
+    string $metaKey = '',
+    string $emptyText = 'No catalogue items found.'
+): void {
+    if (!$catalog) {
+        echo '<p class="text-muted mb-0">' . h($emptyText) . '</p>';
+        return;
     }
-    $linked = [];
-    $hasAnyLinks = false;
-    foreach ($all as $ex) {
-        $ids = fetch_examiner_proficiency_ids($conn, (int) $ex['id']);
-        if ($ids) {
-            $hasAnyLinks = true;
+    echo '<div class="req-list examiner-elig-list">';
+    foreach ($catalog as $row) {
+        $id = (int) ($row[$idKey] ?? 0);
+        if ($id <= 0) {
+            continue;
         }
-        if (!$ids || in_array($proficiencyId, $ids, true)) {
-            $linked[] = $ex;
+        $label = (string) ($row[$labelKey] ?? '');
+        $meta = $metaKey !== '' ? trim((string) ($row[$metaKey] ?? '')) : '';
+        $checked = in_array($id, $selectedIds, true);
+        echo '<label class="form-check">';
+        echo '<input class="form-check-input" type="checkbox" name="' . h($fieldName) . '[]" value="' . $id . '"'
+            . ($checked ? ' checked' : '') . '>';
+        echo '<span class="form-check-label">' . h($label);
+        if ($meta !== '') {
+            echo ' · ' . h($meta);
         }
+        echo '</span></label>';
     }
-    // If no examiner has badge links configured yet, fall back to all active examiners
-    return $hasAnyLinks ? array_values(array_filter($linked, static function ($ex) use ($conn, $proficiencyId) {
-        $ids = fetch_examiner_proficiency_ids($conn, (int) $ex['id']);
-        return !$ids || in_array($proficiencyId, $ids, true);
-    })) : $all;
+    echo '</div>';
 }
 
 /**
