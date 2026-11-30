@@ -933,15 +933,54 @@ body.is-auth {
 }
 
 @media print {
-  .mast, .sidebar, .foot, .no-print, .nav-toggle, .btn { display: none !important; }
+  /* Unlock app shell so multi-page print is not clipped to the viewport */
+  html,
+  html:has(body.is-staff),
+  body,
+  body.is-staff,
+  body.is-scout {
+    height: auto !important;
+    max-height: none !important;
+    overflow: visible !important;
+    background: #fff !important;
+  }
+
+  .mast,
+  .sidebar,
+  .foot,
+  .no-print,
+  .nav-toggle,
+  .btn { display: none !important; }
+
+  .shell,
   body.is-staff .shell,
   body.is-scout .shell {
-    display: block;
-    height: auto;
-    overflow: visible;
+    display: block !important;
+    height: auto !important;
+    min-height: 0 !important;
+    max-height: none !important;
+    overflow: visible !important;
+    grid-template-columns: none !important;
+    grid-template-rows: none !important;
+    grid-template-areas: none !important;
   }
-  .content { padding: 0; background: #fff; overflow: visible; }
-  .content::before { display: none; }
-  body { background: #fff; }
+
+  .content,
+  .page-wrap {
+    display: block !important;
+    position: static !important;
+    height: auto !important;
+    max-height: none !important;
+    overflow: visible !important;
+    overscroll-behavior: auto !important;
+    padding: 0 !important;
+    margin: 0 !important;
+    max-width: none !important;
+    width: auto !important;
+    background: #fff !important;
+    background-image: none !important;
+  }
+
+  .content::before { display: none !important; }
   a[href]::after { content: none !important; }
 }

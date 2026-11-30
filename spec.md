@@ -374,7 +374,7 @@ Scout nav: Profile / Report only + Sign out.
 
 1. Catalogs + assign screens (from screenshot field lists).  
 2. Scout report with corrected age text; badge images once in tables (not repeated on cards).  
-3. Print stylesheet (A4 multi-page flow; hide nav/actions; awards/proficiencies as tables with images; no forced section page breaks).
+3. Print stylesheet (A4 multi-page flow; unlock shell overflow/height; hide nav/actions; awards/proficiencies as tables with images; no forced section page breaks).
 
 ### Phase 5 — Professional membership features
 
