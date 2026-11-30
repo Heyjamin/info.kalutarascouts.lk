@@ -393,7 +393,6 @@ $nowLabel = date('l, d M Y · H:i');
                     </div>
                     <div class="section-kpi-actions">
                         <a class="section-kpi-btn is-primary" href="pages/Scout.php?status=active&amp;section=<?php echo urlencode($filter); ?>">Progress →</a>
-                        <a class="section-kpi-btn" href="pages/Scout.php?status=active&amp;section=<?php echo urlencode($filter); ?>">Details</a>
                     </div>
                 </article>
             <?php endforeach; ?>

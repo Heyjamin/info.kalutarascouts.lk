@@ -901,13 +901,7 @@ body.is-auth {
 .dash-list li:last-child { border-bottom: 0; }
 .dash-list strong { color: var(--purple); }
 
-.scout-report {
-  background: var(--card);
-  border: 1px solid var(--line);
-  border-radius: var(--radius);
-  padding: 1.4rem;
-}
-.scout-report .brand-mark { margin-bottom: 0.85rem; color: var(--ink); }
+.scout-report .brand-mark { color: var(--ink); }
 .pin-once {
   font-size: 1.75rem;
   letter-spacing: 0.22em;
@@ -940,7 +934,8 @@ body.is-auth {
 
 @media print {
   .mast, .sidebar, .foot, .no-print, .nav-toggle, .btn { display: none !important; }
-  body.is-staff .shell {
+  body.is-staff .shell,
+  body.is-scout .shell {
     display: block;
     height: auto;
     overflow: visible;
@@ -948,4 +943,5 @@ body.is-auth {
   .content { padding: 0; background: #fff; overflow: visible; }
   .content::before { display: none; }
   body { background: #fff; }
+  a[href]::after { content: none !important; }
 }

@@ -64,3 +64,116 @@ function brand_mark_html(string $size = '192', string $title = '', string $subti
         . '<small>' . htmlspecialchars($subtitle, ENT_QUOTES, 'UTF-8') . '</small>'
         . '</span></span>';
 }
+
+function brand_national_line(): string
+{
+    return 'Sri Lanka Scout Association';
+}
+
+function brand_district_line(): string
+{
+    return brand_org_name();
+}
+
+/**
+ * Official Scout Profile Report letterhead (screen + print/PDF).
+ * @param array{issued?:string,doc_title?:string,doc_code?:string} $opts
+ */
+function render_scout_report_brand_header(array $opts = []): void
+{
+    $issued = trim((string) ($opts['issued'] ?? date('d M Y')));
+    $docTitle = trim((string) ($opts['doc_title'] ?? 'Scout Profile Report'));
+    $docCode = trim((string) ($opts['doc_code'] ?? ''));
+    ?>
+    <header class="report-official-header">
+        <div class="report-official-top">
+            <div class="report-official-brand">
+                <img class="report-official-emblem" src="<?php echo h(brand_logo_url('192')); ?>" alt="<?php echo h(brand_org_name()); ?>">
+                <div class="report-official-titles">
+                    <p class="report-official-national"><?php echo h(brand_national_line()); ?></p>
+                    <p class="report-official-district"><?php echo h(brand_district_line()); ?></p>
+                    <p class="report-official-product"><?php echo h(brand_product_name()); ?></p>
+                </div>
+            </div>
+            <div class="report-official-meta">
+                <strong><?php echo h($docTitle); ?></strong>
+                <span>Issued <?php echo h($issued); ?></span>
+                <?php if ($docCode !== ''): ?><span><?php echo h($docCode); ?></span><?php endif; ?>
+            </div>
+        </div>
+        <div class="report-official-rule" aria-hidden="true"></div>
+    </header>
+    <?php
+}
+
+/**
+ * Scout group logo + scarf strip from Warrant DB scout_groups.
+ * @param array{name?:string,school?:string,reg?:string,logo_path?:string,scarf_path?:string}|null $group
+ */
+function render_scout_group_brand_strip(?array $group): void
+{
+    if (!$group) {
+        return;
+    }
+    $name = trim((string) ($group['name'] ?? ''));
+    $school = trim((string) ($group['school'] ?? ''));
+    $reg = trim((string) ($group['reg'] ?? ''));
+    $logoPath = trim((string) ($group['logo_path'] ?? ''));
+    $scarfPath = trim((string) ($group['scarf_path'] ?? ''));
+    $logoUrl = ($logoPath !== '' && function_exists('wdb_media_url')) ? wdb_media_url($logoPath) : '';
+    $scarfUrl = ($scarfPath !== '' && function_exists('wdb_media_url')) ? wdb_media_url($scarfPath) : '';
+    if ($name === '' && $logoUrl === '' && $scarfUrl === '') {
+        return;
+    }
+    ?>
+    <section class="report-group-strip">
+        <div class="report-group-media">
+            <?php if ($logoUrl !== ''): ?>
+                <figure class="report-group-thumb">
+                    <img src="<?php echo h($logoUrl); ?>" alt="<?php echo h($name !== '' ? $name . ' logo' : 'Group logo'); ?>">
+                    <figcaption>Group logo</figcaption>
+                </figure>
+            <?php endif; ?>
+            <?php if ($scarfUrl !== ''): ?>
+                <figure class="report-group-thumb">
+                    <img src="<?php echo h($scarfUrl); ?>" alt="<?php echo h($name !== '' ? $name . ' scarf' : 'Group scarf'); ?>">
+                    <figcaption>Group scarf</figcaption>
+                </figure>
+            <?php endif; ?>
+        </div>
+        <div class="report-group-copy">
+            <span class="report-group-label">Scout group</span>
+            <strong><?php echo h($name !== '' ? $name : '—'); ?></strong>
+            <?php if ($school !== ''): ?><span><?php echo h($school); ?></span><?php endif; ?>
+            <?php if ($reg !== ''): ?><span>Group reg. <?php echo h($reg); ?></span><?php endif; ?>
+        </div>
+    </section>
+    <?php
+}
+
+/** Official footer for Scout Profile Report print/PDF. */
+function render_scout_report_brand_footer(string $note = ''): void
+{
+    $note = trim($note);
+    if ($note === '') {
+        $note = 'Official youth membership record · For authorised Scout use only';
+    }
+    ?>
+    <footer class="report-official-footer">
+        <div class="report-official-rule" aria-hidden="true"></div>
+        <div class="report-official-foot-grid">
+            <div>
+                <strong><?php echo h(brand_district_line()); ?></strong>
+                <span><?php echo h(brand_national_line()); ?></span>
+            </div>
+            <div class="report-official-foot-center">
+                <span><?php echo h($note); ?></span>
+            </div>
+            <div class="report-official-foot-end">
+                <span><?php echo h(brand_product_name()); ?></span>
+                <span>Scout Data Portal</span>
+            </div>
+        </div>
+    </footer>
+    <?php
+}

@@ -540,12 +540,14 @@ function fetch_active_scout_options(mysqli $conn, int $limit = 2000): array
  */
 function render_scout_events_section(array $events, int $totalNights = 0, bool $staffView = false): void
 {
-    echo '<h3 class="report-h">Events participated</h3>';
+    echo '<section class="report-section report-section--break">';
+    echo '<div class="report-section-head"><h3 class="report-h">Events participated</h3></div>';
     if (!$events) {
-        echo '<p class="text-muted">No event participation recorded yet.</p>';
+        echo '<p class="report-empty">No event participation recorded yet.</p>';
+        echo '</section>';
         return;
     }
-    echo '<table class="table table-sm report-table"><thead><tr>';
+    echo '<div class="report-table-wrap"><table class="table table-sm report-table"><thead><tr>';
     echo '<th>Event</th><th>Type</th><th>Dates</th><th>Status</th><th>Nights</th>';
     if ($staffView) {
         echo '<th class="no-print"></th>';
@@ -577,6 +579,7 @@ function render_scout_events_section(array $events, int $totalNights = 0, bool $
         }
         echo '</tr>';
     }
-    echo '</tbody></table>';
-    echo '<p><strong>Total camping nights (attended):</strong> ' . (int) $totalNights . '</p>';
+    echo '</tbody></table></div>';
+    echo '<p class="report-footnote"><strong>Total camping nights (attended):</strong> ' . (int) $totalNights . '</p>';
+    echo '</section>';
 }

@@ -70,6 +70,12 @@ function ensure_examiner_schema(mysqli $conn): void
         KEY `idx_exam_award_badge` (`award_id`)
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
 
+    if (!column_exists($conn, 'badge_examiner', 'photo_path')) {
+        if ($conn->query('ALTER TABLE `badge_examiner` ADD COLUMN `photo_path` VARCHAR(200) NULL DEFAULT NULL AFTER `email_address`')) {
+            column_exists($conn, 'badge_examiner', 'photo_path', true);
+        }
+    }
+
     $conn->query("CREATE TABLE IF NOT EXISTS `portal_login_log` (
         `id` BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
         `auth_type` ENUM('staff','scout') NOT NULL,
@@ -275,6 +281,12 @@ function fetch_wdb_examiner_candidates_from_leaders_schema(mysqli $conn_wdb): ar
         'COALESCE(g.name, \'\') AS group_name',
         'COALESCE(g.school_or_institute, \'\') AS school_name',
     ];
+    $leaderCols = wdb_column_map($conn_wdb, 'leaders');
+    if (isset($leaderCols['photo_path'])) {
+        $select[] = 'COALESCE(l.photo_path, \'\') AS photo_path';
+    } else {
+        $select[] = '\'\' AS photo_path';
+    }
     $joins = ' FROM `leaders` l
         INNER JOIN `people` p ON p.id = l.person_id
         LEFT JOIN `scout_groups` g ON g.id = l.scout_group_id';
@@ -331,8 +343,12 @@ function fetch_wdb_examiner_candidates_from_leaders_schema(mysqli $conn_wdb): ar
                 'address' => trim((string) ($row['address'] ?? '')),
                 'contact_number' => trim((string) ($row['contact_number'] ?? '')),
                 'email_address' => trim((string) ($row['email_address'] ?? '')),
+                'photo_path' => trim((string) ($row['photo_path'] ?? '')),
                 '_posts' => [],
             ];
+        }
+        if ($byLeader[$id]['photo_path'] === '') {
+            $byLeader[$id]['photo_path'] = trim((string) ($row['photo_path'] ?? ''));
         }
         $warrantNo = trim((string) ($row['warrant_no'] ?? ''));
         if ($warrantNo === '') {
@@ -691,10 +707,15 @@ function register_badge_examiner(mysqli $conn, array $candidate, string $by): ar
     $address = substr(trim((string) ($candidate['address'] ?? '')), 0, 255);
     $phone = substr(trim((string) ($candidate['contact_number'] ?? '')), 0, 30);
     $email = substr(trim((string) ($candidate['email_address'] ?? '')), 0, 150);
+    $photo = trim((string) ($candidate['photo_path'] ?? ''));
+    if ($photo !== '' && !str_starts_with($photo, 'wdb:') && !str_starts_with($photo, 'uploads/')) {
+        $photo = 'wdb:' . ltrim(str_replace('\\', '/', $photo), '/');
+    }
+    $photo = substr($photo, 0, 200);
 
     $stmt = $conn->prepare('INSERT INTO badge_examiner
-        (wdb_leader_id, warrant_no, full_name, position_name, group_name, school_name, address, contact_number, email_address, is_active, registered_by)
-        VALUES (?,?,?,?,?,?,?,?,?,1,?)
+        (wdb_leader_id, warrant_no, full_name, position_name, group_name, school_name, address, contact_number, email_address, photo_path, is_active, registered_by)
+        VALUES (?,?,?,?,?,?,?,?,?,?,1,?)
         ON DUPLICATE KEY UPDATE
           warrant_no = VALUES(warrant_no),
           full_name = VALUES(full_name),
@@ -704,12 +725,13 @@ function register_badge_examiner(mysqli $conn, array $candidate, string $by): ar
           address = COALESCE(VALUES(address), address),
           contact_number = COALESCE(VALUES(contact_number), contact_number),
           email_address = COALESCE(VALUES(email_address), email_address),
+          photo_path = COALESCE(VALUES(photo_path), photo_path),
           is_active = 1,
           registered_by = VALUES(registered_by)');
     if (!$stmt) {
         return ['ok' => false, 'error' => 'Could not prepare examiner registration.'];
     }
-    $stmt->bind_param('isssssssss', $leaderId, $warrant, $name, $pos, $group, $school, $address, $phone, $email, $by);
+    $stmt->bind_param('issssssssss', $leaderId, $warrant, $name, $pos, $group, $school, $address, $phone, $email, $photo, $by);
     $ok = $stmt->execute();
     $stmt->close();
     if (!$ok) {
@@ -744,6 +766,7 @@ function register_manual_badge_examiner(mysqli $conn, array $data, string $by): 
     $address = substr(trim((string) ($data['address'] ?? '')), 0, 255);
     $phone = substr(trim((string) ($data['contact_number'] ?? '')), 0, 30);
     $email = substr(trim((string) ($data['email_address'] ?? '')), 0, 150);
+    $photo = substr(trim((string) ($data['photo_path'] ?? '')), 0, 200);
 
     if ($name === '') {
         return ['ok' => false, 'error' => 'Examiner name is required.'];
@@ -769,12 +792,12 @@ function register_manual_badge_examiner(mysqli $conn, array $data, string $by): 
     }
 
     $stmt = $conn->prepare('INSERT INTO badge_examiner
-        (wdb_leader_id, warrant_no, full_name, position_name, group_name, school_name, address, contact_number, email_address, is_active, registered_by)
-        VALUES (NULL,?,?,?,?,?,?,?,?,1,?)');
+        (wdb_leader_id, warrant_no, full_name, position_name, group_name, school_name, address, contact_number, email_address, photo_path, is_active, registered_by)
+        VALUES (NULL,?,?,?,?,?,?,?,?,?,1,?)');
     if (!$stmt) {
         return ['ok' => false, 'error' => 'Could not prepare examiner registration.'];
     }
-    $stmt->bind_param('sssssssss', $warrant, $name, $pos, $group, $school, $address, $phone, $email, $by);
+    $stmt->bind_param('ssssssssss', $warrant, $name, $pos, $group, $school, $address, $phone, $email, $photo, $by);
     $ok = $stmt->execute();
     $err = $stmt->error;
     $id = (int) $conn->insert_id;
@@ -810,14 +833,91 @@ function update_badge_examiner_profile(mysqli $conn, int $id, array $data): arra
     if ($email !== '' && !filter_var($email, FILTER_VALIDATE_EMAIL)) {
         return ['ok' => false, 'error' => 'Email address is invalid.'];
     }
-    $stmt = $conn->prepare('UPDATE badge_examiner SET address=?, contact_number=?, email_address=? WHERE id=?');
-    if (!$stmt) {
-        return ['ok' => false, 'error' => 'Could not update examiner.'];
+    $photo = array_key_exists('photo_path', $data) ? substr(trim((string) $data['photo_path']), 0, 200) : null;
+    if ($photo !== null && $photo !== '') {
+        $stmt = $conn->prepare('UPDATE badge_examiner SET address=?, contact_number=?, email_address=?, photo_path=? WHERE id=?');
+        if (!$stmt) {
+            return ['ok' => false, 'error' => 'Could not update examiner.'];
+        }
+        $stmt->bind_param('ssssi', $address, $phone, $email, $photo, $id);
+    } else {
+        $stmt = $conn->prepare('UPDATE badge_examiner SET address=?, contact_number=?, email_address=? WHERE id=?');
+        if (!$stmt) {
+            return ['ok' => false, 'error' => 'Could not update examiner.'];
+        }
+        $stmt->bind_param('sssi', $address, $phone, $email, $id);
     }
-    $stmt->bind_param('sssi', $address, $phone, $email, $id);
     $ok = $stmt->execute();
     $stmt->close();
     return $ok ? ['ok' => true, 'error' => null] : ['ok' => false, 'error' => 'Update failed.'];
+}
+
+function wdb_media_url(?string $path): string
+{
+    $path = str_replace('\\', '/', trim((string) $path));
+    if ($path === '' || str_contains($path, '..')) {
+        return '';
+    }
+    if (preg_match('#^https?://#i', $path)) {
+        return $path;
+    }
+    $base = rtrim((string) (defined('WDB_MEDIA_BASE_URL') ? WDB_MEDIA_BASE_URL : 'https://adm.kalutarascouts.lk'), '/');
+    return $base . '/' . ltrim($path, '/');
+}
+
+function fetch_wdb_leader_photo_path(mysqli $conn_wdb, int $leaderId): string
+{
+    if ($leaderId <= 0) {
+        return '';
+    }
+    $cols = wdb_column_map($conn_wdb, 'leaders');
+    if (!isset($cols['photo_path'])) {
+        return '';
+    }
+    $stmt = @$conn_wdb->prepare('SELECT photo_path FROM leaders WHERE id = ? LIMIT 1');
+    if (!$stmt) {
+        return '';
+    }
+    $stmt->bind_param('i', $leaderId);
+    $stmt->execute();
+    $row = $stmt->get_result()->fetch_assoc();
+    $stmt->close();
+    return trim((string) ($row['photo_path'] ?? ''));
+}
+
+/**
+ * Resolve examiner portrait URL: local upload, stored WDB link, or live WDB leaders.photo_path.
+ * @param array<string,mixed> $examiner
+ */
+function examiner_photo_url(array $examiner, ?mysqli $conn_wdb = null): string
+{
+    $stored = trim((string) ($examiner['photo_path'] ?? ''));
+    if ($stored !== '' && str_starts_with($stored, 'uploads/')) {
+        return badge_web_url($stored);
+    }
+    if ($stored !== '' && str_starts_with($stored, 'wdb:')) {
+        return wdb_media_url(substr($stored, 4));
+    }
+    $leaderId = (int) ($examiner['wdb_leader_id'] ?? 0);
+    if ($conn_wdb instanceof mysqli && $leaderId > 0) {
+        $wdbPath = fetch_wdb_leader_photo_path($conn_wdb, $leaderId);
+        if ($wdbPath !== '') {
+            return wdb_media_url($wdbPath);
+        }
+    }
+    if ($stored !== '') {
+        return wdb_media_url($stored);
+    }
+    return '';
+}
+
+function examiner_photo_html(array $examiner, ?mysqli $conn_wdb = null, string $alt = '', string $class = 'portrait-thumb'): string
+{
+    $url = examiner_photo_url($examiner, $conn_wdb);
+    if ($url === '') {
+        return '<span class="portrait-missing" aria-hidden="true">No photo</span>';
+    }
+    return '<img class="' . h($class) . '" src="' . h($url) . '" alt="' . h($alt !== '' ? $alt : (string) ($examiner['full_name'] ?? 'Examiner')) . '">';
 }
 
 /** @return list<int> */

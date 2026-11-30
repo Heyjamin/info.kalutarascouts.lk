@@ -1080,11 +1080,353 @@ code {
   font-weight: 700;
 }
 
-/* ---------- Scout record / print ---------- */
-.scout-report h1 { margin: 0.15rem 0 0.25rem; font-size: 1.7rem; }
+/* ---------- Scout Profile Report / print ---------- */
+.scout-report {
+  max-width: 210mm;
+  margin: 0 auto 1.5rem;
+  padding: 1.15rem 1.25rem 1rem;
+  background: #fff;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  box-shadow: 0 10px 28px rgba(30, 20, 50, 0.06);
+}
+.report-official-header {
+  margin: 0 0 0.85rem;
+}
+.report-official-top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 1rem;
+}
+.report-official-brand {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  min-width: 0;
+}
+.report-official-emblem {
+  width: 58px;
+  height: 58px;
+  object-fit: contain;
+  flex: 0 0 auto;
+}
+.report-official-titles {
+  min-width: 0;
+}
+.report-official-national,
+.report-official-district,
+.report-official-product {
+  margin: 0;
+  line-height: 1.25;
+}
+.report-official-national {
+  font-size: 0.72rem;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: #6a3a96;
+  font-weight: 700;
+}
+.report-official-district {
+  font-size: 1.05rem;
+  font-weight: 750;
+  color: var(--ink, #2a2430);
+}
+.report-official-product {
+  font-size: 0.8rem;
+  color: var(--muted);
+}
+.report-official-meta {
+  text-align: right;
+  font-size: 0.78rem;
+  color: var(--muted);
+  line-height: 1.35;
+}
+.report-official-meta strong {
+  display: block;
+  color: var(--ink, #2a2430);
+  font-size: 0.98rem;
+  margin-bottom: 0.15rem;
+}
+.report-official-meta span {
+  display: block;
+}
+.report-official-rule {
+  height: 3px;
+  margin-top: 0.7rem;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #4a2278 0%, #c9a227 52%, #4a2278 100%);
+}
+.report-group-strip {
+  display: flex;
+  align-items: center;
+  gap: 0.9rem;
+  margin: 0 0 1rem;
+  padding: 0.65rem 0.75rem;
+  border: 1px solid rgba(74, 34, 120, 0.12);
+  border-radius: 12px;
+  background: linear-gradient(180deg, #fcfaff, #f7f2fc);
+}
+.report-group-media {
+  display: flex;
+  gap: 0.55rem;
+  flex: 0 0 auto;
+}
+.report-group-thumb {
+  margin: 0;
+  text-align: center;
+}
+.report-group-thumb img {
+  width: 54px;
+  height: 54px;
+  object-fit: contain;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  background: #fff;
+  display: block;
+}
+.report-group-thumb figcaption {
+  margin-top: 0.2rem;
+  font-size: 0.65rem;
+  color: var(--muted);
+  letter-spacing: 0.02em;
+}
+.report-group-copy {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.1rem;
+}
+.report-group-label {
+  font-size: 0.68rem;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.report-group-copy strong {
+  font-size: 0.95rem;
+  color: var(--ink, #2a2430);
+}
+.report-group-copy span {
+  font-size: 0.8rem;
+  color: var(--muted);
+}
+.report-official-footer {
+  margin-top: 1.15rem;
+}
+.report-official-foot-grid {
+  display: grid;
+  grid-template-columns: 1.1fr 1.4fr 1fr;
+  gap: 0.65rem 1rem;
+  margin-top: 0.55rem;
+  font-size: 0.72rem;
+  color: var(--muted);
+  line-height: 1.35;
+}
+.report-official-foot-grid strong {
+  display: block;
+  color: var(--ink, #2a2430);
+  font-size: 0.78rem;
+}
+.report-official-foot-grid span {
+  display: block;
+}
+.report-official-foot-center {
+  text-align: center;
+}
+.report-official-foot-end {
+  text-align: right;
+}
+@media (max-width: 700px) {
+  .report-official-top,
+  .report-group-strip,
+  .report-official-foot-grid {
+    flex-direction: column;
+    grid-template-columns: 1fr;
+  }
+  .report-official-meta,
+  .report-official-foot-center,
+  .report-official-foot-end {
+    text-align: left;
+  }
+}
+.report-identity-top {
+  display: flex;
+  align-items: flex-start;
+  gap: 1rem;
+  margin-bottom: 0.85rem;
+}
+.report-portrait {
+  flex: 0 0 auto;
+}
+.portrait-bust,
+.portrait-preview,
+.portrait-thumb {
+  width: 96px;
+  height: 120px;
+  object-fit: cover;
+  object-position: center top;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: #f7f5f9;
+  display: block;
+}
+.portrait-thumb-sm {
+  width: 40px;
+  height: 50px;
+  object-fit: cover;
+  object-position: center top;
+  border-radius: 6px;
+  border: 1px solid var(--line);
+  background: #f7f5f9;
+}
+.portrait-missing {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 96px;
+  height: 120px;
+  border-radius: 10px;
+  border: 1px dashed var(--line);
+  color: var(--muted);
+  font-size: 0.75rem;
+  text-align: center;
+  background: rgba(74, 34, 120, 0.04);
+}
+.portrait-field .portrait-preview {
+  width: 84px;
+  height: 105px;
+}
+.examiner-leader-preview,
+.examiner-list-name {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.85rem;
+  margin-bottom: 0.85rem;
+}
+.examiner-photo-box {
+  margin-top: 0.25rem;
+}
+.report-identity-main {
+  min-width: 0;
+  flex: 1 1 auto;
+}
+.report-identity-main h1 {
+  margin: 0 0 0.45rem;
+  font-size: 1.65rem;
+  line-height: 1.15;
+  letter-spacing: -0.01em;
+}
+.report-identity-line {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  margin: 0 0 0.85rem;
+}
+.report-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.22rem 0.55rem;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: rgba(74, 34, 120, 0.05);
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--ink);
+}
+.report-meta {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+  gap: 0.55rem 0.85rem;
+}
+.report-meta > div {
+  min-width: 0;
+  padding: 0.45rem 0.55rem;
+  border-radius: 10px;
+  background: rgba(250, 248, 252, 0.9);
+  border: 1px solid rgba(74, 34, 120, 0.08);
+}
+.report-meta span {
+  display: block;
+  font-size: 0.7rem;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+  color: var(--muted);
+  margin-bottom: 0.12rem;
+}
+.report-meta strong {
+  display: block;
+  font-size: 0.92rem;
+  font-weight: 650;
+  color: var(--ink);
+  word-break: break-word;
+}
+.report-address {
+  margin-top: 0.75rem;
+  padding-top: 0.7rem;
+  border-top: 1px dashed var(--line);
+}
+.report-address > span {
+  display: block;
+  font-size: 0.7rem;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+  color: var(--muted);
+  margin-bottom: 0.2rem;
+}
+.report-address p {
+  margin: 0;
+  line-height: 1.45;
+}
+.report-section {
+  margin: 0 0 1.05rem;
+  padding: 0.15rem 0 0.15rem;
+}
+.report-section-head {
+  margin: 0 0 0.55rem;
+  padding-bottom: 0.3rem;
+  border-bottom: 1px solid var(--line);
+}
 .report-h {
-  margin: 1.15rem 0 0.65rem;
-  font-size: 1.12rem;
+  margin: 0;
+  font-size: 1.05rem;
+  letter-spacing: 0.01em;
+}
+.report-empty {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.9rem;
+}
+.report-table-wrap {
+  overflow-x: auto;
+}
+.report-table {
+  width: 100%;
+  margin: 0;
+}
+.report-table th,
+.report-table td {
+  vertical-align: middle;
+}
+.report-table .thumb-cell img {
+  width: 42px;
+  height: 42px;
+  object-fit: contain;
+}
+.report-footnote {
+  margin: 0.55rem 0 0;
+  font-size: 0.9rem;
+}
+.report-colophon {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0.35rem 1rem;
+  margin-top: 1.1rem;
+  padding-top: 0.7rem;
+  border-top: 1px solid var(--line);
+  color: var(--muted);
+  font-size: 0.72rem;
 }
 .badge-grid {
   display: grid;
@@ -1109,12 +1451,6 @@ code {
   width: 72px;
   height: 72px;
   object-fit: contain;
-}
-.report-meta {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
-  gap: 0.45rem 1rem;
-  margin: 0.8rem 0 0.2rem;
 }
 .hint {
   margin: 0.35rem 0 0;
@@ -1335,14 +1671,147 @@ select.ts-hidden-accessible {
   font-size: 0.85rem;
 }
 
+@page {
+  size: A4 portrait;
+  margin: 12mm 11mm 14mm;
+}
+
 @media print {
   .badge-grid,
   .badge-card { display: none !important; }
-  .table { break-inside: avoid; }
-  .report-table .thumb-cell img {
-    max-width: 48px;
-    max-height: 48px;
+
+  html, body {
+    background: #fff !important;
+    color: #111;
   }
+
+  .container.my-4 {
+    max-width: none !important;
+    width: auto !important;
+    margin: 0 !important;
+    padding: 0 !important;
+  }
+
+  .scout-report {
+    max-width: none;
+    width: auto;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    border-radius: 0;
+    box-shadow: none;
+    background: #fff;
+  }
+
+  .report-letterhead,
+  .report-identity,
+  .report-section-head,
+  .report-meta > div,
+  .report-address,
+  .report-colophon,
+  .report-footnote,
+  .report-table tr {
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+
+  .report-section {
+    break-inside: auto;
+    page-break-inside: auto;
+  }
+
+  /* Start Awards / Proficiencies / Events on a new A4 page when possible */
+  .report-section--break {
+    break-before: page;
+    page-break-before: always;
+  }
+
+  .report-identity {
+    break-after: avoid;
+    page-break-after: avoid;
+  }
+
+  .report-section-head {
+    break-after: avoid;
+    page-break-after: avoid;
+  }
+
+  .report-section-head + .report-table-wrap,
+  .report-section-head + .report-empty {
+    break-before: avoid;
+    page-break-before: avoid;
+  }
+
+  .report-table thead {
+    display: table-header-group;
+  }
+
+  .report-table tfoot {
+    display: table-footer-group;
+  }
+
+  .report-table tr {
+    orphans: 3;
+    widows: 3;
+  }
+
+  .report-table .thumb-cell img {
+    width: 36px;
+    height: 36px;
+    max-width: 36px;
+    max-height: 36px;
+  }
+
+  .portrait-bust {
+    width: 78px;
+    height: 98px;
+  }
+
+  .report-official-header,
+  .report-group-strip,
+  .report-identity-top,
+  .report-portrait,
+  .report-official-footer {
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+
+  .report-official-header {
+    break-after: avoid;
+    page-break-after: avoid;
+  }
+
+  .report-official-footer {
+    break-before: avoid;
+    page-break-before: avoid;
+  }
+
+  .report-group-thumb img {
+    width: 46px;
+    height: 46px;
+  }
+
+  .report-official-emblem {
+    width: 52px;
+    height: 52px;
+  }
+
+  .report-official-rule {
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+
+  .report-meta > div,
+  .report-pill {
+    background: #fff !important;
+    box-shadow: none !important;
+  }
+
+  .report-colophon {
+    break-before: avoid;
+    page-break-before: avoid;
+  }
+
   .dc-banner, .reg-ticket { box-shadow: none; }
   .ks-table-toolbar,
   .dataTables_length,

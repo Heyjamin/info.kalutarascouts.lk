@@ -7,6 +7,8 @@
 
 const WDB_LEADERS_URL = 'https://adm.kalutarascouts.lk';
 const WDB_STAFF_ACCOUNT_URL = 'https://adm.kalutarascouts.lk/sign-in';
+/** Base URL for Warrant DB media (leader photos, etc.). */
+const WDB_MEDIA_BASE_URL = 'https://adm.kalutarascouts.lk';
 
 /** Map WDB / legacy role strings to portal roles */
 function normalize_user_role($role)

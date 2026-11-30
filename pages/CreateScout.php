@@ -13,10 +13,12 @@ $fields = [
     'reg_serial' => (string) next_scout_serial($conn, $district),
     'preferred_name' => '', 'patrol_name' => '', 'school_name' => '', 'grade_class' => '',
     'emergency_name' => '', 'emergency_phone' => '', 'emergency_relation' => '',
+    'photo_consent' => '0',
 ];
 $sections = scout_section_catalog();
 $groups = fetch_wdb_groups($conn_wdb);
 $builtReg = '';
+ensure_scout_photo_schema($conn);
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $guardError = null;
@@ -42,6 +44,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $fields['emergency_name'] = request_string('emergency_name', 150);
         $fields['emergency_phone'] = request_string('emergency_phone', 20);
         $fields['emergency_relation'] = request_string('emergency_relation', 80);
+        $fields['photo_consent'] = request_bool('photo_consent') ? '1' : '0';
+        $photoUpload = !empty($_FILES['scout_photo']) && (int) ($_FILES['scout_photo']['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_NO_FILE;
+        if ($photoUpload && $fields['photo_consent'] !== '1') {
+            $errors['scout_photo'] = 'Confirm photo consent before uploading a scout photo.';
+        }
 
         $err = null;
         if (!validate_person_name($fields['sc_firstName'], 'First name', $err)) {
@@ -178,7 +185,26 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             }
 
             if ($stmt && $stmt->execute()) {
+                $newScoutId = (int) $conn->insert_id;
                 log_scout_activity($conn, $builtReg, 'scout.create', 'Scout registered');
+                if (column_exists($conn, 'scout', 'photo_consent')) {
+                    $consent = $fields['photo_consent'] === '1' ? 1 : 0;
+                    if (column_exists($conn, 'scout', 'photo_consent_at') && $consent === 1) {
+                        $c = $conn->prepare('UPDATE scout SET photo_consent = 1, photo_consent_at = NOW() WHERE sc_RegNo = ?');
+                        if ($c) {
+                            $c->bind_param('s', $builtReg);
+                            $c->execute();
+                            $c->close();
+                        }
+                    } else {
+                        $c = $conn->prepare('UPDATE scout SET photo_consent = ? WHERE sc_RegNo = ?');
+                        if ($c) {
+                            $c->bind_param('is', $consent, $builtReg);
+                            $c->execute();
+                            $c->close();
+                        }
+                    }
+                }
                 if (column_exists($conn, 'scout_section_history', 'sc_RegNo')) {
                     $sec = $fields['sc_Section'];
                     $h = $conn->prepare('INSERT INTO scout_section_history (sc_RegNo, section_name, started_on, recorded_by) VALUES (?,?,?,?)');
@@ -192,6 +218,16 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 sync_scout_guardians($conn, $builtReg, $guardians);
                 if ($guardians) {
                     log_scout_activity($conn, $builtReg, 'guardian.sync', 'Guardian details saved (' . count($guardians) . ')');
+                }
+                if (!empty($photoUpload)) {
+                    $photoErr = null;
+                    if (save_scout_photo($conn, $builtReg, $_FILES['scout_photo'], $photoErr)) {
+                        log_scout_activity($conn, $builtReg, 'scout.photo', 'Passport photo uploaded');
+                    } elseif ($photoErr) {
+                        flash_set('warning', 'Scout saved, but photo upload failed: ' . $photoErr);
+                        header('Location: UpdateScout.php?id=' . $newScoutId);
+                        exit();
+                    }
                 }
                 flash_set('success', 'Scout registered: ' . $builtReg);
                 header('Location: Scout.php');
@@ -233,7 +269,7 @@ $guardianForm = guardians_for_form(
     <?php if (isset($errors['general'])): ?><div class="alert alert-danger"><?php echo h($errors['general']); ?></div><?php endif; ?>
     <?php if (isset($errors['sc_RegNo'])): ?><div class="alert alert-danger"><?php echo h($errors['sc_RegNo']); ?></div><?php endif; ?>
 
-    <form method="post" id="scoutRegisterForm">
+    <form method="post" id="scoutRegisterForm" enctype="multipart/form-data">
         <?php echo csrf_field(); ?>
         <div class="reg-layout">
             <aside class="reg-ticket">
@@ -352,6 +388,17 @@ $guardianForm = guardians_for_form(
             <div class="col-md-4">
                 <label class="form-label">Relation</label>
                 <input class="form-control" name="emergency_relation" value="<?php echo h($fields['emergency_relation']); ?>">
+            </div>
+            <div class="col-md-6">
+                <?php render_portrait_upload_field('scout_photo', 'scoutPhotoPreview', '', 'Passport photo', 'Passport-size bust photo (JPG/PNG/WEBP/GIF, max 2 MB).'); ?>
+                <?php if (isset($errors['scout_photo'])): ?><div class="text-danger"><?php echo h($errors['scout_photo']); ?></div><?php endif; ?>
+            </div>
+            <div class="col-md-6">
+                <label class="form-label">Photo consent</label>
+                <div class="form-check" style="margin-top:0.45rem;">
+                    <input class="form-check-input" type="checkbox" name="photo_consent" id="photo_consent" value="1" <?php echo $fields['photo_consent'] === '1' ? 'checked' : ''; ?>>
+                    <label class="form-check-label" for="photo_consent">Photo consent on file (required to upload)</label>
+                </div>
             </div>
                     </div>
                 </div>

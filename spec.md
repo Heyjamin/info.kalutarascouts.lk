@@ -141,7 +141,7 @@ Canonical reference: **`sql/Leaders_schema.sql`** (Warrant Register tables for `
 | Table | Use in Scout Data Portal |
 |--------|---------------------------|
 | `users` | Staff sign-in (`username`, `password_hash`, `role`, `is_active`, `activated_at`) |
-| `scout_groups` | Group dropdown / labels (`id`, `name`, `registration_number`, `school_or_institute`, `is_active`, …) |
+| `scout_groups` | Group dropdown / labels (`id`, `name`, `registration_number`, `school_or_institute`, `logo_path`, `scarf_path`, `is_active`, …) |
 | `leaders` | Examiner candidate key (`id` → local `badge_examiner.wdb_leader_id`; `person_id`, `registration_number`, `scout_group_id`, `is_active`) |
 | `people` | Name + contact via `leaders.person_id` (`full_name`, `phone`, `email`, `address`) |
 | `warrants` | Active warrant number (`warrant_number`, `status = 'active'`, `appointment_post_id`, `scout_group_id`) |
@@ -166,7 +166,8 @@ Implementation: `includes/examiners.php` (`fetch_wdb_examiner_candidates*`). Eli
 
 | Table / columns | Purpose |
 |-----------------|---------|
-| `badge_examiner` | Local registry of examiners (optional `wdb_leader_id` unique when set) |
+| `sc_profilepic` | Current scout passport bust photo path (`uploads/scouts/…`) |
+| `badge_examiner` | Local registry of examiners (optional `wdb_leader_id`; `photo_path` local upload or `wdb:…` link) |
 | `badge_examiner_award` | Which award catalogue ids an examiner may pass |
 | `badge_examiner_proficiency` | Which proficiency catalogue ids an examiner may assess |
 | `scoutaward` / `scoutprof` examiner_* | Snapshot of examiner id/name/position/warrant on each pass |
@@ -193,7 +194,7 @@ Implementation: `includes/examiners.php` (`fetch_wdb_examiner_candidates*`). Eli
 
 - **Staff:** fixed purple mast (logo + product name), dark sidebar, scrollable content, footer — professional admin shell.  
 - **Auth (staff / scout PIN):** centered brand card with large emblem from `img/favicon/android-chrome-512x512.png`.  
-- **Reports / scout profile:** emblem letterhead via `brand_mark`.  
+- **Reports / scout profile:** official brand header/footer (district emblem + SLSA / Kalutara titles); Scout group logo & scarf thumbnails from WDB `scout_groups.logo_path` / `scarf_path`.  
 
 Legacy `Scout Data Portal/*.png` define **fields and flows only**, not colours.
 
@@ -269,10 +270,11 @@ Research inputs: SLSA Youth Programme 2021 (sections + progressive awards), Scou
 | Group picker | **Read** active rows from `kalutar1_wdb.scout_groups` |
 | Section picker | Local `scoutsection` (SLSA youth ages) |
 | Guardians | Manage `scout_guardian` (primary + emergency) |
+| Scout passport photo | Upload on register/edit; stored in `sc_profilepic`; shown on Scout Profile Report / My profile |
 | Award / proficiency catalogs | `sc_award` / `sc_profeciency` |
-| Badge examiners | Register from WDB leaders mapping or manual form; edit contacts; set award and proficiency eligibility separately |
+| Badge examiners | Register from WDB leaders mapping or manual form; edit contacts; set award and proficiency eligibility separately; manual photo upload or WDB `leaders.photo_path` link |
 | Assign award / proficiency | Insert earned rows with required examiner eligible for that badge only; age string `Y Years M Months D Days` |
-| Scout report | By reg no; print-ready youth record (incl. examiner + camping nights). Badge images only in tables; summary cards are screen-only |
+| Scout report | By reg no; A4 print/PDF with official district brand header/footer, group logo + scarf from WDB, section page breaks, examiner + camping nights. Badge images only in tables; summary cards are screen-only |
 | Issue / reset scout PIN | Admin/operator; show once |
 | Leaders / groups manage | **Link out** to `https://wdb.kalutarascouts.lk` (CRUD stays in WDB) |
 
@@ -289,7 +291,7 @@ Research inputs: SLSA Youth Programme 2021 (sections + progressive awards), Scou
 | **Events + attendance + camp nights** | Programme delivery; supports camping-night award rules | `scout_event`, `scout_attendance` |
 | **Activity / audit log** | Accountability for youth data changes | `scout_activity_log` |
 | **CSV roster import / export** | Census & bulk group updates; data quality | `scout_import_batch` + export UI |
-| **Analytics dashboard** | Section KPIs, Chart.js trends/distribution, activity feeds, membership calendar (Joins / Awards / Badges) | Queries on `scout`, `scoutaward`, `scoutprof`, logs + WDB group count |
+| **Analytics dashboard** | Section KPIs (one Progress link per card → filtered Scout roster), Chart.js trends/distribution, activity feeds, membership calendar (Joins / Awards / Badges) | Queries on `scout`, `scoutaward`, `scoutprof`, logs + WDB group count |
 | **Badge examiner registry** | Every award/badge pass names a Scout Leader or District Officer | `badge_examiner` (+ WDB read map) |
 | **Age-band alerts** | Flag scouts near section age limits | `scoutsection` age min/max + DOB |
 | **Highest award auto-suggest** | Keep `sc_highestAwd` consistent with `scoutaward` | App logic |

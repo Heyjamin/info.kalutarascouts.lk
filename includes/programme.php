@@ -117,6 +117,10 @@ function badge_upload_root(): string
     return dirname(__DIR__) . DIRECTORY_SEPARATOR . 'uploads';
 }
 
+/**
+ * Store an uploaded image under uploads/{folder}/.
+ * @param 'award'|'badge'|'scout'|'examiner' $kind
+ */
 function save_badge_image(array $file, string $kind, ?string &$error = null): ?string
 {
     $error = null;
@@ -149,10 +153,16 @@ function save_badge_image(array $file, string $kind, ?string &$error = null): ?s
         'image/gif' => 'gif',
     ];
     if (!isset($map[$mime])) {
-        $error = 'Upload a JPG, PNG, WEBP, or GIF badge image.';
+        $error = 'Upload a JPG, PNG, WEBP, or GIF image.';
         return null;
     }
-    $folder = $kind === 'award' ? 'awards' : 'badges';
+    $folders = [
+        'award' => 'awards',
+        'badge' => 'badges',
+        'scout' => 'scouts',
+        'examiner' => 'examiners',
+    ];
+    $folder = $folders[$kind] ?? ($kind === 'award' ? 'awards' : 'badges');
     $dir = badge_upload_root() . DIRECTORY_SEPARATOR . $folder;
     if (!is_dir($dir) && !mkdir($dir, 0755, true) && !is_dir($dir)) {
         $error = 'Could not create the image folder.';
@@ -161,11 +171,111 @@ function save_badge_image(array $file, string $kind, ?string &$error = null): ?s
     $name = $folder . '_' . date('YmdHis') . '_' . bin2hex(random_bytes(4)) . '.' . $map[$mime];
     $dest = $dir . DIRECTORY_SEPARATOR . $name;
     if (!move_uploaded_file($tmp, $dest)) {
-        $error = 'Could not store the badge image.';
+        $error = 'Could not store the image.';
         return null;
     }
     @chmod($dest, 0644);
     return 'uploads/' . $folder . '/' . $name;
+}
+
+function ensure_scout_photo_schema(mysqli $conn): void
+{
+    static $done = false;
+    if ($done) {
+        return;
+    }
+    $done = true;
+    $conn->query("CREATE TABLE IF NOT EXISTS `sc_profilepic` (
+        `scp_Id` INT UNSIGNED NOT NULL AUTO_INCREMENT,
+        `sc_RegNo` VARCHAR(50) NOT NULL,
+        `sc_ProfPic` VARCHAR(200) NOT NULL,
+        `uploaded_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        `is_current` TINYINT(1) NOT NULL DEFAULT 1,
+        PRIMARY KEY (`scp_Id`),
+        KEY `idx_sc_profilepic_reg` (`sc_RegNo`),
+        KEY `idx_sc_profilepic_current` (`sc_RegNo`, `is_current`)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
+}
+
+function fetch_scout_photo_path(mysqli $conn, string $reg): string
+{
+    ensure_scout_photo_schema($conn);
+    $reg = trim($reg);
+    if ($reg === '') {
+        return '';
+    }
+    $stmt = $conn->prepare('SELECT sc_ProfPic FROM sc_profilepic WHERE sc_RegNo = ? AND is_current = 1 ORDER BY scp_Id DESC LIMIT 1');
+    if (!$stmt) {
+        return '';
+    }
+    $stmt->bind_param('s', $reg);
+    $stmt->execute();
+    $row = $stmt->get_result()->fetch_assoc();
+    $stmt->close();
+    return trim((string) ($row['sc_ProfPic'] ?? ''));
+}
+
+/** Save / replace current passport bust photo for a scout. */
+function save_scout_photo(mysqli $conn, string $reg, array $file, ?string &$error = null): bool
+{
+    ensure_scout_photo_schema($conn);
+    $reg = trim($reg);
+    $error = null;
+    if ($reg === '') {
+        $error = 'Registration number required for photo.';
+        return false;
+    }
+    $path = save_badge_image($file, 'scout', $error);
+    if ($path === null) {
+        return $error === null; // no file uploaded
+    }
+    $conn->query("UPDATE sc_profilepic SET is_current = 0 WHERE sc_RegNo = '" . $conn->real_escape_string($reg) . "'");
+    $stmt = $conn->prepare('INSERT INTO sc_profilepic (sc_RegNo, sc_ProfPic, is_current) VALUES (?,?,1)');
+    if (!$stmt) {
+        $error = 'Could not save scout photo.';
+        return false;
+    }
+    $stmt->bind_param('ss', $reg, $path);
+    $ok = $stmt->execute();
+    $stmt->close();
+    if (!$ok) {
+        $error = 'Could not save scout photo.';
+    }
+    return $ok;
+}
+
+function portrait_img_html(?string $storedPath, string $alt = '', string $class = 'portrait-thumb'): string
+{
+    $url = badge_web_url($storedPath);
+    if ($url === '') {
+        return '<span class="portrait-missing" aria-hidden="true">No photo</span>';
+    }
+    return '<img class="' . h($class) . '" src="' . h($url) . '" alt="' . h($alt) . '">';
+}
+
+/** Render a file upload field for passport-size bust photos. */
+function render_portrait_upload_field(
+    string $inputName,
+    string $previewId,
+    string $currentPath = '',
+    string $label = 'Passport photo',
+    string $hint = 'Passport-size bust photo (JPG/PNG/WEBP/GIF, max 2 MB).'
+): void {
+    $url = badge_web_url($currentPath);
+    echo '<label class="form-label">' . h($label) . '</label>';
+    echo '<div class="file-field portrait-field">';
+    echo '<img id="' . h($previewId) . '" class="portrait-preview" alt="" ';
+    if ($url !== '') {
+        echo 'src="' . h($url) . '"';
+    } else {
+        echo 'hidden';
+    }
+    echo '>';
+    echo '<input type="file" name="' . h($inputName) . '" accept="image/jpeg,image/png,image/webp,image/gif" data-file-preview="#' . h($previewId) . '">';
+    echo '</div>';
+    if ($hint !== '') {
+        echo '<p class="hint">' . h($hint) . '</p>';
+    }
 }
 
 function badge_web_url(?string $storedPath): string
@@ -575,11 +685,14 @@ function fetch_scout_proficiency_records(mysqli $conn, string $reg): array
     return $rows;
 }
 
-function render_programme_section(string $title, array $rows, string $dob, string $empty): void
+function render_programme_section(string $title, array $rows, string $dob, string $empty, string $extraClass = ''): void
 {
-    echo '<h3 class="report-h">' . h($title) . '</h3>';
+    $class = trim('report-section ' . $extraClass);
+    echo '<section class="' . h($class) . '">';
+    echo '<div class="report-section-head"><h3 class="report-h">' . h($title) . '</h3></div>';
     if (!$rows) {
-        echo '<p class="text-muted">' . h($empty) . '</p>';
+        echo '<p class="report-empty">' . h($empty) . '</p>';
+        echo '</section>';
         return;
     }
     // Screen-only summary cards (no badge images — images appear once in the table).
@@ -596,7 +709,8 @@ function render_programme_section(string $title, array $rows, string $dob, strin
         echo '</article>';
     }
     echo '</div>';
-    echo '<table class="table table-sm report-table"><thead><tr><th>Badge</th><th>Name</th><th>Passed</th><th>Age on that date</th><th>Examiner</th></tr></thead><tbody>';
+    echo '<div class="report-table-wrap"><table class="table table-sm report-table">';
+    echo '<thead><tr><th>Badge</th><th>Name</th><th>Passed</th><th>Age on that date</th><th>Examiner</th></tr></thead><tbody>';
     foreach ($rows as $row) {
         $age = $row['age'] !== '' ? $row['age'] : age_at_date($dob, $row['CompleteDate']);
         $exam = trim((string) ($row['examiner'] ?? ''));
@@ -609,7 +723,8 @@ function render_programme_section(string $title, array $rows, string $dob, strin
         echo '<td>' . h($age) . '</td>';
         echo '<td>' . h($exam !== '' ? $exam : '—') . '</td></tr>';
     }
-    echo '</tbody></table>';
+    echo '</tbody></table></div>';
+    echo '</section>';
 }
 
 function render_age_range($min, $max): string

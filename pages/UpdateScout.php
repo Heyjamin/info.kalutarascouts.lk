@@ -28,6 +28,7 @@ $errors = [];
 $sections = scout_section_catalog();
 $groups = fetch_wdb_groups($conn_wdb, false);
 $statusOpts = membership_status_options();
+ensure_scout_photo_schema($conn);
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $guardError = null;
@@ -59,6 +60,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $er = request_string('emergency_relation', 80);
         $photoConsent = request_bool('photo_consent') ? 1 : 0;
         $notes = request_multiline('staff_notes', 2000);
+        $photoUpload = !empty($_FILES['scout_photo']) && (int) ($_FILES['scout_photo']['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_NO_FILE;
+        if ($photoUpload && $photoConsent !== 1) {
+            $errors['scout_photo'] = 'Confirm photo consent before uploading a scout photo.';
+        }
 
         $err = null;
         if ($reg === '' || !validate_person_name($first, 'First name', $err) || !validate_person_name($last, 'Last name', $err)) {
@@ -168,6 +173,16 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 sync_scout_guardians($conn, $reg, $guardians);
                 log_scout_activity($conn, $reg, 'scout.update', 'Scout profile updated');
                 log_scout_activity($conn, $reg, 'guardian.sync', 'Guardian details saved (' . count($guardians) . ')');
+                if (!empty($photoUpload)) {
+                    $photoErr = null;
+                    if (save_scout_photo($conn, $reg, $_FILES['scout_photo'], $photoErr)) {
+                        log_scout_activity($conn, $reg, 'scout.photo', 'Passport photo updated');
+                    } elseif ($photoErr) {
+                        flash_set('warning', 'Scout updated, but photo upload failed: ' . $photoErr);
+                        header('Location: UpdateScout.php?id=' . $id);
+                        exit();
+                    }
+                }
                 flash_set('success', 'Scout updated.');
                 header('Location: Scout.php');
                 exit();
@@ -194,6 +209,7 @@ $guardianForm = guardians_for_form(
         : fetch_scout_guardians($conn, (string) ($scout['sc_RegNo'] ?? '')),
     2
 );
+$scoutPhotoPath = fetch_scout_photo_path($conn, (string) ($scout['sc_RegNo'] ?? ''));
 ?>
 <!DOCTYPE html>
 <html lang="en">
@@ -215,7 +231,7 @@ $guardianForm = guardians_for_form(
         </div>
     </div>
     <?php if (isset($errors['general'])): ?><div class="alert alert-danger"><?php echo h($errors['general']); ?></div><?php endif; ?>
-    <form method="post" class="ks-sheet">
+    <form method="post" class="ks-sheet" enctype="multipart/form-data">
         <?php echo csrf_field(); ?>
         <input type="hidden" name="sc_Id" value="<?php echo $id; ?>">
         <div class="form-block">
@@ -284,10 +300,15 @@ $guardianForm = guardians_for_form(
             <div class="col-md-4"><label class="form-label">Emergency name</label><input class="form-control" name="emergency_name" value="<?php echo h($scout['emergency_name'] ?? ''); ?>"></div>
             <div class="col-md-4"><label class="form-label">Emergency phone</label><input class="form-control" name="emergency_phone" value="<?php echo h($scout['emergency_phone'] ?? ''); ?>"></div>
             <div class="col-md-4"><label class="form-label">Relation</label><input class="form-control" name="emergency_relation" value="<?php echo h($scout['emergency_relation'] ?? ''); ?>"></div>
-            <div class="col-12">
-                <div class="form-check">
+            <div class="col-md-6">
+                <?php render_portrait_upload_field('scout_photo', 'scoutPhotoPreview', $scoutPhotoPath, 'Passport photo', 'Passport-size bust photo (JPG/PNG/WEBP/GIF, max 2 MB). Leave empty to keep the current photo.'); ?>
+                <?php if (isset($errors['scout_photo'])): ?><div class="text-danger"><?php echo h($errors['scout_photo']); ?></div><?php endif; ?>
+            </div>
+            <div class="col-md-6">
+                <label class="form-label">Photo consent</label>
+                <div class="form-check" style="margin-top:0.45rem;">
                     <input class="form-check-input" type="checkbox" name="photo_consent" id="photo_consent" <?php echo !empty($scout['photo_consent']) ? 'checked' : ''; ?>>
-                    <label class="form-check-label" for="photo_consent">Photo consent on file</label>
+                    <label class="form-check-label" for="photo_consent">Photo consent on file (required to upload)</label>
                 </div>
             </div>
             <div class="col-12"><label class="form-label">Staff notes</label><textarea class="form-control" name="staff_notes" rows="2"><?php echo h($scout['staff_notes'] ?? ''); ?></textarea></div>

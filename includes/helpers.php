@@ -141,20 +141,60 @@ function wdb_group_option_label(array $group): string
 /** Resolve WDB group id → name (empty if missing) */
 function wdb_group_name(mysqli $conn_wdb, $groupId): string
 {
+    $group = fetch_wdb_group($conn_wdb, (int) $groupId);
+    return $group ? (string) ($group['name'] ?? '') : '';
+}
+
+/**
+ * Full Scout group row from Warrant DB (incl. logo / scarf paths when present).
+ * @return array{id:int,name:string,reg:string,school:string,logo_path:string,scarf_path:string}|null
+ */
+function fetch_wdb_group(mysqli $conn_wdb, int $groupId): ?array
+{
     $groupId = (int) $groupId;
     if ($groupId <= 0) {
-        return '';
+        return null;
     }
-    $stmt = $conn_wdb->prepare('SELECT name FROM scout_groups WHERE id = ? LIMIT 1');
+    $cols = function_exists('wdb_column_map') ? wdb_column_map($conn_wdb, 'scout_groups') : [];
+    $select = ['id', 'name', 'registration_number', 'school_or_institute'];
+    $hasLogo = isset($cols['logo_path']) || !$cols;
+    $hasScarf = isset($cols['scarf_path']) || !$cols;
+    if ($hasLogo) {
+        $select[] = 'logo_path';
+    }
+    if ($hasScarf) {
+        $select[] = 'scarf_path';
+    }
+    $sql = 'SELECT ' . implode(', ', $select) . ' FROM scout_groups WHERE id = ? LIMIT 1';
+    $stmt = @$conn_wdb->prepare($sql);
     if (!$stmt) {
-        return '';
+        // Retry without optional media columns if schema differs.
+        $stmt = @$conn_wdb->prepare('SELECT id, name, registration_number, school_or_institute FROM scout_groups WHERE id = ? LIMIT 1');
+        if (!$stmt) {
+            return null;
+        }
+        $hasLogo = false;
+        $hasScarf = false;
     }
     $stmt->bind_param('i', $groupId);
-    $stmt->execute();
-    $stmt->bind_result($name);
-    $found = $stmt->fetch();
+    if (!$stmt->execute()) {
+        $stmt->close();
+        return null;
+    }
+    $row = $stmt->get_result()->fetch_assoc();
     $stmt->close();
-    return $found ? (string) $name : '';
+    if (!$row) {
+        return null;
+    }
+    return [
+        'id' => (int) ($row['id'] ?? 0),
+        'name' => (string) ($row['name'] ?? ''),
+        'reg' => (string) ($row['registration_number'] ?? ''),
+        'school' => (string) ($row['school_or_institute'] ?? ''),
+        'logo_path' => $hasLogo ? trim((string) ($row['logo_path'] ?? '')) : '',
+        'scarf_path' => $hasScarf ? trim((string) ($row['scarf_path'] ?? '')) : '',
+        'group_no' => group_number_from_name((string) ($row['name'] ?? '')),
+    ];
 }
 
 /**
@@ -490,6 +530,9 @@ function fetch_positions(mysqli $conn)
 function ensure_portal_schema(mysqli $conn)
 {
     ensure_programme_schema($conn);
+    if (function_exists('ensure_scout_photo_schema')) {
+        ensure_scout_photo_schema($conn);
+    }
     if (function_exists('ensure_examiner_schema')) {
         ensure_examiner_schema($conn);
     }

@@ -56,6 +56,9 @@ if ($reg !== '') {
         $guardians = fetch_scout_guardians($conn, $reg);
         $scoutEvents = fetch_scout_events($conn, $reg);
         $totalNights = scout_total_camping_nights($conn, $reg);
+        $scoutPhotoPath = fetch_scout_photo_path($conn, $reg);
+        $groupId = (int) ($scout['wdb_group_id'] ?? 0);
+        $wdbGroup = $groupId > 0 ? fetch_wdb_group($conn_wdb, $groupId) : null;
         if ($canWrite) {
             $eventsList = fetch_events($conn, 300);
         }
@@ -64,6 +67,8 @@ if ($reg !== '') {
 $guardians = $guardians ?? [];
 $scoutEvents = $scoutEvents ?? [];
 $totalNights = $totalNights ?? 0;
+$scoutPhotoPath = $scoutPhotoPath ?? '';
+$wdbGroup = $wdbGroup ?? null;
 $joinedEventIds = [];
 foreach ($scoutEvents as $se) {
     $joinedEventIds[(int) ($se['event_id'] ?? 0)] = true;
@@ -147,55 +152,90 @@ foreach ($scoutEvents as $se) {
             </form>
         <?php endif; ?>
 
-        <div class="scout-report">
-            <div class="brand-mark" style="color:var(--ink);">
-                <img src="<?php echo h(brand_logo_url('192')); ?>" alt="" width="44" height="44">
-                <span class="brand-mark-text">
-                    <strong>Scout Profile Report</strong>
-                    <small><?php echo h(brand_org_name()); ?></small>
-                </span>
-            </div>
-            <h1><?php echo h($scout['sc_firstName'] . ' ' . $scout['sc_lastName']); ?></h1>
-            <p><strong><?php echo h($scout['sc_RegNo']); ?></strong> · <?php echo h($scout['sc_Section'] ?? ''); ?> · <?php echo h($scout['sc_Group'] ?? ''); ?></p>
-            <div class="report-meta">
-                <div><strong>Date of birth:</strong> <?php echo h(fmt_date($scout['sc_DOB'] ?? '')); ?></div>
-                <div><strong>Gender:</strong> <?php echo h($scout['sc_Gender'] ?? ''); ?></div>
-                <div><strong>Joined:</strong> <?php echo h(fmt_date($scout['sc_JoinDate'] ?? '')); ?></div>
-                <div><strong>Phone:</strong> <?php echo h($scout['sc_Telephone'] ?? ''); ?></div>
-                <div><strong>Email:</strong> <?php echo h($scout['sc_Email'] ?? ''); ?></div>
-                <div><strong>Highest award:</strong> <?php echo h($scout['sc_highestAwd'] ?? ''); ?></div>
-                <div><strong>Total camping nights:</strong> <?php echo (int) $totalNights; ?></div>
-            </div>
-            <?php if (!empty($scout['sc_Address'])): ?>
-                <p><strong>Address:</strong><br><?php echo nl2br(h($scout['sc_Address'])); ?></p>
-            <?php endif; ?>
+        <article class="scout-report" id="scout-profile-report">
+            <?php
+            render_scout_report_brand_header([
+                'issued' => date('d M Y'),
+                'doc_title' => 'Scout Profile Report',
+                'doc_code' => (string) ($scout['sc_RegNo'] ?? ''),
+            ]);
+            render_scout_group_brand_strip($wdbGroup);
+            ?>
 
-            <h3 class="report-h">Guardians</h3>
-            <?php if (!$guardians): ?>
-                <p class="text-muted">No guardian records for this scout.</p>
-            <?php else: ?>
-                <table class="table table-sm report-table">
-                    <thead><tr><th>Name</th><th>Relation</th><th>Phone</th><th>Email</th><th></th></tr></thead>
-                    <tbody>
-                    <?php foreach ($guardians as $g): ?>
-                        <tr>
-                            <td><?php echo h($g['full_name']); ?></td>
-                            <td><?php echo h($g['relation'] ?? ''); ?></td>
-                            <td><?php echo h($g['phone'] ?? ''); ?></td>
-                            <td><?php echo h($g['email'] ?? ''); ?></td>
-                            <td><?php echo !empty($g['is_primary']) ? 'Primary' : (!empty($g['is_emergency']) ? 'Emergency' : ''); ?></td>
-                        </tr>
+            <section class="report-section report-identity">
+                <div class="report-identity-top">
+                    <div class="report-portrait">
+                        <?php echo portrait_img_html($scoutPhotoPath, trim(($scout['sc_firstName'] ?? '') . ' ' . ($scout['sc_lastName'] ?? '')), 'portrait-bust'); ?>
+                    </div>
+                    <div class="report-identity-main">
+                        <h1><?php echo h(trim(($scout['sc_firstName'] ?? '') . ' ' . ($scout['sc_lastName'] ?? ''))); ?></h1>
+                        <p class="report-identity-line">
+                            <span class="report-pill"><?php echo h($scout['sc_RegNo']); ?></span>
+                            <?php if (!empty($scout['sc_Section'])): ?><span class="report-pill"><?php echo h($scout['sc_Section']); ?></span><?php endif; ?>
+                            <?php if (!empty($scout['sc_Group'])): ?><span class="report-pill"><?php echo h($scout['sc_Group']); ?></span><?php endif; ?>
+                        </p>
+                    </div>
+                </div>
+                <div class="report-meta">
+                    <?php
+                    $metaBits = [
+                        'Date of birth' => fmt_date($scout['sc_DOB'] ?? ''),
+                        'Gender' => (string) ($scout['sc_Gender'] ?? ''),
+                        'Joined' => fmt_date($scout['sc_JoinDate'] ?? ''),
+                        'Phone' => (string) ($scout['sc_Telephone'] ?? ''),
+                        'Email' => (string) ($scout['sc_Email'] ?? ''),
+                        'Highest award' => (string) ($scout['sc_highestAwd'] ?? ''),
+                        'Camping nights' => (string) (int) $totalNights,
+                    ];
+                    if (!empty($scout['membership_status'])) {
+                        $metaBits['Membership'] = str_replace('_', ' ', (string) $scout['membership_status']);
+                    }
+                    foreach ($metaBits as $label => $value):
+                        $show = trim((string) $value) !== '' ? (string) $value : '—';
+                    ?>
+                        <div><span><?php echo h($label); ?></span><strong><?php echo h($show); ?></strong></div>
                     <?php endforeach; ?>
-                    </tbody>
-                </table>
-            <?php endif; ?>
+                </div>
+                <?php if (!empty($scout['sc_Address'])): ?>
+                    <div class="report-address">
+                        <span>Address</span>
+                        <p><?php echo nl2br(h($scout['sc_Address'])); ?></p>
+                    </div>
+                <?php endif; ?>
+            </section>
+
+            <section class="report-section">
+                <div class="report-section-head"><h3 class="report-h">Guardians</h3></div>
+                <?php if (!$guardians): ?>
+                    <p class="report-empty">No guardian records for this scout.</p>
+                <?php else: ?>
+                    <div class="report-table-wrap">
+                        <table class="table table-sm report-table">
+                            <thead><tr><th>Name</th><th>Relation</th><th>Phone</th><th>Email</th><th>Role</th></tr></thead>
+                            <tbody>
+                            <?php foreach ($guardians as $g): ?>
+                                <tr>
+                                    <td><?php echo h($g['full_name']); ?></td>
+                                    <td><?php echo h($g['relation'] ?? ''); ?></td>
+                                    <td><?php echo h($g['phone'] ?? ''); ?></td>
+                                    <td><?php echo h($g['email'] ?? ''); ?></td>
+                                    <td><?php echo !empty($g['is_primary']) ? 'Primary' : (!empty($g['is_emergency']) ? 'Emergency' : '—'); ?></td>
+                                </tr>
+                            <?php endforeach; ?>
+                            </tbody>
+                        </table>
+                    </div>
+                <?php endif; ?>
+            </section>
 
             <?php
-            render_programme_section('Awards', $awards, (string) ($scout['sc_DOB'] ?? ''), 'No awards recorded.');
-            render_programme_section('Proficiency badges', $profs, (string) ($scout['sc_DOB'] ?? ''), 'No proficiency badges recorded.');
+            render_programme_section('Awards', $awards, (string) ($scout['sc_DOB'] ?? ''), 'No awards recorded.', 'report-section--break');
+            render_programme_section('Proficiency badges', $profs, (string) ($scout['sc_DOB'] ?? ''), 'No proficiency badges recorded.', 'report-section--break');
             render_scout_events_section($scoutEvents, (int) $totalNights, true);
             ?>
-        </div>
+
+            <?php render_scout_report_brand_footer('Confidential youth membership record · For authorised Scout use only'); ?>
+        </article>
     <?php endif; ?>
 </div>
 <?php include '../components/Footer.php'; ?>
