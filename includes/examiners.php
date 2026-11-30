@@ -922,49 +922,66 @@ function sync_examiner_awards(mysqli $conn, int $examinerId, array $awardIds): b
 }
 
 /**
- * Active examiners eligible for an item, using configured links.
- * Examiners with no links remain eligible until any examiner is linked for that kind.
- * @param callable(mysqli,int):list<int> $fetchIds
+ * Active examiners explicitly linked to a catalogue item.
  * @return list<array<string,mixed>>
  */
-function fetch_examiners_for_linked_item(mysqli $conn, int $itemId, callable $fetchIds): array
+function fetch_examiners_for_linked_item(mysqli $conn, int $itemId, string $linkTable, string $itemColumn): array
 {
-    $all = fetch_registered_examiners($conn, true);
+    ensure_examiner_schema($conn);
     if ($itemId <= 0) {
-        return $all;
+        return [];
     }
-    $hasAnyLinks = false;
-    $matched = [];
-    foreach ($all as $ex) {
-        $ids = $fetchIds($conn, (int) $ex['id']);
-        if ($ids) {
-            $hasAnyLinks = true;
-            if (in_array($itemId, $ids, true)) {
-                $matched[] = $ex;
-            }
-        } else {
-            $matched[] = $ex;
-        }
+    $linkTable = preg_replace('/[^a-z_]/', '', $linkTable) ?: '';
+    $itemColumn = preg_replace('/[^a-z_]/', '', $itemColumn) ?: '';
+    if ($linkTable === '' || $itemColumn === '') {
+        return [];
     }
-    if (!$hasAnyLinks) {
-        return $all;
+    $rows = [];
+    $sql = "SELECT e.*
+        FROM badge_examiner e
+        INNER JOIN `{$linkTable}` x ON x.examiner_id = e.id
+        WHERE e.is_active = 1 AND x.`{$itemColumn}` = ?
+        ORDER BY e.full_name";
+    $stmt = $conn->prepare($sql);
+    if (!$stmt) {
+        return $rows;
     }
-    return array_values(array_filter($matched, static function ($ex) use ($conn, $itemId, $fetchIds) {
-        $ids = $fetchIds($conn, (int) $ex['id']);
-        return !$ids || in_array($itemId, $ids, true);
-    }));
+    $stmt->bind_param('i', $itemId);
+    $stmt->execute();
+    $res = $stmt->get_result();
+    while ($row = $res->fetch_assoc()) {
+        $rows[] = $row;
+    }
+    $stmt->close();
+    return $rows;
 }
 
-/** Active examiners who may examine a given proficiency (or all if none linked yet). */
+/** Active examiners who may examine a given proficiency badge only. */
 function fetch_examiners_for_proficiency(mysqli $conn, int $proficiencyId): array
 {
-    return fetch_examiners_for_linked_item($conn, $proficiencyId, 'fetch_examiner_proficiency_ids');
+    return fetch_examiners_for_linked_item($conn, $proficiencyId, 'badge_examiner_proficiency', 'proficiency_id');
 }
 
-/** Active examiners who may pass a given award (or all if none linked yet). */
+/** Active examiners who may pass a given award only. */
 function fetch_examiners_for_award(mysqli $conn, int $awardId): array
 {
-    return fetch_examiners_for_linked_item($conn, $awardId, 'fetch_examiner_award_ids');
+    return fetch_examiners_for_linked_item($conn, $awardId, 'badge_examiner_award', 'award_id');
+}
+
+function examiner_is_eligible_for_award(mysqli $conn, int $examinerId, int $awardId): bool
+{
+    if ($examinerId <= 0 || $awardId <= 0) {
+        return false;
+    }
+    return in_array($awardId, fetch_examiner_award_ids($conn, $examinerId), true);
+}
+
+function examiner_is_eligible_for_proficiency(mysqli $conn, int $examinerId, int $proficiencyId): bool
+{
+    if ($examinerId <= 0 || $proficiencyId <= 0) {
+        return false;
+    }
+    return in_array($proficiencyId, fetch_examiner_proficiency_ids($conn, $examinerId), true);
 }
 
 /** Render multi-select checklist for examiner eligibility. */

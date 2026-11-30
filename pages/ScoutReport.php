@@ -151,7 +151,7 @@ foreach ($scoutEvents as $se) {
             <div class="brand-mark" style="color:var(--ink);">
                 <img src="<?php echo h(brand_logo_url('192')); ?>" alt="" width="44" height="44">
                 <span class="brand-mark-text">
-                    <strong>Youth scout record</strong>
+                    <strong>Scout Profile Report</strong>
                     <small><?php echo h(brand_org_name()); ?></small>
                 </span>
             </div>

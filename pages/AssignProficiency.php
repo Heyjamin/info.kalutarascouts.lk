@@ -30,9 +30,18 @@ if ($reg !== '') {
 $catalog = fetch_proficiency_catalog($conn);
 ensure_examiner_schema($conn);
 $examinerId = request_int('examiner_id', 0);
-$examiners = $profId > 0
-    ? fetch_examiners_for_proficiency($conn, $profId)
-    : fetch_registered_examiners($conn, true);
+$examiners = $profId > 0 ? fetch_examiners_for_proficiency($conn, $profId) : [];
+$examinerMap = [];
+foreach (fetch_registered_examiners($conn, true) as $ex) {
+    $pids = fetch_examiner_proficiency_ids($conn, (int) $ex['id']);
+    if (!$pids) {
+        continue;
+    }
+    $examinerMap[(int) $ex['id']] = [
+        'label' => examiner_option_label($ex),
+        'profs' => $pids,
+    ];
+}
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $guardError = null;
@@ -47,17 +56,17 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         if ($dateRaw !== '' && $date === '') {
             $error = 'Passed date is invalid.';
         }
+        if ($error === '' && $profId <= 0) {
+            $error = 'Select a proficiency badge.';
+        }
         $exam = $error === '' ? examiner_bind_payload($conn, $examinerId) : null;
         if ($error === '' && !$exam) {
-            $error = 'Select a registered badge examiner (Scout Leader or District Officer).';
+            $error = 'Select a badge examiner eligible for this proficiency badge.';
         }
-        if ($error === '' && $exam && $profId > 0) {
-            $eligible = fetch_examiners_for_proficiency($conn, $profId);
-            $eligibleIds = array_map(static fn ($row) => (int) $row['id'], $eligible);
-            if (!in_array((int) $exam['examiner_id'], $eligibleIds, true)) {
-                $error = 'That examiner is not eligible to assess the selected proficiency badge.';
-            }
+        if ($error === '' && $exam && !examiner_is_eligible_for_proficiency($conn, (int) $exam['examiner_id'], $profId)) {
+            $error = 'That examiner is not eligible to assess the selected proficiency badge.';
         }
+        $examiners = $profId > 0 ? fetch_examiners_for_proficiency($conn, $profId) : [];
         $check = $error !== '' ? ['error' => $error, 'scout' => [], 'item' => [], 'age' => '', 'age_years' => null] : validate_proficiency_assignment($conn, $reg, $profId, $date);
         if ($check['error'] !== null) {
             $error = $check['error'];
@@ -166,26 +175,17 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             <div class="mb-3">
                 <label class="form-label">Badge examiner *</label>
                 <select class="form-select" name="examiner_id" id="assign_examiner_id" required>
-                    <option value="">Select Scout Leader / District Officer…</option>
-                    <?php
-                    $examinerMap = [];
-                    foreach (fetch_registered_examiners($conn, true) as $ex) {
-                        $examinerMap[(int) $ex['id']] = [
-                            'label' => examiner_option_label($ex),
-                            'profs' => fetch_examiner_proficiency_ids($conn, (int) $ex['id']),
-                        ];
-                    }
-                    foreach ($examiners as $ex):
-                    ?>
+                    <option value=""><?php echo $profId > 0 ? 'Select eligible examiner…' : 'Select a badge first…'; ?></option>
+                    <?php foreach ($examiners as $ex): ?>
                         <option value="<?php echo (int) $ex['id']; ?>" <?php echo $examinerId === (int) $ex['id'] ? 'selected' : ''; ?>>
                             <?php echo h(examiner_option_label($ex)); ?>
                         </option>
                     <?php endforeach; ?>
                 </select>
-                <p class="hint">List filters to examiners eligible for the selected badge when eligibility is configured.</p>
-                <?php if (!$examiners): ?>
-                    <p class="hint">No eligible examiners. <a href="BadgeExaminers.php">Register or update examiner badges</a>.</p>
-                <?php endif; ?>
+                <p class="hint">Only examiners linked to the selected proficiency badge are listed.</p>
+                <p class="hint" id="assign_examiner_empty" style="<?php echo ($profId > 0 && !$examiners) ? '' : 'display:none;'; ?>">
+                    No eligible examiners for this badge. <a href="BadgeExaminers.php">Assign badges on examiner details</a>.
+                </p>
             </div>
             <div class="form-security"><?php echo turnstile_widget('assign-proficiency'); ?></div>
             <div class="ks-auth-actions">
@@ -201,30 +201,32 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 (function () {
   var profSel = document.getElementById('assign_prof_id');
   var examSel = document.getElementById('assign_examiner_id');
+  var emptyHint = document.getElementById('assign_examiner_empty');
   if (!profSel || !examSel) return;
-  var map = <?php echo json_encode($examinerMap ?? [], JSON_UNESCAPED_UNICODE); ?>;
-  var anyLinked = Object.keys(map).some(function (id) {
-    return (map[id].profs || []).length > 0;
-  });
+  var map = <?php echo json_encode($examinerMap, JSON_UNESCAPED_UNICODE); ?>;
   function refresh() {
     var profId = parseInt(profSel.value || '0', 10);
     var current = examSel.value;
+    var matched = 0;
     examSel.innerHTML = '';
     var blank = document.createElement('option');
     blank.value = '';
-    blank.textContent = 'Select Scout Leader / District Officer…';
+    blank.textContent = profId > 0 ? 'Select eligible examiner…' : 'Select a badge first…';
     examSel.appendChild(blank);
-    Object.keys(map).forEach(function (id) {
-      var row = map[id];
-      var profs = row.profs || [];
-      var ok = !anyLinked || !profs.length || !profId || profs.indexOf(profId) !== -1;
-      if (!ok) return;
-      var opt = document.createElement('option');
-      opt.value = id;
-      opt.textContent = row.label;
-      if (String(current) === String(id)) opt.selected = true;
-      examSel.appendChild(opt);
-    });
+    if (profId > 0) {
+      Object.keys(map).forEach(function (id) {
+        var row = map[id];
+        var profs = row.profs || [];
+        if (profs.indexOf(profId) === -1) return;
+        matched += 1;
+        var opt = document.createElement('option');
+        opt.value = id;
+        opt.textContent = row.label;
+        if (String(current) === String(id)) opt.selected = true;
+        examSel.appendChild(opt);
+      });
+    }
+    if (emptyHint) emptyHint.style.display = (profId > 0 && matched === 0) ? '' : 'none';
   }
   profSel.addEventListener('change', refresh);
   refresh();

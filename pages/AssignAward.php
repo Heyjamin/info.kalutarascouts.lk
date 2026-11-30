@@ -37,9 +37,18 @@ if ($res) {
 }
 ensure_examiner_schema($conn);
 $examinerId = request_int('examiner_id', 0);
-$examiners = $awardId > 0
-    ? fetch_examiners_for_award($conn, $awardId)
-    : fetch_registered_examiners($conn, true);
+$examiners = $awardId > 0 ? fetch_examiners_for_award($conn, $awardId) : [];
+$examinerMap = [];
+foreach (fetch_registered_examiners($conn, true) as $ex) {
+    $aids = fetch_examiner_award_ids($conn, (int) $ex['id']);
+    if (!$aids) {
+        continue;
+    }
+    $examinerMap[(int) $ex['id']] = [
+        'label' => examiner_option_label($ex),
+        'awards' => $aids,
+    ];
+}
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $guardError = null;
@@ -54,17 +63,17 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         if ($dateRaw !== '' && $date === '') {
             $error = 'Passed date is invalid.';
         }
+        if ($error === '' && $awardId <= 0) {
+            $error = 'Select an award.';
+        }
         $exam = $error === '' ? examiner_bind_payload($conn, $examinerId) : null;
         if ($error === '' && !$exam) {
-            $error = 'Select a registered badge examiner (Scout Leader or District Officer).';
+            $error = 'Select a badge examiner eligible for this award.';
         }
-        if ($error === '' && $exam && $awardId > 0) {
-            $eligible = fetch_examiners_for_award($conn, $awardId);
-            $eligibleIds = array_map(static fn ($row) => (int) $row['id'], $eligible);
-            if (!in_array((int) $exam['examiner_id'], $eligibleIds, true)) {
-                $error = 'That examiner is not eligible to pass the selected award.';
-            }
+        if ($error === '' && $exam && !examiner_is_eligible_for_award($conn, (int) $exam['examiner_id'], $awardId)) {
+            $error = 'That examiner is not eligible to pass the selected award.';
         }
+        $examiners = $awardId > 0 ? fetch_examiners_for_award($conn, $awardId) : [];
         $check = $error !== '' ? ['error' => $error, 'scout' => [], 'item' => [], 'age' => '', 'age_years' => null] : validate_award_assignment($conn, $reg, $awardId, $date);
         if ($check['error'] !== null) {
             $error = $check['error'];
@@ -173,26 +182,17 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             <div class="mb-3">
                 <label class="form-label">Badge examiner *</label>
                 <select class="form-select" name="examiner_id" id="assign_examiner_id" required>
-                    <option value="">Select Scout Leader / District Officer…</option>
-                    <?php
-                    $examinerMap = [];
-                    foreach (fetch_registered_examiners($conn, true) as $ex) {
-                        $examinerMap[(int) $ex['id']] = [
-                            'label' => examiner_option_label($ex),
-                            'awards' => fetch_examiner_award_ids($conn, (int) $ex['id']),
-                        ];
-                    }
-                    foreach ($examiners as $ex):
-                    ?>
+                    <option value=""><?php echo $awardId > 0 ? 'Select eligible examiner…' : 'Select an award first…'; ?></option>
+                    <?php foreach ($examiners as $ex): ?>
                         <option value="<?php echo (int) $ex['id']; ?>" <?php echo $examinerId === (int) $ex['id'] ? 'selected' : ''; ?>>
                             <?php echo h(examiner_option_label($ex)); ?>
                         </option>
                     <?php endforeach; ?>
                 </select>
-                <p class="hint">List filters to examiners eligible for the selected award when eligibility is configured.</p>
-                <?php if (!$examiners): ?>
-                    <p class="hint">No eligible examiners. <a href="BadgeExaminers.php">Register or update examiner awards</a>.</p>
-                <?php endif; ?>
+                <p class="hint" id="assign_examiner_hint">Only examiners linked to the selected award are listed.</p>
+                <p class="hint" id="assign_examiner_empty" style="<?php echo ($awardId > 0 && !$examiners) ? '' : 'display:none;'; ?>">
+                    No eligible examiners for this award. <a href="BadgeExaminers.php">Assign awards on examiner details</a>.
+                </p>
             </div>
             <div class="form-security"><?php echo turnstile_widget('assign-award'); ?></div>
             <div class="ks-auth-actions">
@@ -208,30 +208,32 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 (function () {
   var awardSel = document.getElementById('assign_award_id');
   var examSel = document.getElementById('assign_examiner_id');
+  var emptyHint = document.getElementById('assign_examiner_empty');
   if (!awardSel || !examSel) return;
-  var map = <?php echo json_encode($examinerMap ?? [], JSON_UNESCAPED_UNICODE); ?>;
-  var anyLinked = Object.keys(map).some(function (id) {
-    return (map[id].awards || []).length > 0;
-  });
+  var map = <?php echo json_encode($examinerMap, JSON_UNESCAPED_UNICODE); ?>;
   function refresh() {
     var awardId = parseInt(awardSel.value || '0', 10);
     var current = examSel.value;
+    var matched = 0;
     examSel.innerHTML = '';
     var blank = document.createElement('option');
     blank.value = '';
-    blank.textContent = 'Select Scout Leader / District Officer…';
+    blank.textContent = awardId > 0 ? 'Select eligible examiner…' : 'Select an award first…';
     examSel.appendChild(blank);
-    Object.keys(map).forEach(function (id) {
-      var row = map[id];
-      var awards = row.awards || [];
-      var ok = !anyLinked || !awards.length || !awardId || awards.indexOf(awardId) !== -1;
-      if (!ok) return;
-      var opt = document.createElement('option');
-      opt.value = id;
-      opt.textContent = row.label;
-      if (String(current) === String(id)) opt.selected = true;
-      examSel.appendChild(opt);
-    });
+    if (awardId > 0) {
+      Object.keys(map).forEach(function (id) {
+        var row = map[id];
+        var awards = row.awards || [];
+        if (awards.indexOf(awardId) === -1) return;
+        matched += 1;
+        var opt = document.createElement('option');
+        opt.value = id;
+        opt.textContent = row.label;
+        if (String(current) === String(id)) opt.selected = true;
+        examSel.appendChild(opt);
+      });
+    }
+    if (emptyHint) emptyHint.style.display = (awardId > 0 && matched === 0) ? '' : 'none';
   }
   awardSel.addEventListener('change', refresh);
   refresh();

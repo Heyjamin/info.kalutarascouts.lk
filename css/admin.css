@@ -1336,8 +1336,13 @@ select.ts-hidden-accessible {
 }
 
 @media print {
-  .badge-grid { break-inside: avoid; }
-  .badge-card, .table { break-inside: avoid; }
+  .badge-grid,
+  .badge-card { display: none !important; }
+  .table { break-inside: avoid; }
+  .report-table .thumb-cell img {
+    max-width: 48px;
+    max-height: 48px;
+  }
   .dc-banner, .reg-ticket { box-shadow: none; }
   .ks-table-toolbar,
   .dataTables_length,

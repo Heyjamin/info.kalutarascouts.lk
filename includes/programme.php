@@ -582,11 +582,11 @@ function render_programme_section(string $title, array $rows, string $dob, strin
         echo '<p class="text-muted">' . h($empty) . '</p>';
         return;
     }
-    echo '<div class="badge-grid">';
+    // Screen-only summary cards (no badge images — images appear once in the table).
+    echo '<div class="badge-grid no-print">';
     foreach ($rows as $row) {
         $age = $row['age'] !== '' ? $row['age'] : age_at_date($dob, $row['CompleteDate']);
         echo '<article class="badge-card">';
-        echo badge_img_html($row['pic'] ?? '', $row['name'], 'badge-card-img');
         echo '<strong>' . h($row['name']) . '</strong>';
         echo '<span>' . h(fmt_date($row['CompleteDate'])) . '</span>';
         echo '<span>' . h($age) . '</span>';
