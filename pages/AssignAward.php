@@ -140,7 +140,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     <div class="ks-page-head">
         <div>
             <h2>Assign award</h2>
-            <p class="lede">One award in any 7-day period. Age is checked from the birthday on the passed date. Awards in a section are taken in order, and the previous award must be held for at least its minimum service period.</p>
+            <p class="lede">One award in any 7-day period. Age is checked from the birthday on the passed date. The scout must already hold every earlier award on the section pathway. A later award is refused until those steps are recorded and each hold period is finished.</p>
         </div>
         <a href="Awards.php" class="btn btn-secondary">Catalogue</a>
     </div>
@@ -165,8 +165,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 · <span class="pill"><?php echo h($scout['sc_Section'] ?? ''); ?></span>
                 <?php $ageToday = format_completed_age($scout['sc_DOB'] ?? '', date('Y-m-d')); ?>
                 <?php if ($ageToday !== ''): ?> · age today <?php echo h($ageToday); ?><?php endif; ?></p>
-            <?php $track = award_track_summary($catalog, (string) ($scout['sc_Section'] ?? '')); ?>
-            <?php if ($track !== ''): ?><p class="hint">Section order: <?php echo h($track); ?></p><?php endif; ?>
+            <?php
+            $sectionName = (string) ($scout['sc_Section'] ?? '');
+            $track = award_track_summary($catalog, $sectionName);
+            $progress = scout_pathway_progress_note($conn, (string) $scout['sc_RegNo'], $catalog, $sectionName);
+            ?>
+            <?php if ($track !== ''): ?><p class="hint">Pathway: <?php echo h($track); ?></p><?php endif; ?>
+            <?php if ($progress !== ''): ?><p class="hint"><?php echo h($progress); ?></p><?php endif; ?>
             <div class="mb-3">
                 <label class="form-label">Award *</label>
                 <select class="form-select" name="sca_Id" id="assign_award_id" required>

@@ -188,7 +188,7 @@ $rows = fetch_proficiency_catalog($conn);
     </form>
 
     <div class="table-responsive ks-sheet p-0">
-        <table class="table table-striped mb-0" data-ks-table data-export-title="Proficiency badges" data-page-length="10" data-order-col="3" data-order-dir="asc">
+        <table class="table table-striped mb-0" data-ks-table data-ks-search="1" data-export-title="Proficiency badges" data-page-length="10" data-order-col="3" data-order-dir="asc">
             <thead>
             <tr>
                 <th class="no-sort no-export">Badge</th>

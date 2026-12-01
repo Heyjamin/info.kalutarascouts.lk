@@ -139,7 +139,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['save_award'])) {
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['save_award_order'])) {
     if (!$isAdmin) {
-        $error = 'Only an administrator can change award order and service periods.';
+        $error = 'Only an administrator can configure award pathways.';
     } else {
         $guardError = null;
         if (!form_guard('award-order', $guardError)) {
@@ -153,7 +153,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['save_award_order'])) 
             if ($ruleError !== null) {
                 $error = $ruleError;
             } else {
-                flash_set('success', 'Award order and service periods saved.');
+                flash_set('success', 'Award pathways saved.');
                 header('Location: Awards.php');
                 exit();
             }
@@ -194,9 +194,12 @@ if ($res) {
     <div class="ks-page-head">
         <div>
             <h2>Award catalogue</h2>
-            <p class="lede">Section, eligible age in years and months, badge image, and the proficiency badges required before the award. Administrators set the order and how many months each award must be held before the next one.</p>
+            <p class="lede">Section, eligible age in years and months, badge image, and the proficiency badges required before the award. Administrators set each section’s award pathway here. A scout can receive the next award only after every earlier step is already on their record.</p>
         </div>
-        <a href="AssignAward.php" class="btn btn-primary">Assign award</a>
+        <div class="ks-page-actions">
+            <?php if ($isAdmin): ?><a href="#award-pathways" class="btn btn-secondary">Configure pathways</a><?php endif; ?>
+            <a href="AssignAward.php" class="btn btn-primary">Assign award</a>
+        </div>
     </div>
     <?php render_flash($flash); ?>
     <?php if ($error): ?><div class="alert alert-danger"><?php echo h($error); ?></div><?php endif; ?>
@@ -286,15 +289,15 @@ if ($res) {
     </form>
 
     <div class="table-responsive ks-sheet p-0">
-        <table class="table table-striped mb-0" data-ks-table data-export-title="Award catalogue" data-page-length="10" data-order-col="2" data-order-dir="asc">
+        <table class="table table-striped mb-0" data-ks-table data-ks-search="1" data-export-title="Award catalogue" data-page-length="10" data-order-col="2" data-order-dir="asc">
             <thead>
             <tr>
                 <th class="no-sort no-export">Badge</th>
                 <th>Name</th>
                 <th>Section</th>
                 <th>Eligible age</th>
-                <th>Order</th>
-                <th>Hold before next</th>
+                <th>Step</th>
+                <th>Minimum Service Period</th>
                 <th>Required badges</th>
                 <th class="no-print no-export no-sort"></th>
             </tr>
@@ -323,19 +326,19 @@ if ($res) {
     </div>
 
     <?php if ($isAdmin && $awards): ?>
-        <form method="post" class="ks-sheet form-card">
+        <form method="post" id="award-pathways" class="ks-sheet form-card">
             <?php echo csrf_field(); ?>
             <div class="form-card-head">
-                <h3>Award order and service period</h3>
-                <p>Order 1 is taken first. The months are how long that award must be held before the next one can be added. Use 0 months when the next award can follow straight away, and order 0 to leave an award out of the sequence.</p>
+                <h3>Award pathways</h3>
+                <p>Set one pathway for each section. Step 1 is awarded first, then step 2, and so on. A scout cannot skip a step. The months are how long that award must be held before the next one. Use 0 months when the next award can follow straight away. Step 0 leaves an award off the pathway.</p>
             </div>
             <div class="table-responsive">
                 <table class="table table-sm mb-3">
                     <thead>
                     <tr>
                         <th>Award</th>
-                        <th>Order</th>
-                        <th>Minimum service (months)</th>
+                        <th>Step</th>
+                        <th>Minimum Service Period</th>
                     </tr>
                     </thead>
                     <tbody>
@@ -348,9 +351,13 @@ if ($res) {
                         }
                         if ($sectionLabel !== $orderSection):
                             $orderSection = $sectionLabel;
+                            $pathPreview = award_track_summary($awards, $sectionLabel);
                     ?>
                         <tr>
-                            <td colspan="3"><strong><?php echo h($orderSection); ?></strong></td>
+                            <td colspan="3">
+                                <strong><?php echo h($orderSection); ?></strong>
+                                <div class="hint"><?php echo $pathPreview !== '' ? 'Pathway: ' . h($pathPreview) : 'No pathway yet. Number the awards from 1 upward.'; ?></div>
+                            </td>
                         </tr>
                     <?php endif; ?>
                         <tr>
@@ -359,10 +366,10 @@ if ($res) {
                                 <?php if ((int) ($row['is_active'] ?? 1) !== 1): ?><span class="hint">Inactive</span><?php endif; ?>
                             </td>
                             <td>
-                                <input class="form-control order-input" type="number" name="award_order[<?php echo (int) $row['sca_Id']; ?>]" min="0" max="999" step="1" value="<?php echo (int) ($row['sort_order'] ?? 0); ?>" required aria-label="Order for <?php echo h($row['sca_Name']); ?>">
+                                <input class="form-control order-input" type="number" name="award_order[<?php echo (int) $row['sca_Id']; ?>]" min="0" max="999" step="1" value="<?php echo (int) ($row['sort_order'] ?? 0); ?>" required aria-label="Pathway step for <?php echo h($row['sca_Name']); ?>">
                             </td>
                             <td>
-                                <input class="form-control order-input" type="number" name="award_service[<?php echo (int) $row['sca_Id']; ?>]" min="0" max="240" step="1" value="<?php echo (int) ($row['min_service_months'] ?? 0); ?>" required aria-label="Service months for <?php echo h($row['sca_Name']); ?>">
+                                <input class="form-control order-input" type="number" name="award_service[<?php echo (int) $row['sca_Id']; ?>]" min="0" max="240" step="1" value="<?php echo (int) ($row['min_service_months'] ?? 0); ?>" required aria-label="Minimum service period for <?php echo h($row['sca_Name']); ?>">
                             </td>
                         </tr>
                     <?php endforeach; ?>
@@ -371,11 +378,11 @@ if ($res) {
             </div>
             <div class="form-security"><?php echo turnstile_widget('award-order'); ?></div>
             <div class="ks-auth-actions">
-                <button class="btn btn-primary" type="submit" name="save_award_order" value="1">Save order and service periods</button>
+                <button class="btn btn-primary" type="submit" name="save_award_order" value="1">Save award pathways</button>
             </div>
         </form>
     <?php elseif (!$isAdmin): ?>
-        <p class="hint">Award order and the minimum service period are configured by an administrator.</p>
+        <p class="hint">Award pathways for each section are configured by an administrator on this page.</p>
     <?php endif; ?>
 </div>
 <?php include '../components/Footer.php'; ?>

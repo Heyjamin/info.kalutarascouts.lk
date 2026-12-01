@@ -479,7 +479,6 @@ $showManual = (request_string('new', 20, 'GET') === '1' || !$available) && !$edi
     <div class="dash-split" style="margin-bottom:1rem;">
         <section class="ks-sheet">
             <h3 style="margin-top:0;">Eligible from leaders database</h3>
-            <p class="hint">Sourced from Warrant DB <code>leaders</code> → <code>people</code> → active <code>warrants</code>/<code>appointment_posts</code> (and current district posts). Only Scout Leaders / District Officers can be registered.</p>
             <?php if (!$candidates && !$available): ?>
                 <?php $leadersDiag = wdb_leaders_last_error(); ?>
                 <p class="text-muted mb-0">
@@ -491,7 +490,7 @@ $showManual = (request_string('new', 20, 'GET') === '1' || !$available) && !$edi
                 <p class="text-muted mb-0">All eligible leaders are already registered.</p>
             <?php else: ?>
                 <div class="table-responsive">
-                    <table class="table table-striped mb-0" data-ks-table data-export-title="Eligible examiners" data-page-length="10" data-order-col="1">
+                    <table class="table table-striped mb-0" data-ks-table data-ks-search="1" data-export-title="Eligible examiners" data-page-length="10" data-order-col="1">
                         <thead>
                         <tr>
                             <th>Name</th>
@@ -526,7 +525,7 @@ $showManual = (request_string('new', 20, 'GET') === '1' || !$available) && !$edi
                 <p class="text-muted mb-0">No examiners registered yet.</p>
             <?php else: ?>
                 <div class="table-responsive">
-                    <table class="table table-striped mb-0" data-ks-table data-export-title="Registered examiners" data-page-length="10" data-order-col="1">
+                    <table class="table table-striped mb-0" data-ks-table data-ks-search="1" data-export-title="Registered examiners" data-page-length="10" data-order-col="1">
                         <thead>
                         <tr>
                             <th>Name</th>

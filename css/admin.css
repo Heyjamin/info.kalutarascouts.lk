@@ -1503,6 +1503,29 @@ code {
   gap: 0.65rem;
   margin-bottom: 0.75rem;
 }
+.ks-table-toolbar-left {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.65rem 1rem;
+}
+.ks-table-search {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  margin: 0;
+  font-size: 0.78rem;
+  color: var(--muted, #5c6b63);
+}
+.ks-table-search input {
+  border: 1px solid rgba(20, 50, 35, 0.16);
+  border-radius: 8px;
+  padding: 0.32rem 0.55rem;
+  background: #fff;
+  min-width: 12rem;
+  font-size: 0.85rem;
+  color: inherit;
+}
 .ks-table-meta {
   font-size: 0.78rem;
   color: var(--muted, #5c6b63);

@@ -140,7 +140,7 @@ $events = fetch_events($conn);
     </form>
 
     <div class="table-responsive ks-sheet p-0">
-        <table class="table table-striped mb-0" data-ks-table data-export-title="Events" data-page-length="10" data-order-col="3" data-order-dir="desc">
+        <table class="table table-striped mb-0" data-ks-table data-ks-search="1" data-export-title="Events" data-page-length="10" data-order-col="3" data-order-dir="desc">
             <thead>
             <tr>
                 <th>Event</th>

@@ -142,6 +142,18 @@
   function wireToolbar($wrap, api, $table, title) {
     var $bar = $('<div class="ks-table-toolbar"></div>');
     var $left = $('<div class="ks-table-toolbar-left"><span class="ks-table-meta"></span></div>');
+    if ($table.attr('data-ks-search') === '1') {
+      var $search = $(
+        '<label class="ks-table-search">' +
+          '<span>Search</span>' +
+          '<input type="search" placeholder="Keyword" aria-label="Search this table by keyword" autocomplete="off">' +
+        '</label>'
+      );
+      $search.find('input').on('input', function () {
+        api.search(this.value).draw();
+      });
+      $left.prepend($search);
+    }
     var $right = $('<div class="ks-table-toolbar-right"></div>');
     var $export = $(
       '<div class="ks-export">' +
@@ -253,6 +265,7 @@
 
     var pageLen = parseInt($table.attr('data-page-length') || '10', 10);
     var title = $table.attr('data-export-title') || document.title || 'Export';
+    var searchable = $table.attr('data-ks-search') === '1';
     var orderAttr = $table.attr('data-order-col');
     var orderDir = $table.attr('data-order-dir') || 'asc';
     var order = orderAttr != null && orderAttr !== ''
@@ -270,7 +283,8 @@
       ordering: true,
       order: order,
       info: true,
-      searching: false,
+      searching: searchable,
+      search: { smart: true },
       autoWidth: false,
       stateSave: false,
       columnDefs: [

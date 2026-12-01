@@ -296,6 +296,9 @@ function render_assignment_error(string $error): void
     } elseif (str_starts_with($error, 'Over age.')) {
         $title = 'Over age';
         $detail = trim(substr($error, strlen('Over age.')));
+    } elseif (str_starts_with($error, 'Pathway.')) {
+        $title = 'Not on the award pathway';
+        $detail = trim(substr($error, strlen('Pathway.')));
     } elseif (str_contains($error, 'date of birth')) {
         $title = 'Date of birth needed';
     }
@@ -762,8 +765,14 @@ function award_assign_label(array $row, array $catalog): string
     return implode(' · ', $bits);
 }
 
-/** @param list<array<string,mixed>> $catalog */
-function award_track_summary(array $catalog, string $section): string
+/**
+ * Active awards on a section pathway, lowest step first.
+ * Step 0 is off the pathway.
+ *
+ * @param list<array<string,mixed>> $catalog
+ * @return list<array<string,mixed>>
+ */
+function section_pathway_awards(array $catalog, string $section): array
 {
     $rows = [];
     foreach ($catalog as $row) {
@@ -782,6 +791,13 @@ function award_track_summary(array $catalog, string $section): string
         $order = ((int) ($a['sort_order'] ?? 0)) <=> ((int) ($b['sort_order'] ?? 0));
         return $order !== 0 ? $order : strcasecmp((string) $a['sca_Name'], (string) $b['sca_Name']);
     });
+    return $rows;
+}
+
+/** @param list<array<string,mixed>> $catalog */
+function award_track_summary(array $catalog, string $section): string
+{
+    $rows = section_pathway_awards($catalog, $section);
     if (!$rows) {
         return '';
     }
@@ -812,8 +828,9 @@ function scout_award_passed_on(mysqli $conn, string $reg, string $name): ?string
 }
 
 /**
- * Previous award in the section order must be recorded, and its minimum
- * service period must be met or exceeded on the passed date.
+ * Every earlier step on the section pathway must already be recorded,
+ * in order, and each minimum service period must be finished.
+ * An award with step 0 is off the pathway.
  *
  * @param list<array<string,mixed>> $catalog
  */
@@ -822,36 +839,115 @@ function award_sequence_error(mysqli $conn, string $reg, array $item, string $da
     if ((int) ($item['sort_order'] ?? 0) <= 0) {
         return null;
     }
-    $previous = award_previous_step($item, $catalog);
-    if (!$previous) {
+    $section = (string) ($item['section_name'] ?? '');
+    $pathway = section_pathway_awards($catalog, $section);
+    $targetId = (int) ($item['sca_Id'] ?? 0);
+    $targetName = (string) ($item['sca_Name'] ?? '');
+    $index = null;
+    foreach ($pathway as $i => $row) {
+        $sameId = $targetId > 0 && (int) ($row['sca_Id'] ?? 0) === $targetId;
+        $sameName = strcasecmp(trim((string) ($row['sca_Name'] ?? '')), trim($targetName)) === 0;
+        if ($sameId || $sameName) {
+            $index = $i;
+            break;
+        }
+    }
+    if ($index === null) {
+        $earlier = [];
+        $order = (int) $item['sort_order'];
+        foreach ($pathway as $row) {
+            if ((int) ($row['sort_order'] ?? 0) < $order) {
+                $earlier[] = $row;
+            }
+        }
+    } else {
+        $earlier = array_slice($pathway, 0, $index);
+    }
+    if (!$earlier) {
         return null;
     }
-    $missing = [];
-    $early = [];
-    foreach ($previous as $row) {
+
+    $pathText = award_track_summary($catalog, $section);
+    $missingLabels = [];
+    $chain = [];
+    foreach ($earlier as $row) {
         $held = scout_award_passed_on($conn, $reg, (string) $row['sca_Name']);
         if ($held === null) {
-            $missing[] = '"' . $row['sca_Name'] . '" (order ' . (int) $row['sort_order'] . ')';
+            $missingLabels[] = '"' . $row['sca_Name'] . '" (step ' . (int) $row['sort_order'] . ')';
             continue;
         }
-        $need = max(0, (int) ($row['min_service_months'] ?? 0));
-        $open = shift_date_by_months($held, $need);
-        if ($open === null || $date >= $open) {
+        $chain[] = ['row' => $row, 'date' => $held];
+    }
+    if ($missingLabels) {
+        $sectionLabel = $section !== '' ? $section : 'This section';
+        $msg = 'Pathway. "' . $targetName . '" cannot be awarded yet. ' . $sectionLabel . ' awards follow a fixed pathway and earlier steps cannot be skipped. Record ' . implode(', ', $missingLabels) . ' before this award.';
+        if ($pathText !== '') {
+            $msg .= ' Configured pathway: ' . $pathText . '.';
+        }
+        return $msg;
+    }
+
+    $chain[] = ['row' => $item, 'date' => $date];
+    $last = count($chain) - 1;
+    for ($i = 1; $i < count($chain); $i++) {
+        $prev = $chain[$i - 1]['row'];
+        $prevDate = (string) $chain[$i - 1]['date'];
+        $next = $chain[$i]['row'];
+        $nextDate = (string) $chain[$i]['date'];
+        $need = max(0, (int) ($prev['min_service_months'] ?? 0));
+        $open = shift_date_by_months($prevDate, $need);
+        if ($open === null || $nextDate >= $open) {
             continue;
+        }
+        $prevName = (string) $prev['sca_Name'];
+        $nextName = (string) $next['sca_Name'];
+        $isNew = $i === $last;
+        $monthWord = $need === 1 ? 'month' : 'months';
+        if ($need > 0 && $isNew) {
+            return 'Pathway. The service period is not finished. "' . $prevName . '" must be held for at least ' . $need . ' ' . $monthWord . ' before "' . $nextName . '". It was passed on ' . fmt_date($prevDate) . ', so this award can be added from ' . fmt_date($open) . '.';
         }
         if ($need > 0) {
-            $early[] = 'The service period is not finished. "' . $row['sca_Name'] . '" must be held for at least ' . $need . ' month' . ($need === 1 ? '' : 's') . '. It was passed on ' . fmt_date($held) . ', so the next award can be added from ' . fmt_date($open) . '.';
-        } else {
-            $early[] = 'The next award cannot be dated before "' . $row['sca_Name'] . '", which was passed on ' . fmt_date($held) . '.';
+            return 'Pathway. The recorded awards do not follow the pathway. "' . $prevName . '" must be held for at least ' . $need . ' ' . $monthWord . ' before "' . $nextName . '". "' . $prevName . '" was passed on ' . fmt_date($prevDate) . ', but "' . $nextName . '" is recorded on ' . fmt_date($nextDate) . '. Correct those dates before adding another award on this pathway.';
         }
-    }
-    if ($missing) {
-        return 'Awards in this section are taken in order. Record ' . implode(' and ', $missing) . ' before adding "' . $item['sca_Name'] . '".';
-    }
-    if ($early) {
-        return implode(' ', $early);
+        if ($isNew) {
+            return 'Pathway. "' . $nextName . '" cannot be dated before "' . $prevName . '", which was passed on ' . fmt_date($prevDate) . '.';
+        }
+        return 'Pathway. The recorded awards are out of pathway order. "' . $nextName . '" is dated ' . fmt_date($nextDate) . ', which is before "' . $prevName . '" on ' . fmt_date($prevDate) . '. Correct those dates before adding another award on this pathway.';
     }
     return null;
+}
+
+/**
+ * Next award this scout may take on the section pathway.
+ *
+ * @param list<array<string,mixed>> $catalog
+ */
+function scout_pathway_progress_note(mysqli $conn, string $reg, array $catalog, string $section): string
+{
+    $pathway = section_pathway_awards($catalog, $section);
+    if (!$pathway || $reg === '') {
+        return '';
+    }
+    $done = [];
+    $next = null;
+    foreach ($pathway as $row) {
+        $held = scout_award_passed_on($conn, $reg, (string) $row['sca_Name']);
+        if ($held === null) {
+            $next = $row;
+            break;
+        }
+        $done[] = (string) $row['sca_Name'];
+    }
+    if ($next === null) {
+        return 'This scout already holds every award on the ' . $section . ' pathway.';
+    }
+    $msg = 'Next award on the pathway: ' . $next['sca_Name'] . ' (step ' . (int) $next['sort_order'] . ').';
+    if ($done) {
+        $msg .= ' Already held: ' . implode(', ', $done) . '.';
+    } else {
+        $msg .= ' No earlier pathway award is on this record yet.';
+    }
+    return $msg;
 }
 
 /**
@@ -873,7 +969,7 @@ function award_progression_conflicts(array $rows): ?string
             if (!sections_match((string) ($rows[$i]['section_name'] ?? ''), (string) ($rows[$j]['section_name'] ?? ''))) {
                 continue;
             }
-            return 'Order ' . $leftOrder . ' is used by both "' . $rows[$i]['sca_Name'] . '" and "' . $rows[$j]['sca_Name'] . '" in the same section. Give each award its own order.';
+            return 'Step ' . $leftOrder . ' is used by both "' . $rows[$i]['sca_Name'] . '" and "' . $rows[$j]['sca_Name'] . '" in the same section. Give each award its own step.';
         }
     }
     return null;
@@ -902,7 +998,7 @@ function save_section_award_rules(mysqli $conn, array $orders, array $services):
         $orderRaw = (string) ($orders[$id] ?? $orders[(string) $id] ?? '0');
         $serviceRaw = (string) ($services[$id] ?? $services[(string) $id] ?? '0');
         $err = null;
-        $order = parse_whole_number($orderRaw, 0, 999, $err, '"' . $row['sca_Name'] . '" order');
+        $order = parse_whole_number($orderRaw, 0, 999, $err, '"' . $row['sca_Name'] . '" pathway step');
         if ($order === null) {
             return $err ?? 'Award order is invalid.';
         }

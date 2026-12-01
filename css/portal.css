@@ -720,6 +720,12 @@ body.is-auth {
   font-size: 0.86rem;
   max-width: 36rem;
 }
+.ks-page-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  align-items: center;
+}
 
 .ks-sheet,
 .card.ks-sheet {
