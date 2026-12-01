@@ -269,11 +269,11 @@ function validate_max_len(string $value, int $max, string $label, ?string &$erro
 function validate_username(string $value, ?string &$error = null): bool
 {
     if ($value === '') {
-        $error = 'Username is required.';
+        $error = 'Enter your username.';
         return false;
     }
     if (!preg_match('/^[A-Za-z0-9._@-]{3,60}$/', $value)) {
-        $error = 'Username format is invalid.';
+        $error = 'Usernames use 3 to 60 letters, numbers, dots, dashes, or @.';
         return false;
     }
     return true;
@@ -283,13 +283,13 @@ function validate_person_name(string $value, string $label, ?string &$error = nu
 {
     if ($value === '') {
         if ($required) {
-            $error = $label . ' is required.';
+            $error = 'Enter the ' . strtolower($label) . '.';
             return false;
         }
         return true;
     }
     if (!preg_match("/^[\p{L}\p{M}\s'.-]{1,100}$/u", $value)) {
-        $error = $label . ' contains invalid characters.';
+        $error = 'Use letters, spaces, apostrophes, or hyphens in the ' . strtolower($label) . '.';
         return false;
     }
     return true;
@@ -299,13 +299,13 @@ function validate_phone_field(string $value, string $label, ?string &$error = nu
 {
     if ($value === '') {
         if ($required) {
-            $error = $label . ' is required.';
+            $error = 'Enter the ' . strtolower($label) . '.';
             return false;
         }
         return true;
     }
     if (!valid_phone($value)) {
-        $error = $label . ' must be 9–11 digits.';
+        $error = 'Enter the ' . strtolower($label) . ' as 9 to 11 digits.';
         return false;
     }
     return true;
@@ -315,13 +315,13 @@ function validate_email_field(string $value, string $label, ?string &$error = nu
 {
     if ($value === '') {
         if ($required) {
-            $error = $label . ' is required.';
+            $error = 'Enter the ' . strtolower($label) . '.';
             return false;
         }
         return true;
     }
     if (!filter_var($value, FILTER_VALIDATE_EMAIL)) {
-        $error = $label . ' is invalid.';
+        $error = 'Enter a valid ' . strtolower($label) . ', such as name@example.com.';
         return false;
     }
     return true;
@@ -331,13 +331,13 @@ function validate_date_field(string $value, string $label, ?string &$error = nul
 {
     if ($value === '') {
         if ($required) {
-            $error = $label . ' is required.';
+            $error = 'Enter the ' . strtolower($label) . '.';
             return false;
         }
         return true;
     }
     if (!valid_date($value)) {
-        $error = $label . ' is invalid.';
+        $error = 'Enter a valid ' . strtolower($label) . '.';
         return false;
     }
     return true;

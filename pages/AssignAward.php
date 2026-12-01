@@ -62,17 +62,17 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $dateRaw = request_string('CompleteDate', 10);
         $date = request_date('CompleteDate');
         if ($dateRaw !== '' && $date === '') {
-            $error = 'Passed date is invalid.';
+            $error = 'Enter a valid passed date.';
         }
         if ($error === '' && $awardId <= 0) {
-            $error = 'Select an award.';
+            $error = 'Choose an award.';
         }
         $exam = $error === '' ? examiner_bind_payload($conn, $examinerId) : null;
         if ($error === '' && !$exam) {
-            $error = 'Select a badge examiner eligible for this award.';
+            $error = 'Choose a badge examiner who can pass this award.';
         }
         if ($error === '' && $exam && !examiner_is_eligible_for_award($conn, (int) $exam['examiner_id'], $awardId)) {
-            $error = 'That examiner is not eligible to pass the selected award.';
+            $error = 'That examiner is not allowed to pass the selected award.';
         }
         $examiners = $awardId > 0 ? fetch_examiners_for_award($conn, $awardId) : [];
         $check = $error !== '' ? ['error' => $error, 'scout' => [], 'item' => [], 'age' => '', 'age_years' => null] : validate_award_assignment($conn, $reg, $awardId, $date);
@@ -118,7 +118,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 header('Location: ScoutReport.php?reg=' . urlencode($reg));
                 exit();
             }
-            $error = 'Could not assign the award.';
+            $error = 'The award could not be saved. Try again.';
             if ($stmt) {
                 $stmt->close();
             }
@@ -145,7 +145,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         <a href="Awards.php" class="btn btn-secondary">Catalogue</a>
     </div>
     <?php render_flash($flash); ?>
-    <?php if ($error): ?><div class="alert alert-danger"><?php echo h($error); ?></div><?php endif; ?>
+    <?php if ($error !== '' && !$scout): render_assignment_error($error); endif; ?>
 
     <form method="get" class="ks-sheet row g-2 align-items-end">
         <div class="col-md-6">
@@ -159,6 +159,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         <form method="post" class="ks-sheet">
             <?php echo csrf_field(); ?>
             <input type="hidden" name="sc_RegNo" value="<?php echo h($scout['sc_RegNo']); ?>">
+            <?php if ($error !== ''): render_assignment_error($error); endif; ?>
             <p><strong><?php echo h(trim($scout['sc_firstName'] . ' ' . $scout['sc_lastName'])); ?></strong>
                 · <?php echo h($scout['sc_RegNo']); ?>
                 · <span class="pill"><?php echo h($scout['sc_Section'] ?? ''); ?></span>

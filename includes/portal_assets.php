@@ -144,6 +144,29 @@ function portal_scripts($base = '../')
       document.body.classList.remove('nav-open');
     }
   });
+  document.querySelectorAll('input[type="password"]').forEach(function (input) {
+    if (input.closest('.secret-field')) return;
+    var wrap = document.createElement('div');
+    wrap.className = 'secret-field';
+    input.parentNode.insertBefore(wrap, input);
+    wrap.appendChild(input);
+    var isPin = (input.name || input.id || '').toLowerCase().indexOf('pin') !== -1;
+    var btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'secret-toggle';
+    btn.setAttribute('aria-pressed', 'false');
+    btn.setAttribute('aria-label', isPin ? 'Show PIN' : 'Show password');
+    btn.innerHTML = '<svg class="icon-eye" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>'
+      + '<svg class="icon-eye-off" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M3 3l18 18"/><path d="M10.6 10.6A3 3 0 0 0 12 15a3 3 0 0 0 2.4-4.4"/><path d="M9.9 5.2A10.8 10.8 0 0 1 12 5c6.5 0 10 7 10 7a18.2 18.2 0 0 1-3.2 4.2"/><path d="M6.1 6.1C3.8 7.8 2 12 2 12s3.5 6 10 6c1.3 0 2.5-.2 3.6-.7"/></svg>';
+    btn.addEventListener('click', function () {
+      var show = input.type === 'password';
+      input.type = show ? 'text' : 'password';
+      wrap.classList.toggle('is-visible', show);
+      btn.setAttribute('aria-pressed', show ? 'true' : 'false');
+      btn.setAttribute('aria-label', show ? (isPin ? 'Hide PIN' : 'Hide password') : (isPin ? 'Show PIN' : 'Show password'));
+    });
+    wrap.appendChild(btn);
+  });
   document.querySelectorAll('[data-file-preview]').forEach(function (input) {
     var img = document.querySelector(input.getAttribute('data-file-preview'));
     if (!img) return;

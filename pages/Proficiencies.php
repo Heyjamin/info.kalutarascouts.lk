@@ -61,15 +61,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['save_prof'])) {
         $minMonths = parse_age_ym($form['age_min_y'], $form['age_min_m'], $ageErr, 'Minimum age');
         $maxMonths = $ageErr === null ? parse_age_ym($form['age_max_y'], $form['age_max_m'], $ageErr, 'Maximum age') : null;
         if ($form['scf_RegNo'] === '' || $form['scf_Name'] === '') {
-            $error = 'Code and name are required.';
+            $error = 'Enter the badge code and name.';
         } elseif (!preg_match('/^[A-Za-z0-9._-]{1,50}$/', $form['scf_RegNo'])) {
-            $error = 'Badge code may only contain letters, numbers, dots, dashes, and underscores.';
+            $error = 'The badge code can use letters, numbers, dots, dashes, and underscores only.';
         } elseif (scout_section_code_from_name($form['Section']) === '') {
-            $error = 'Select the scout section this badge belongs to.';
+            $error = 'Choose the scout section this badge belongs to.';
         } elseif ($ageErr !== null) {
             $error = $ageErr;
         } elseif ($minMonths > $maxMonths) {
-            $error = 'Minimum age cannot be higher than the maximum age.';
+            $error = 'The minimum age is higher than the maximum age. Check the years and months.';
         } else {
             $minYears = months_to_years_decimal((int) $minMonths);
             $maxYears = months_to_years_decimal((int) $maxMonths);
@@ -78,7 +78,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['save_prof'])) {
             if ($uploadErr !== null) {
                 $error = $uploadErr;
             } elseif ($uploaded === null && $form['ProficiencyPic'] === '') {
-                $error = 'Upload the proficiency badge image.';
+                $error = 'Add the proficiency badge image. Use a JPG, PNG, WEBP, or GIF up to 2 MB.';
             } else {
                 if ($uploaded !== null) {
                     $form['ProficiencyPic'] = $uploaded;
@@ -97,7 +97,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['save_prof'])) {
                     header('Location: Proficiencies.php');
                     exit();
                 }
-                $error = 'Could not save the proficiency badge. The code may already exist.';
+                $error = 'This badge could not be saved. Another badge may already use that code.';
                 if ($stmt) {
                     $stmt->close();
                 }
@@ -130,10 +130,14 @@ $rows = fetch_proficiency_catalog($conn);
     <?php render_flash($flash); ?>
     <?php if ($error): ?><div class="alert alert-danger"><?php echo h($error); ?></div><?php endif; ?>
 
-    <form method="post" enctype="multipart/form-data" class="ks-sheet">
+    <form method="post" enctype="multipart/form-data" class="ks-sheet form-card">
         <?php echo csrf_field(); ?>
         <input type="hidden" name="scf_Id" value="<?php echo (int) $form['scf_Id']; ?>">
         <input type="hidden" name="current_pic" value="<?php echo h($form['ProficiencyPic']); ?>">
+        <div class="form-card-head">
+            <h3><?php echo $form['scf_Id'] ? 'Update proficiency badge' : 'Add proficiency badge'; ?></h3>
+            <p>Each badge belongs to one section and has its own age window, checked from the birthday on the passed date.</p>
+        </div>
         <div class="row g-3">
             <div class="col-md-2">
                 <label class="form-label">Code *</label>

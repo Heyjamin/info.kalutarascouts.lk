@@ -133,21 +133,21 @@ function parse_age_ym(string $years, string $months, ?string &$error = null, str
     $years = trim($years);
     $months = trim($months);
     if ($years === '' || $months === '') {
-        $error = $label . ' needs both years and months. Use 0 when there are none.';
+        $error = 'Enter both years and months for ' . strtolower($label) . '. Use 0 if there are none.';
         return null;
     }
     if (!preg_match('/^\d{1,2}$/', $years) || !preg_match('/^\d{1,2}$/', $months)) {
-        $error = $label . ' must be whole years and months.';
+        $error = 'Use whole numbers for the years and months in ' . strtolower($label) . '.';
         return null;
     }
     $y = (int) $years;
     $m = (int) $months;
     if ($y > 40) {
-        $error = $label . ' cannot be more than 40 years.';
+        $error = ucfirst(strtolower($label)) . ' cannot be more than 40 years.';
         return null;
     }
     if ($m > 11) {
-        $error = $label . ' months must be from 0 to 11.';
+        $error = 'Months must be from 0 to 11. Put any extra months into the years.';
         return null;
     }
     return ($y * 12) + $m;
@@ -264,22 +264,46 @@ function age_limit_failure(?string $dob, string $onDate, ?int $minMonths, ?int $
         return null;
     }
     $completed = format_completed_age($dob, $onDate);
+    $nounLabel = $noun === 'badge' ? 'proficiency badge' : 'award';
     if ($completed === '') {
-        return 'Date of birth is required so the scout\'s age on the passed date can be checked.';
+        return 'Add a date of birth on the scout record before this ' . $nounLabel . ' can be checked for age.';
     }
     if ($minMonths !== null) {
         $open = shift_date_by_months((string) $dob, $minMonths);
         if ($open !== null && $onDate < $open) {
-            return 'On the passed date the scout is ' . $completed . '. This ' . $noun . ' is only open from ' . format_age_months($minMonths) . ' (' . fmt_date($open) . ').';
+            return 'Under age. On the passed date this scout is ' . $completed . '. This ' . $nounLabel . ' can be given from ' . format_age_months($minMonths) . ', which is ' . fmt_date($open) . '.';
         }
     }
     if ($maxMonths !== null) {
         $close = shift_date_by_months((string) $dob, $maxMonths);
         if ($close !== null && $onDate > $close) {
-            return 'On the passed date the scout is ' . $completed . '. The maximum eligible age for this ' . $noun . ' is ' . format_age_months($maxMonths) . ' (' . fmt_date($close) . ').';
+            return 'Over age. On the passed date this scout is ' . $completed . '. This ' . $nounLabel . ' can be given only up to ' . format_age_months($maxMonths) . ', and the last eligible day was ' . fmt_date($close) . '.';
         }
     }
     return null;
+}
+
+function render_assignment_error(string $error): void
+{
+    if ($error === '') {
+        return;
+    }
+    $title = '';
+    $detail = $error;
+    if (str_starts_with($error, 'Under age.')) {
+        $title = 'Under age';
+        $detail = trim(substr($error, strlen('Under age.')));
+    } elseif (str_starts_with($error, 'Over age.')) {
+        $title = 'Over age';
+        $detail = trim(substr($error, strlen('Over age.')));
+    } elseif (str_contains($error, 'date of birth')) {
+        $title = 'Date of birth needed';
+    }
+    if ($title !== '') {
+        echo '<div class="alert alert-danger age-limit-alert" role="alert"><strong>' . h($title) . '</strong><p>' . h($detail) . '</p></div>';
+        return;
+    }
+    echo '<div class="alert alert-danger" role="alert">' . h($error) . '</div>';
 }
 
 function render_age_ym_fields(string $namePrefix, $years, $months): void
@@ -816,13 +840,13 @@ function award_sequence_error(mysqli $conn, string $reg, array $item, string $da
             continue;
         }
         if ($need > 0) {
-            $early[] = '"' . $row['sca_Name'] . '" must be held for at least ' . $need . ' month' . ($need === 1 ? '' : 's') . ' before the next award. It was passed on ' . fmt_date($held) . ', so the next award is open from ' . fmt_date($open) . '.';
+            $early[] = 'The service period is not finished. "' . $row['sca_Name'] . '" must be held for at least ' . $need . ' month' . ($need === 1 ? '' : 's') . '. It was passed on ' . fmt_date($held) . ', so the next award can be added from ' . fmt_date($open) . '.';
         } else {
-            $early[] = 'The next award cannot be dated before "' . $row['sca_Name'] . '" (' . fmt_date($held) . ').';
+            $early[] = 'The next award cannot be dated before "' . $row['sca_Name'] . '", which was passed on ' . fmt_date($held) . '.';
         }
     }
     if ($missing) {
-        return 'Awards in this section are taken in order. Record ' . implode(' and ', $missing) . ' before "' . $item['sca_Name'] . '".';
+        return 'Awards in this section are taken in order. Record ' . implode(' and ', $missing) . ' before adding "' . $item['sca_Name'] . '".';
     }
     if ($early) {
         return implode(' ', $early);
@@ -934,7 +958,7 @@ function validate_award_assignment(mysqli $conn, string $reg, int $awardId, stri
     ensure_programme_schema($conn);
     $out = ['error' => null, 'age' => '', 'age_years' => null, 'scout' => [], 'item' => []];
     if ($reg === '' || $awardId <= 0 || !valid_date($date) || $date === '') {
-        $out['error'] = 'Scout, award, and passed date are required.';
+        $out['error'] = 'Choose a scout, an award, and the date it was passed.';
         return $out;
     }
     $s = $conn->prepare('SELECT * FROM scout WHERE sc_RegNo = ? LIMIT 1');
@@ -943,7 +967,7 @@ function validate_award_assignment(mysqli $conn, string $reg, int $awardId, stri
     $scout = $s->get_result()->fetch_assoc();
     $s->close();
     if (!$scout) {
-        $out['error'] = 'Scout not found.';
+        $out['error'] = 'No scout was found with that registration number.';
         return $out;
     }
     $out['scout'] = $scout;
@@ -954,23 +978,23 @@ function validate_award_assignment(mysqli $conn, string $reg, int $awardId, stri
     $item = $a->get_result()->fetch_assoc();
     $a->close();
     if (!$item) {
-        $out['error'] = 'Select an award from the catalogue.';
+        $out['error'] = 'Choose an award from the catalogue.';
         return $out;
     }
     $out['item'] = $item;
 
     $awardSection = trim((string) ($item['section_name'] ?? ''));
     if ($awardSection === '' || !sections_match((string) ($scout['sc_Section'] ?? ''), $awardSection)) {
-        $out['error'] = 'This award is for the ' . ($awardSection !== '' ? $awardSection : 'unset') . ' section. The scout is in ' . ((string) ($scout['sc_Section'] ?? 'an unset section')) . '.';
+        $out['error'] = 'This award is for ' . ($awardSection !== '' ? $awardSection : 'another section') . ' scouts. This scout is in ' . ((string) (($scout['sc_Section'] ?? '') !== '' ? $scout['sc_Section'] : 'a section that is not set')) . '.';
         return $out;
     }
     if (scout_already_has_named($conn, 'scoutaward', 'sca_Name', $reg, (string) $item['sca_Name'])) {
-        $out['error'] = 'This award is already recorded for the scout.';
+        $out['error'] = 'This award is already on this scout\'s record.';
         return $out;
     }
     $gap = programme_gap_date($conn, 'scoutaward', $reg, $date);
     if ($gap !== null) {
-        $out['error'] = 'This scout already received an award on ' . fmt_date($gap) . '. Only one award is allowed within 7 days.';
+        $out['error'] = 'An award was already recorded on ' . fmt_date($gap) . '. Only one award can be recorded in any 7 days.';
         return $out;
     }
 
@@ -1003,7 +1027,7 @@ function validate_award_assignment(mysqli $conn, string $reg, int $awardId, stri
         }
     }
     if ($missing) {
-        $out['error'] = 'Assign these mandatory proficiency badges before this award: ' . implode(', ', $missing) . '.';
+        $out['error'] = 'Record these proficiency badges before this award: ' . implode(', ', $missing) . '.';
         return $out;
     }
     return $out;
@@ -1017,7 +1041,7 @@ function validate_proficiency_assignment(mysqli $conn, string $reg, int $profId,
     ensure_programme_schema($conn);
     $out = ['error' => null, 'age' => '', 'age_years' => null, 'scout' => [], 'item' => []];
     if ($reg === '' || $profId <= 0 || !valid_date($date) || $date === '') {
-        $out['error'] = 'Scout, proficiency badge, and passed date are required.';
+        $out['error'] = 'Choose a scout, a proficiency badge, and the date it was passed.';
         return $out;
     }
     $s = $conn->prepare('SELECT * FROM scout WHERE sc_RegNo = ? LIMIT 1');
@@ -1026,7 +1050,7 @@ function validate_proficiency_assignment(mysqli $conn, string $reg, int $profId,
     $scout = $s->get_result()->fetch_assoc();
     $s->close();
     if (!$scout) {
-        $out['error'] = 'Scout not found.';
+        $out['error'] = 'No scout was found with that registration number.';
         return $out;
     }
     $out['scout'] = $scout;
@@ -1037,23 +1061,23 @@ function validate_proficiency_assignment(mysqli $conn, string $reg, int $profId,
     $item = $p->get_result()->fetch_assoc();
     $p->close();
     if (!$item) {
-        $out['error'] = 'Select a proficiency badge from the catalogue.';
+        $out['error'] = 'Choose a proficiency badge from the catalogue.';
         return $out;
     }
     $out['item'] = $item;
 
     $section = trim((string) ($item['Section'] ?? ''));
     if ($section === '' || !sections_match((string) ($scout['sc_Section'] ?? ''), $section)) {
-        $out['error'] = 'This proficiency badge is for the ' . ($section !== '' ? $section : 'unset') . ' section. The scout is in ' . ((string) ($scout['sc_Section'] ?? 'an unset section')) . '.';
+        $out['error'] = 'This proficiency badge is for ' . ($section !== '' ? $section : 'another section') . ' scouts. This scout is in ' . ((string) (($scout['sc_Section'] ?? '') !== '' ? $scout['sc_Section'] : 'a section that is not set')) . '.';
         return $out;
     }
     if (scout_already_has_named($conn, 'scoutprof', 'scpr_Name', $reg, (string) $item['scf_Name'])) {
-        $out['error'] = 'This proficiency badge is already recorded for the scout.';
+        $out['error'] = 'This proficiency badge is already on this scout\'s record.';
         return $out;
     }
     $gap = programme_gap_date($conn, 'scoutprof', $reg, $date);
     if ($gap !== null) {
-        $out['error'] = 'This scout already received a proficiency badge on ' . fmt_date($gap) . '. Only one proficiency badge is allowed in a 7-day week.';
+        $out['error'] = 'A proficiency badge was already recorded on ' . fmt_date($gap) . '. Only one proficiency badge can be recorded in any 7 days.';
         return $out;
     }
 

@@ -68,13 +68,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['save_award'])) {
         $minMonths = parse_age_ym($form['age_min_y'], $form['age_min_m'], $ageErr, 'Minimum age');
         $maxMonths = $ageErr === null ? parse_age_ym($form['age_max_y'], $form['age_max_m'], $ageErr, 'Maximum age') : null;
         if ($form['sca_Name'] === '') {
-            $error = 'Award name is required.';
+            $error = 'Enter the award name.';
         } elseif (scout_section_code_from_name($form['section_name']) === '') {
-            $error = 'Select the scout section this award belongs to.';
+            $error = 'Choose the scout section this award belongs to.';
         } elseif ($ageErr !== null) {
             $error = $ageErr;
         } elseif ($minMonths > $maxMonths) {
-            $error = 'Minimum age cannot be higher than the maximum age.';
+            $error = 'The minimum age is higher than the maximum age. Check the years and months.';
         } else {
             $minYears = months_to_years_decimal((int) $minMonths);
             $maxYears = months_to_years_decimal((int) $maxMonths);
@@ -83,7 +83,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['save_award'])) {
             if ($uploadErr !== null) {
                 $error = $uploadErr;
             } elseif ($uploaded === null && $form['sc_AwardPic'] === '') {
-                $error = 'Upload the award badge image.';
+                $error = 'Add the award badge image. Use a JPG, PNG, WEBP, or GIF up to 2 MB.';
             } else {
                 if ($uploaded !== null) {
                     $form['sc_AwardPic'] = $uploaded;
@@ -109,7 +109,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['save_award'])) {
                     $ok = $stmt->execute();
                     $awardId = $form['sca_Id'];
                     if (!$ok) {
-                        $error = 'Could not update the award. The name may already exist.';
+                        $error = 'This award could not be updated. Another award may already use that name.';
                     }
                     $stmt->close();
                 } else {
@@ -118,7 +118,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['save_award'])) {
                     $ok = $stmt->execute();
                     $awardId = $ok ? (int) $stmt->insert_id : 0;
                     if (!$ok) {
-                        $error = 'Could not save the award. The name may already exist.';
+                        $error = 'This award could not be saved. Another award may already use that name.';
                     }
                     $stmt->close();
                 }
@@ -201,69 +201,87 @@ if ($res) {
     <?php render_flash($flash); ?>
     <?php if ($error): ?><div class="alert alert-danger"><?php echo h($error); ?></div><?php endif; ?>
 
-    <form method="post" enctype="multipart/form-data" class="ks-sheet">
+    <form method="post" enctype="multipart/form-data" class="ks-sheet form-card">
         <?php echo csrf_field(); ?>
         <input type="hidden" name="sca_Id" value="<?php echo (int) $form['sca_Id']; ?>">
         <input type="hidden" name="current_pic" value="<?php echo h($form['sc_AwardPic']); ?>">
-        <h3 class="form-block" style="margin-top:0;"><?php echo $form['sca_Id'] ? 'Update award' : 'Add award'; ?></h3>
-        <div class="row g-3">
-            <div class="col-md-4">
-                <label class="form-label">Name *</label>
-                <input class="form-control" name="sca_Name" value="<?php echo h($form['sca_Name']); ?>" required>
-            </div>
-            <div class="col-md-3">
-                <label class="form-label">Section *</label>
-                <select class="form-select" name="section_name" id="award_section" required>
-                    <?php foreach ($sections as $s): ?>
-                        <option value="<?php echo h($s['name']); ?>" <?php echo sections_match($form['section_name'], $s['name']) ? 'selected' : ''; ?>><?php echo h($s['label']); ?></option>
-                    <?php endforeach; ?>
-                </select>
-            </div>
-            <div class="col-md-3">
-                <label class="form-label">Minimum age *</label>
-                <?php render_age_ym_fields('age_min', $form['age_min_y'], $form['age_min_m']); ?>
-            </div>
-            <div class="col-md-3">
-                <label class="form-label">Maximum age *</label>
-                <?php render_age_ym_fields('age_max', $form['age_max_y'], $form['age_max_m']); ?>
-            </div>
-            <div class="col-12">
-                <p class="hint">Example: 10 y and 6 m. The scout's birthday is checked on the passed date. The anniversary day itself is included.</p>
-            </div>
-            <div class="col-12">
-                <label class="form-label">Description</label>
-                <input class="form-control" name="sca_Description" value="<?php echo h($form['sca_Description']); ?>">
-            </div>
-            <div class="col-md-6">
-                <label class="form-label">Badge image <?php echo $form['sc_AwardPic'] === '' ? '*' : ''; ?></label>
-                <div class="file-field">
-                    <?php $awardPicUrl = badge_web_url($form['sc_AwardPic']); ?>
-                    <img id="awardPreview" class="badge-preview" alt="" <?php if ($awardPicUrl !== ''): ?>src="<?php echo h($awardPicUrl); ?>"<?php else: ?>hidden<?php endif; ?>>
-                    <input type="file" name="badge_image" accept="image/jpeg,image/png,image/webp,image/gif" data-file-preview="#awardPreview" <?php echo $form['sc_AwardPic'] === '' ? 'required' : ''; ?>>
+        <div class="form-card-head">
+            <h3><?php echo $form['sca_Id'] ? 'Update award' : 'Add award'; ?></h3>
+            <p>Name the award, set who it is for, and choose the badges a scout must already hold.</p>
+        </div>
+
+        <section class="form-section">
+            <h4>Award</h4>
+            <div class="row g-3">
+                <div class="col-md-6">
+                    <label class="form-label" for="sca_Name">Name *</label>
+                    <input class="form-control" id="sca_Name" name="sca_Name" value="<?php echo h($form['sca_Name']); ?>" required>
+                </div>
+                <div class="col-md-6">
+                    <label class="form-label" for="award_section">Section *</label>
+                    <select class="form-select" name="section_name" id="award_section" required>
+                        <?php foreach ($sections as $s): ?>
+                            <option value="<?php echo h($s['name']); ?>" <?php echo sections_match($form['section_name'], $s['name']) ? 'selected' : ''; ?>><?php echo h($s['label']); ?></option>
+                        <?php endforeach; ?>
+                    </select>
+                </div>
+                <div class="col-12">
+                    <label class="form-label" for="sca_Description">Description</label>
+                    <input class="form-control" id="sca_Description" name="sca_Description" value="<?php echo h($form['sca_Description']); ?>" placeholder="Short note shown with the award">
                 </div>
             </div>
-            <div class="col-md-6">
-                <label class="form-label">Mandatory proficiency badges</label>
-                <div class="req-box" id="reqList">
-                    <?php if (!$profs): ?>
-                        <p class="hint">Add proficiency badges in the catalogue before linking them to an award.</p>
-                    <?php endif; ?>
-                    <?php foreach ($profs as $p):
-                        $profSection = normalize_scout_section((string) ($p['Section'] ?? ''));
-                    ?>
-                        <label class="req-item" data-section="<?php echo h($profSection); ?>">
-                            <input type="checkbox" name="required_prof[]" value="<?php echo (int) $p['scf_Id']; ?>" <?php echo in_array((int) $p['scf_Id'], $selectedReq, true) ? 'checked' : ''; ?>>
-                            <span><?php echo h($p['scf_Name']); ?></span>
-                        </label>
-                    <?php endforeach; ?>
+        </section>
+
+        <section class="form-section">
+            <h4>Eligible age</h4>
+            <p class="section-note">Use years and months, for example 10 y and 6 m. Age is checked from the scout's birthday on the passed date. The anniversary day itself is included.</p>
+            <div class="row g-3">
+                <div class="col-md-6">
+                    <label class="form-label">Minimum age *</label>
+                    <?php render_age_ym_fields('age_min', $form['age_min_y'], $form['age_min_m']); ?>
                 </div>
-                <p class="hint">Only badges in the selected section can be required.</p>
+                <div class="col-md-6">
+                    <label class="form-label">Maximum age *</label>
+                    <?php render_age_ym_fields('age_max', $form['age_max_y'], $form['age_max_m']); ?>
+                </div>
             </div>
-            <div class="col-12 form-security"><?php echo turnstile_widget('award-catalogue'); ?></div>
-            <div class="col-12 ks-auth-actions">
-                <button class="btn btn-success" type="submit" name="save_award" value="1"><?php echo $form['sca_Id'] ? 'Save award' : 'Add award'; ?></button>
-                <?php if ($form['sca_Id']): ?><a class="btn btn-secondary" href="Awards.php">Cancel</a><?php endif; ?>
+        </section>
+
+        <section class="form-section">
+            <h4>Badge and requirements</h4>
+            <div class="row g-3">
+                <div class="col-md-6">
+                    <label class="form-label">Badge image <?php echo $form['sc_AwardPic'] === '' ? '*' : ''; ?></label>
+                    <div class="file-field">
+                        <?php $awardPicUrl = badge_web_url($form['sc_AwardPic']); ?>
+                        <img id="awardPreview" class="badge-preview" alt="" <?php if ($awardPicUrl !== ''): ?>src="<?php echo h($awardPicUrl); ?>"<?php else: ?>hidden<?php endif; ?>>
+                        <input type="file" name="badge_image" accept="image/jpeg,image/png,image/webp,image/gif" data-file-preview="#awardPreview" <?php echo $form['sc_AwardPic'] === '' ? 'required' : ''; ?>>
+                    </div>
+                </div>
+                <div class="col-md-6">
+                    <label class="form-label">Mandatory proficiency badges</label>
+                    <div class="req-box" id="reqList">
+                        <?php if (!$profs): ?>
+                            <p class="hint">Add proficiency badges in the catalogue before linking them to an award.</p>
+                        <?php endif; ?>
+                        <?php foreach ($profs as $p):
+                            $profSection = normalize_scout_section((string) ($p['Section'] ?? ''));
+                        ?>
+                            <label class="req-item" data-section="<?php echo h($profSection); ?>">
+                                <input type="checkbox" name="required_prof[]" value="<?php echo (int) $p['scf_Id']; ?>" <?php echo in_array((int) $p['scf_Id'], $selectedReq, true) ? 'checked' : ''; ?>>
+                                <span><?php echo h($p['scf_Name']); ?></span>
+                            </label>
+                        <?php endforeach; ?>
+                    </div>
+                    <p class="hint">Only badges in the selected section can be required.</p>
+                </div>
             </div>
+        </section>
+
+        <div class="form-security"><?php echo turnstile_widget('award-catalogue'); ?></div>
+        <div class="form-card-foot">
+            <button class="btn btn-success" type="submit" name="save_award" value="1"><?php echo $form['sca_Id'] ? 'Save award' : 'Add award'; ?></button>
+            <?php if ($form['sca_Id']): ?><a class="btn btn-secondary" href="Awards.php">Cancel</a><?php endif; ?>
         </div>
     </form>
 
@@ -305,10 +323,12 @@ if ($res) {
     </div>
 
     <?php if ($isAdmin && $awards): ?>
-        <form method="post" class="ks-sheet">
+        <form method="post" class="ks-sheet form-card">
             <?php echo csrf_field(); ?>
-            <h3 class="form-block" style="margin-top:0;">Award order and service period</h3>
-            <p class="hint">Number the awards in each section. Order 1 is taken first, then 2, and so on. The service period is how many months that award must be held before the next award can be added. The passed date must be on or after that anniversary. Use 0 months to allow the next award as soon as the order rule is met, and order 0 to leave an award out of the sequence.</p>
+            <div class="form-card-head">
+                <h3>Award order and service period</h3>
+                <p>Order 1 is taken first. The months are how long that award must be held before the next one can be added. Use 0 months when the next award can follow straight away, and order 0 to leave an award out of the sequence.</p>
+            </div>
             <div class="table-responsive">
                 <table class="table table-sm mb-3">
                     <thead>

@@ -25,7 +25,7 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .row.align-items-end { align-items: end; }
 
 .col-12 { grid-column: span 12; }
-.col-md-2, .col-md-3, .col-md-4, .col-md-5, .col-md-6 { grid-column: span 12; }
+.col-md-2, .col-md-3, .col-md-4, .col-md-5, .col-md-6, .col-md-8 { grid-column: span 12; }
 
 @media (min-width: 768px) {
   .col-md-2 { grid-column: span 2; }
@@ -33,6 +33,7 @@ button, input, select, textarea { font: inherit; color: inherit; }
   .col-md-4 { grid-column: span 4; }
   .col-md-5 { grid-column: span 5; }
   .col-md-6 { grid-column: span 6; }
+  .col-md-8 { grid-column: span 8; }
 }
 
 .mb-0 { margin-bottom: 0 !important; }

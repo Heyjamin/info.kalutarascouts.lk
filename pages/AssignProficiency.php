@@ -55,17 +55,17 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $dateRaw = request_string('CompleteDate', 10);
         $date = request_date('CompleteDate');
         if ($dateRaw !== '' && $date === '') {
-            $error = 'Passed date is invalid.';
+            $error = 'Enter a valid passed date.';
         }
         if ($error === '' && $profId <= 0) {
-            $error = 'Select a proficiency badge.';
+            $error = 'Choose a proficiency badge.';
         }
         $exam = $error === '' ? examiner_bind_payload($conn, $examinerId) : null;
         if ($error === '' && !$exam) {
-            $error = 'Select a badge examiner eligible for this proficiency badge.';
+            $error = 'Choose a badge examiner who can pass this proficiency badge.';
         }
         if ($error === '' && $exam && !examiner_is_eligible_for_proficiency($conn, (int) $exam['examiner_id'], $profId)) {
-            $error = 'That examiner is not eligible to assess the selected proficiency badge.';
+            $error = 'That examiner is not allowed to pass the selected proficiency badge.';
         }
         $examiners = $profId > 0 ? fetch_examiners_for_proficiency($conn, $profId) : [];
         $check = $error !== '' ? ['error' => $error, 'scout' => [], 'item' => [], 'age' => '', 'age_years' => null] : validate_proficiency_assignment($conn, $reg, $profId, $date);
@@ -105,7 +105,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 header('Location: ScoutReport.php?reg=' . urlencode($reg));
                 exit();
             }
-            $error = 'Could not assign the proficiency badge.';
+            $error = 'The proficiency badge could not be saved. Try again.';
             if ($stmt) {
                 $stmt->close();
             }
@@ -135,7 +135,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         </div>
     </div>
     <?php render_flash($flash); ?>
-    <?php if ($error): ?><div class="alert alert-danger"><?php echo h($error); ?></div><?php endif; ?>
+    <?php if ($error !== '' && !$scout): render_assignment_error($error); endif; ?>
 
     <form method="get" class="ks-sheet row g-2 align-items-end">
         <div class="col-md-6">
@@ -149,6 +149,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         <form method="post" class="ks-sheet">
             <?php echo csrf_field(); ?>
             <input type="hidden" name="sc_RegNo" value="<?php echo h($scout['sc_RegNo']); ?>">
+            <?php if ($error !== ''): render_assignment_error($error); endif; ?>
             <p><strong><?php echo h(trim($scout['sc_firstName'] . ' ' . $scout['sc_lastName'])); ?></strong>
                 · <?php echo h($scout['sc_RegNo']); ?>
                 · <span class="pill"><?php echo h($scout['sc_Section'] ?? ''); ?></span>
