@@ -2,6 +2,7 @@
 require_once __DIR__ . '/../includes/bootstrap.php';
 
 require_writer($conn);
+ensure_programme_schema($conn);
 
 $flash = flash_pull();
 $error = '';
@@ -126,7 +127,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     <div class="ks-page-head">
         <div>
             <h2>Assign proficiency badge</h2>
-            <p class="lede">A scout can receive only one proficiency badge in any 7-day week, inside that badge's age range, and only when passed by a registered Scout Leader or District Officer.</p>
+            <p class="lede">A scout can receive only one proficiency badge in any 7-day week. Age is years and months, checked from the birthday on the passed date, and the badge must be passed by a registered Scout Leader or District Officer.</p>
         </div>
         <div>
             <a href="BadgeExaminers.php" class="btn btn-secondary">Badge examiners</a>
@@ -150,7 +151,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             <input type="hidden" name="sc_RegNo" value="<?php echo h($scout['sc_RegNo']); ?>">
             <p><strong><?php echo h(trim($scout['sc_firstName'] . ' ' . $scout['sc_lastName'])); ?></strong>
                 · <?php echo h($scout['sc_RegNo']); ?>
-                · <span class="pill"><?php echo h($scout['sc_Section'] ?? ''); ?></span></p>
+                · <span class="pill"><?php echo h($scout['sc_Section'] ?? ''); ?></span>
+                <?php $ageToday = format_completed_age($scout['sc_DOB'] ?? '', date('Y-m-d')); ?>
+                <?php if ($ageToday !== ''): ?> · age today <?php echo h($ageToday); ?><?php endif; ?></p>
             <div class="mb-3">
                 <label class="form-label">Proficiency badge *</label>
                 <select class="form-select" name="scf_Id" id="assign_prof_id" required>
@@ -162,7 +165,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                         if (!sections_match((string) ($scout['sc_Section'] ?? ''), (string) ($row['Section'] ?? ''))) {
                             continue;
                         }
-                        $label = $row['scf_Name'] . ' · ' . render_age_range($row['age_min_years'] ?? '', $row['age_max_years'] ?? '');
+                        $label = $row['scf_Name'] . ' · ' . render_row_age_range($row);
                     ?>
                         <option value="<?php echo (int) $row['scf_Id']; ?>" <?php echo $profId === (int) $row['scf_Id'] ? 'selected' : ''; ?>><?php echo h($label); ?></option>
                     <?php endforeach; ?>

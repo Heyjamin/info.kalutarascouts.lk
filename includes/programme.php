@@ -15,8 +15,14 @@ function ensure_programme_schema(mysqli $conn): void
     $columns = [
         ['sc_award', 'age_min_years', 'DECIMAL(4,1) NULL DEFAULT NULL'],
         ['sc_award', 'age_max_years', 'DECIMAL(4,1) NULL DEFAULT NULL'],
+        ['sc_award', 'age_min_months', 'SMALLINT UNSIGNED NULL DEFAULT NULL'],
+        ['sc_award', 'age_max_months', 'SMALLINT UNSIGNED NULL DEFAULT NULL'],
+        ['sc_award', 'sort_order', 'SMALLINT UNSIGNED NOT NULL DEFAULT 0'],
+        ['sc_award', 'min_service_months', 'SMALLINT UNSIGNED NOT NULL DEFAULT 0'],
         ['sc_profeciency', 'age_min_years', 'DECIMAL(4,1) NULL DEFAULT NULL'],
         ['sc_profeciency', 'age_max_years', 'DECIMAL(4,1) NULL DEFAULT NULL'],
+        ['sc_profeciency', 'age_min_months', 'SMALLINT UNSIGNED NULL DEFAULT NULL'],
+        ['sc_profeciency', 'age_max_months', 'SMALLINT UNSIGNED NULL DEFAULT NULL'],
         ['scoutaward', 'age_years', 'DECIMAL(6,2) NULL DEFAULT NULL'],
         ['scoutprof', 'age_years', 'DECIMAL(6,2) NULL DEFAULT NULL'],
     ];
@@ -26,6 +32,15 @@ function ensure_programme_schema(mysqli $conn): void
                 column_exists($conn, $table, $column, true);
             }
         }
+    }
+
+    if (column_exists($conn, 'sc_award', 'age_min_months')) {
+        $conn->query('UPDATE sc_award SET age_min_months = ROUND(age_min_years * 12) WHERE age_min_months IS NULL AND age_min_years IS NOT NULL');
+        $conn->query('UPDATE sc_award SET age_max_months = ROUND(age_max_years * 12) WHERE age_max_months IS NULL AND age_max_years IS NOT NULL');
+    }
+    if (column_exists($conn, 'sc_profeciency', 'age_min_months')) {
+        $conn->query('UPDATE sc_profeciency SET age_min_months = ROUND(age_min_years * 12) WHERE age_min_months IS NULL AND age_min_years IS NOT NULL');
+        $conn->query('UPDATE sc_profeciency SET age_max_months = ROUND(age_max_years * 12) WHERE age_max_months IS NULL AND age_max_years IS NOT NULL');
     }
 
     $conn->query("CREATE TABLE IF NOT EXISTS `award_required_badge` (
@@ -110,6 +125,173 @@ function parse_age_limit(string $value, ?string &$error = null, string $label = 
         return null;
     }
     return number_format($n, 1, '.', '');
+}
+
+/** Whole years plus 0–11 months, stored as total months. 10 y 6 m → 126. */
+function parse_age_ym(string $years, string $months, ?string &$error = null, string $label = 'Age'): ?int
+{
+    $years = trim($years);
+    $months = trim($months);
+    if ($years === '' || $months === '') {
+        $error = $label . ' needs both years and months. Use 0 when there are none.';
+        return null;
+    }
+    if (!preg_match('/^\d{1,2}$/', $years) || !preg_match('/^\d{1,2}$/', $months)) {
+        $error = $label . ' must be whole years and months.';
+        return null;
+    }
+    $y = (int) $years;
+    $m = (int) $months;
+    if ($y > 40) {
+        $error = $label . ' cannot be more than 40 years.';
+        return null;
+    }
+    if ($m > 11) {
+        $error = $label . ' months must be from 0 to 11.';
+        return null;
+    }
+    return ($y * 12) + $m;
+}
+
+function parse_whole_number(string $value, int $min, int $max, ?string &$error, string $label): ?int
+{
+    $value = trim($value);
+    if ($value === '' || !preg_match('/^\d{1,4}$/', $value)) {
+        $error = $label . ' must be a whole number.';
+        return null;
+    }
+    $n = (int) $value;
+    if ($n < $min || $n > $max) {
+        $error = $label . ' must be between ' . $min . ' and ' . $max . '.';
+        return null;
+    }
+    return $n;
+}
+
+function months_to_years_decimal(int $totalMonths): string
+{
+    return number_format($totalMonths / 12, 1, '.', '');
+}
+
+/** Prefer exact month columns; fall back to a decimal year value already stored. */
+function age_months_value($months, $years): ?int
+{
+    if ($months !== null && $months !== '') {
+        return max(0, (int) $months);
+    }
+    if ($years === null || $years === '') {
+        return null;
+    }
+    return max(0, (int) round((float) $years * 12));
+}
+
+/** @param 'age_min'|'age_max' $prefix */
+function stored_age_months(array $row, string $prefix): ?int
+{
+    return age_months_value($row[$prefix . '_months'] ?? null, $row[$prefix . '_years'] ?? null);
+}
+
+/** @return array{0:string,1:string} years and months for a form, or blanks when unset */
+function age_ym_form_parts($months, $years): array
+{
+    $total = age_months_value($months, $years);
+    if ($total === null) {
+        return ['', ''];
+    }
+    return [(string) intdiv($total, 12), (string) ($total % 12)];
+}
+
+function format_age_months(?int $totalMonths): string
+{
+    if ($totalMonths === null) {
+        return '—';
+    }
+    $years = intdiv($totalMonths, 12);
+    $months = $totalMonths % 12;
+    if ($years === 0) {
+        return $months . ' m';
+    }
+    return $years . ' y ' . $months . ' m';
+}
+
+function shift_date_by_months(string $date, int $totalMonths): ?string
+{
+    $base = DateTimeImmutable::createFromFormat('!Y-m-d', $date);
+    if (!$base || $base->format('Y-m-d') !== $date) {
+        return null;
+    }
+    if ($totalMonths <= 0) {
+        return $base->format('Y-m-d');
+    }
+    $monthIndex = ((int) $base->format('Y') * 12) + ((int) $base->format('n') - 1) + $totalMonths;
+    $year = intdiv($monthIndex, 12);
+    $month = ($monthIndex % 12) + 1;
+    $day = (int) $base->format('j');
+    $first = $base->setDate($year, $month, 1);
+    $last = (int) $first->format('t');
+    if ($day > $last) {
+        $day = $last;
+    }
+    return $first->setDate($year, $month, $day)->format('Y-m-d');
+}
+
+/** Completed age on a date, including leftover days so a limit miss is obvious. */
+function format_completed_age(?string $dob, ?string $onDate): string
+{
+    if (!$dob || !$onDate || strpos($dob, '0000') === 0) {
+        return '';
+    }
+    try {
+        $from = new DateTimeImmutable($dob);
+        $to = new DateTimeImmutable($onDate);
+    } catch (Throwable $e) {
+        return '';
+    }
+    if ($to < $from) {
+        return '';
+    }
+    $diff = $from->diff($to);
+    $text = $diff->y . ' y ' . $diff->m . ' m';
+    if ($diff->d > 0) {
+        $text .= ' ' . $diff->d . ' d';
+    }
+    return $text;
+}
+
+function age_limit_failure(?string $dob, string $onDate, ?int $minMonths, ?int $maxMonths, string $noun): ?string
+{
+    if ($minMonths === null && $maxMonths === null) {
+        return null;
+    }
+    $completed = format_completed_age($dob, $onDate);
+    if ($completed === '') {
+        return 'Date of birth is required so the scout\'s age on the passed date can be checked.';
+    }
+    if ($minMonths !== null) {
+        $open = shift_date_by_months((string) $dob, $minMonths);
+        if ($open !== null && $onDate < $open) {
+            return 'On the passed date the scout is ' . $completed . '. This ' . $noun . ' is only open from ' . format_age_months($minMonths) . ' (' . fmt_date($open) . ').';
+        }
+    }
+    if ($maxMonths !== null) {
+        $close = shift_date_by_months((string) $dob, $maxMonths);
+        if ($close !== null && $onDate > $close) {
+            return 'On the passed date the scout is ' . $completed . '. The maximum eligible age for this ' . $noun . ' is ' . format_age_months($maxMonths) . ' (' . fmt_date($close) . ').';
+        }
+    }
+    return null;
+}
+
+function render_age_ym_fields(string $namePrefix, $years, $months): void
+{
+    $yName = $namePrefix . '_y';
+    $mName = $namePrefix . '_m';
+    echo '<div class="age-ym">';
+    echo '<input class="form-control" type="number" name="' . h($yName) . '" min="0" max="40" step="1" inputmode="numeric" value="' . h($years) . '" required aria-label="Years">';
+    echo '<span>y</span>';
+    echo '<input class="form-control" type="number" name="' . h($mName) . '" min="0" max="11" step="1" inputmode="numeric" value="' . h($months) . '" required aria-label="Months">';
+    echo '<span>m</span>';
+    echo '</div>';
 }
 
 function badge_upload_root(): string
@@ -476,10 +658,280 @@ function scout_already_has_named(mysqli $conn, string $table, string $nameColumn
 }
 
 /**
+ * Active awards at the previous order number in the same section.
+ *
+ * @param list<array<string,mixed>> $catalog
+ * @return list<array<string,mixed>>
+ */
+function award_previous_step(array $item, array $catalog): array
+{
+    $order = (int) ($item['sort_order'] ?? 0);
+    if ($order <= 0) {
+        return [];
+    }
+    $section = (string) ($item['section_name'] ?? '');
+    $prevOrder = null;
+    foreach ($catalog as $row) {
+        if ((int) ($row['is_active'] ?? 1) !== 1) {
+            continue;
+        }
+        $step = (int) ($row['sort_order'] ?? 0);
+        if ($step <= 0 || $step >= $order) {
+            continue;
+        }
+        if (!sections_match($section, (string) ($row['section_name'] ?? ''))) {
+            continue;
+        }
+        if ($prevOrder === null || $step > $prevOrder) {
+            $prevOrder = $step;
+        }
+    }
+    if ($prevOrder === null) {
+        return [];
+    }
+    $previous = [];
+    foreach ($catalog as $row) {
+        if ((int) ($row['is_active'] ?? 1) !== 1) {
+            continue;
+        }
+        if ((int) ($row['sort_order'] ?? 0) !== $prevOrder) {
+            continue;
+        }
+        if (!sections_match($section, (string) ($row['section_name'] ?? ''))) {
+            continue;
+        }
+        $previous[] = $row;
+    }
+    return $previous;
+}
+
+function award_previous_service_note(array $item, array $catalog): string
+{
+    $order = (int) ($item['sort_order'] ?? 0);
+    if ($order <= 0) {
+        return '';
+    }
+    $previous = award_previous_step($item, $catalog);
+    if (!$previous) {
+        return 'order ' . $order;
+    }
+    $parts = [];
+    foreach ($previous as $row) {
+        $months = (int) ($row['min_service_months'] ?? 0);
+        if ($months > 0) {
+            $parts[] = 'after ' . $months . ' month' . ($months === 1 ? '' : 's') . ' on ' . $row['sca_Name'];
+        } else {
+            $parts[] = 'after ' . $row['sca_Name'];
+        }
+    }
+    return 'order ' . $order . ' · ' . implode('; ', $parts);
+}
+
+/** @param list<array<string,mixed>> $catalog */
+function award_assign_label(array $row, array $catalog): string
+{
+    $bits = [(string) $row['sca_Name'], render_row_age_range($row)];
+    $note = award_previous_service_note($row, $catalog);
+    if ($note !== '') {
+        $bits[] = $note;
+    }
+    return implode(' · ', $bits);
+}
+
+/** @param list<array<string,mixed>> $catalog */
+function award_track_summary(array $catalog, string $section): string
+{
+    $rows = [];
+    foreach ($catalog as $row) {
+        if ((int) ($row['is_active'] ?? 1) !== 1) {
+            continue;
+        }
+        if ((int) ($row['sort_order'] ?? 0) <= 0) {
+            continue;
+        }
+        if (!sections_match($section, (string) ($row['section_name'] ?? ''))) {
+            continue;
+        }
+        $rows[] = $row;
+    }
+    usort($rows, static function (array $a, array $b): int {
+        $order = ((int) ($a['sort_order'] ?? 0)) <=> ((int) ($b['sort_order'] ?? 0));
+        return $order !== 0 ? $order : strcasecmp((string) $a['sca_Name'], (string) $b['sca_Name']);
+    });
+    if (!$rows) {
+        return '';
+    }
+    $bits = [];
+    foreach ($rows as $row) {
+        $label = (int) $row['sort_order'] . '. ' . $row['sca_Name'];
+        $months = (int) ($row['min_service_months'] ?? 0);
+        if ($months > 0) {
+            $label .= ' (hold ' . $months . ' month' . ($months === 1 ? '' : 's') . ')';
+        }
+        $bits[] = $label;
+    }
+    return implode(' → ', $bits);
+}
+
+function scout_award_passed_on(mysqli $conn, string $reg, string $name): ?string
+{
+    $stmt = $conn->prepare("SELECT MIN(CompleteDate) FROM scoutaward WHERE sc_RegNo = ? AND LOWER(TRIM(sca_Name)) = LOWER(TRIM(?)) AND CompleteDate IS NOT NULL AND CompleteDate > '0000-00-00'");
+    if (!$stmt) {
+        return null;
+    }
+    $stmt->bind_param('ss', $reg, $name);
+    $stmt->execute();
+    $stmt->bind_result($found);
+    $date = ($stmt->fetch() && $found) ? (string) $found : null;
+    $stmt->close();
+    return $date;
+}
+
+/**
+ * Previous award in the section order must be recorded, and its minimum
+ * service period must be met or exceeded on the passed date.
+ *
+ * @param list<array<string,mixed>> $catalog
+ */
+function award_sequence_error(mysqli $conn, string $reg, array $item, string $date, array $catalog): ?string
+{
+    if ((int) ($item['sort_order'] ?? 0) <= 0) {
+        return null;
+    }
+    $previous = award_previous_step($item, $catalog);
+    if (!$previous) {
+        return null;
+    }
+    $missing = [];
+    $early = [];
+    foreach ($previous as $row) {
+        $held = scout_award_passed_on($conn, $reg, (string) $row['sca_Name']);
+        if ($held === null) {
+            $missing[] = '"' . $row['sca_Name'] . '" (order ' . (int) $row['sort_order'] . ')';
+            continue;
+        }
+        $need = max(0, (int) ($row['min_service_months'] ?? 0));
+        $open = shift_date_by_months($held, $need);
+        if ($open === null || $date >= $open) {
+            continue;
+        }
+        if ($need > 0) {
+            $early[] = '"' . $row['sca_Name'] . '" must be held for at least ' . $need . ' month' . ($need === 1 ? '' : 's') . ' before the next award. It was passed on ' . fmt_date($held) . ', so the next award is open from ' . fmt_date($open) . '.';
+        } else {
+            $early[] = 'The next award cannot be dated before "' . $row['sca_Name'] . '" (' . fmt_date($held) . ').';
+        }
+    }
+    if ($missing) {
+        return 'Awards in this section are taken in order. Record ' . implode(' and ', $missing) . ' before "' . $item['sca_Name'] . '".';
+    }
+    if ($early) {
+        return implode(' ', $early);
+    }
+    return null;
+}
+
+/**
+ * @param list<array<string,mixed>> $rows
+ */
+function award_progression_conflicts(array $rows): ?string
+{
+    $count = count($rows);
+    for ($i = 0; $i < $count; $i++) {
+        $leftOrder = (int) ($rows[$i]['sort_order'] ?? 0);
+        if ($leftOrder <= 0) {
+            continue;
+        }
+        for ($j = $i + 1; $j < $count; $j++) {
+            $rightOrder = (int) ($rows[$j]['sort_order'] ?? 0);
+            if ($rightOrder !== $leftOrder) {
+                continue;
+            }
+            if (!sections_match((string) ($rows[$i]['section_name'] ?? ''), (string) ($rows[$j]['section_name'] ?? ''))) {
+                continue;
+            }
+            return 'Order ' . $leftOrder . ' is used by both "' . $rows[$i]['sca_Name'] . '" and "' . $rows[$j]['sca_Name'] . '" in the same section. Give each award its own order.';
+        }
+    }
+    return null;
+}
+
+/**
+ * @param array<int|string,mixed> $orders
+ * @param array<int|string,mixed> $services
+ */
+function save_section_award_rules(mysqli $conn, array $orders, array $services): ?string
+{
+    ensure_programme_schema($conn);
+    $catalog = fetch_award_catalog($conn, false);
+    if (!$catalog) {
+        return 'There are no awards to update.';
+    }
+    $proposed = [];
+    $updates = [];
+    foreach ($catalog as $row) {
+        $id = (int) $row['sca_Id'];
+        $hasOrder = array_key_exists($id, $orders) || array_key_exists((string) $id, $orders);
+        if (!$hasOrder) {
+            $proposed[] = $row;
+            continue;
+        }
+        $orderRaw = (string) ($orders[$id] ?? $orders[(string) $id] ?? '0');
+        $serviceRaw = (string) ($services[$id] ?? $services[(string) $id] ?? '0');
+        $err = null;
+        $order = parse_whole_number($orderRaw, 0, 999, $err, '"' . $row['sca_Name'] . '" order');
+        if ($order === null) {
+            return $err ?? 'Award order is invalid.';
+        }
+        $service = parse_whole_number($serviceRaw, 0, 240, $err, '"' . $row['sca_Name'] . '" minimum service');
+        if ($service === null) {
+            return $err ?? 'Minimum service period is invalid.';
+        }
+        $row['sort_order'] = $order;
+        $row['min_service_months'] = $service;
+        $proposed[] = $row;
+        $updates[$id] = [$order, $service];
+    }
+    $conflict = award_progression_conflicts($proposed);
+    if ($conflict !== null) {
+        return $conflict;
+    }
+    if (!$updates) {
+        return null;
+    }
+    $started = $conn->begin_transaction();
+    $stmt = $conn->prepare('UPDATE sc_award SET sort_order = ?, min_service_months = ? WHERE sca_Id = ?');
+    if (!$stmt) {
+        if ($started) {
+            $conn->rollback();
+        }
+        return 'Could not save the award order.';
+    }
+    foreach ($updates as $id => $pair) {
+        $orderVal = (int) $pair[0];
+        $serviceVal = (int) $pair[1];
+        $idVal = (int) $id;
+        $stmt->bind_param('iii', $orderVal, $serviceVal, $idVal);
+        if (!$stmt->execute()) {
+            $stmt->close();
+            if ($started) {
+                $conn->rollback();
+            }
+            return 'Could not save the award order.';
+        }
+    }
+    $stmt->close();
+    if ($started) {
+        $conn->commit();
+    }
+    return null;
+}
+
+/**
  * @return array{error:?string,age:string,age_years:?float,scout:array<string,mixed>,item:array<string,mixed>}
  */
 function validate_award_assignment(mysqli $conn, string $reg, int $awardId, string $date): array
 {
+    ensure_programme_schema($conn);
     $out = ['error' => null, 'age' => '', 'age_years' => null, 'scout' => [], 'item' => []];
     if ($reg === '' || $awardId <= 0 || !valid_date($date) || $date === '') {
         $out['error'] = 'Scout, award, and passed date are required.';
@@ -522,21 +974,24 @@ function validate_award_assignment(mysqli $conn, string $reg, int $awardId, stri
         return $out;
     }
 
+    $sequenceError = award_sequence_error($conn, $reg, $item, $date, fetch_award_catalog($conn, true));
+    if ($sequenceError !== null) {
+        $out['error'] = $sequenceError;
+        return $out;
+    }
+
     $years = age_years_at($scout['sc_DOB'] ?? '', $date);
     $out['age_years'] = $years;
     $out['age'] = age_at_date($scout['sc_DOB'] ?? '', $date);
-    $min = isset($item['age_min_years']) && $item['age_min_years'] !== null && $item['age_min_years'] !== '' ? (float) $item['age_min_years'] : null;
-    $max = isset($item['age_max_years']) && $item['age_max_years'] !== null && $item['age_max_years'] !== '' ? (float) $item['age_max_years'] : null;
-    if (($min !== null || $max !== null) && $years === null) {
-        $out['error'] = 'Date of birth is required so the scout\'s age on the passed date can be checked.';
-        return $out;
-    }
-    if ($years !== null && $min !== null && $years < $min) {
-        $out['error'] = 'On the passed date the scout is ' . format_age_years($years) . ' years old. This award is only open from ' . format_age_years($min) . ' years.';
-        return $out;
-    }
-    if ($years !== null && $max !== null && $years > $max) {
-        $out['error'] = 'On the passed date the scout is ' . format_age_years($years) . ' years old. The maximum eligible age for this award is ' . format_age_years($max) . ' years.';
+    $ageError = age_limit_failure(
+        (string) ($scout['sc_DOB'] ?? ''),
+        $date,
+        stored_age_months($item, 'age_min'),
+        stored_age_months($item, 'age_max'),
+        'award'
+    );
+    if ($ageError !== null) {
+        $out['error'] = $ageError;
         return $out;
     }
 
@@ -559,6 +1014,7 @@ function validate_award_assignment(mysqli $conn, string $reg, int $awardId, stri
  */
 function validate_proficiency_assignment(mysqli $conn, string $reg, int $profId, string $date): array
 {
+    ensure_programme_schema($conn);
     $out = ['error' => null, 'age' => '', 'age_years' => null, 'scout' => [], 'item' => []];
     if ($reg === '' || $profId <= 0 || !valid_date($date) || $date === '') {
         $out['error'] = 'Scout, proficiency badge, and passed date are required.';
@@ -604,18 +1060,15 @@ function validate_proficiency_assignment(mysqli $conn, string $reg, int $profId,
     $years = age_years_at($scout['sc_DOB'] ?? '', $date);
     $out['age_years'] = $years;
     $out['age'] = age_at_date($scout['sc_DOB'] ?? '', $date);
-    $min = isset($item['age_min_years']) && $item['age_min_years'] !== null && $item['age_min_years'] !== '' ? (float) $item['age_min_years'] : null;
-    $max = isset($item['age_max_years']) && $item['age_max_years'] !== null && $item['age_max_years'] !== '' ? (float) $item['age_max_years'] : null;
-    if (($min !== null || $max !== null) && $years === null) {
-        $out['error'] = 'Date of birth is required so the scout\'s age on the passed date can be checked.';
-        return $out;
-    }
-    if ($years !== null && $min !== null && $years < $min) {
-        $out['error'] = 'On the passed date the scout is ' . format_age_years($years) . ' years old. This badge is only open from ' . format_age_years($min) . ' years.';
-        return $out;
-    }
-    if ($years !== null && $max !== null && $years > $max) {
-        $out['error'] = 'On the passed date the scout is ' . format_age_years($years) . ' years old. The maximum eligible age for this badge is ' . format_age_years($max) . ' years.';
+    $ageError = age_limit_failure(
+        (string) ($scout['sc_DOB'] ?? ''),
+        $date,
+        stored_age_months($item, 'age_min'),
+        stored_age_months($item, 'age_max'),
+        'badge'
+    );
+    if ($ageError !== null) {
+        $out['error'] = $ageError;
         return $out;
     }
     return $out;
@@ -713,9 +1166,19 @@ function render_programme_section(string $title, array $rows, string $dob, strin
     echo '</section>';
 }
 
-function render_age_range($min, $max): string
+function render_age_range($min, $max, $minMonths = null, $maxMonths = null): string
 {
-    $minTxt = ($min === null || $min === '') ? '—' : format_age_years((float) $min);
-    $maxTxt = ($max === null || $max === '') ? '—' : format_age_years((float) $max);
-    return $minTxt . ' – ' . $maxTxt . ' yrs';
+    $minM = age_months_value($minMonths, $min);
+    $maxM = age_months_value($maxMonths, $max);
+    return format_age_months($minM) . ' – ' . format_age_months($maxM);
+}
+
+function render_row_age_range(array $row): string
+{
+    return render_age_range(
+        $row['age_min_years'] ?? '',
+        $row['age_max_years'] ?? '',
+        $row['age_min_months'] ?? null,
+        $row['age_max_months'] ?? null
+    );
 }

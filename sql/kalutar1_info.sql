@@ -547,8 +547,26 @@ ON DUPLICATE KEY UPDATE `setting_value` = VALUES(`setting_value`);
 
 CALL info_add_column_if_missing('sc_award', 'age_min_years', 'DECIMAL(4,1) NULL DEFAULT NULL');
 CALL info_add_column_if_missing('sc_award', 'age_max_years', 'DECIMAL(4,1) NULL DEFAULT NULL');
+CALL info_add_column_if_missing('sc_award', 'age_min_months', 'SMALLINT UNSIGNED NULL DEFAULT NULL');
+CALL info_add_column_if_missing('sc_award', 'age_max_months', 'SMALLINT UNSIGNED NULL DEFAULT NULL');
+CALL info_add_column_if_missing('sc_award', 'min_service_months', 'SMALLINT UNSIGNED NOT NULL DEFAULT 0');
 CALL info_add_column_if_missing('sc_profeciency', 'age_min_years', 'DECIMAL(4,1) NULL DEFAULT NULL');
 CALL info_add_column_if_missing('sc_profeciency', 'age_max_years', 'DECIMAL(4,1) NULL DEFAULT NULL');
+CALL info_add_column_if_missing('sc_profeciency', 'age_min_months', 'SMALLINT UNSIGNED NULL DEFAULT NULL');
+CALL info_add_column_if_missing('sc_profeciency', 'age_max_months', 'SMALLINT UNSIGNED NULL DEFAULT NULL');
+
+UPDATE `sc_award`
+  SET `age_min_months` = ROUND(`age_min_years` * 12)
+  WHERE `age_min_months` IS NULL AND `age_min_years` IS NOT NULL;
+UPDATE `sc_award`
+  SET `age_max_months` = ROUND(`age_max_years` * 12)
+  WHERE `age_max_months` IS NULL AND `age_max_years` IS NOT NULL;
+UPDATE `sc_profeciency`
+  SET `age_min_months` = ROUND(`age_min_years` * 12)
+  WHERE `age_min_months` IS NULL AND `age_min_years` IS NOT NULL;
+UPDATE `sc_profeciency`
+  SET `age_max_months` = ROUND(`age_max_years` * 12)
+  WHERE `age_max_months` IS NULL AND `age_max_years` IS NOT NULL;
 CALL info_add_column_if_missing('scoutaward', 'age_years', 'DECIMAL(6,2) NULL DEFAULT NULL');
 CALL info_add_column_if_missing('scoutprof', 'age_years', 'DECIMAL(6,2) NULL DEFAULT NULL');
 

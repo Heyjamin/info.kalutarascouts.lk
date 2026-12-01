@@ -2,6 +2,7 @@
 require_once __DIR__ . '/../includes/bootstrap.php';
 
 require_writer($conn);
+ensure_programme_schema($conn);
 
 $flash = flash_pull();
 $error = '';
@@ -139,7 +140,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     <div class="ks-page-head">
         <div>
             <h2>Assign award</h2>
-            <p class="lede">One award in any 7-day period. Mandatory proficiency badges and the age limits must already be met.</p>
+            <p class="lede">One award in any 7-day period. Age is checked from the birthday on the passed date. Awards in a section are taken in order, and the previous award must be held for at least its minimum service period.</p>
         </div>
         <a href="Awards.php" class="btn btn-secondary">Catalogue</a>
     </div>
@@ -160,7 +161,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             <input type="hidden" name="sc_RegNo" value="<?php echo h($scout['sc_RegNo']); ?>">
             <p><strong><?php echo h(trim($scout['sc_firstName'] . ' ' . $scout['sc_lastName'])); ?></strong>
                 · <?php echo h($scout['sc_RegNo']); ?>
-                · <span class="pill"><?php echo h($scout['sc_Section'] ?? ''); ?></span></p>
+                · <span class="pill"><?php echo h($scout['sc_Section'] ?? ''); ?></span>
+                <?php $ageToday = format_completed_age($scout['sc_DOB'] ?? '', date('Y-m-d')); ?>
+                <?php if ($ageToday !== ''): ?> · age today <?php echo h($ageToday); ?><?php endif; ?></p>
+            <?php $track = award_track_summary($catalog, (string) ($scout['sc_Section'] ?? '')); ?>
+            <?php if ($track !== ''): ?><p class="hint">Section order: <?php echo h($track); ?></p><?php endif; ?>
             <div class="mb-3">
                 <label class="form-label">Award *</label>
                 <select class="form-select" name="sca_Id" id="assign_award_id" required>
@@ -169,7 +174,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                         if (!sections_match((string) ($scout['sc_Section'] ?? ''), (string) ($row['section_name'] ?? ''))) {
                             continue;
                         }
-                        $label = $row['sca_Name'] . ' · ' . render_age_range($row['age_min_years'] ?? '', $row['age_max_years'] ?? '');
+                        $label = award_assign_label($row, $catalog);
                     ?>
                         <option value="<?php echo (int) $row['sca_Id']; ?>" <?php echo $awardId === (int) $row['sca_Id'] ? 'selected' : ''; ?>><?php echo h($label); ?></option>
                     <?php endforeach; ?>

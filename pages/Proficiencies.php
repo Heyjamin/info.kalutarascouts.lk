@@ -2,6 +2,7 @@
 require_once __DIR__ . '/../includes/bootstrap.php';
 
 require_writer($conn);
+ensure_programme_schema($conn);
 
 $flash = flash_pull();
 $error = '';
@@ -12,10 +13,12 @@ $form = [
     'scf_RegNo' => '',
     'scf_Name' => '',
     'prof_Group' => '',
-    'Section' => 'Scout',
+    'Section' => 'Junior Scout',
     'scf_Description' => '',
-    'age_min_years' => '',
-    'age_max_years' => '',
+    'age_min_y' => '',
+    'age_min_m' => '',
+    'age_max_y' => '',
+    'age_max_m' => '',
     'ProficiencyPic' => '',
 ];
 
@@ -30,8 +33,8 @@ if ($editId > 0 && $_SERVER['REQUEST_METHOD'] !== 'POST') {
             $form[$key] = (string) ($row[$key] ?? '');
         }
         $form['scf_Id'] = (int) $row['scf_Id'];
-        $form['age_min_years'] = $row['age_min_years'] === null ? '' : (string) $row['age_min_years'];
-        $form['age_max_years'] = $row['age_max_years'] === null ? '' : (string) $row['age_max_years'];
+        [$form['age_min_y'], $form['age_min_m']] = age_ym_form_parts($row['age_min_months'] ?? null, $row['age_min_years'] ?? null);
+        [$form['age_max_y'], $form['age_max_m']] = age_ym_form_parts($row['age_max_months'] ?? null, $row['age_max_years'] ?? null);
     }
 }
 
@@ -50,11 +53,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['save_prof'])) {
         if ($form['ProficiencyPic'] !== '' && !preg_match('#^uploads/badges/[A-Za-z0-9._-]+$#', $form['ProficiencyPic'])) {
             $form['ProficiencyPic'] = '';
         }
-        $form['age_min_years'] = request_string('age_min_years', 8);
-        $form['age_max_years'] = request_string('age_max_years', 8);
+        $form['age_min_y'] = request_string('age_min_y', 3);
+        $form['age_min_m'] = request_string('age_min_m', 2);
+        $form['age_max_y'] = request_string('age_max_y', 3);
+        $form['age_max_m'] = request_string('age_max_m', 2);
         $ageErr = null;
-        $min = parse_age_limit($form['age_min_years'], $ageErr, 'Minimum age');
-        $max = $ageErr === null ? parse_age_limit($form['age_max_years'], $ageErr, 'Maximum age') : null;
+        $minMonths = parse_age_ym($form['age_min_y'], $form['age_min_m'], $ageErr, 'Minimum age');
+        $maxMonths = $ageErr === null ? parse_age_ym($form['age_max_y'], $form['age_max_m'], $ageErr, 'Maximum age') : null;
         if ($form['scf_RegNo'] === '' || $form['scf_Name'] === '') {
             $error = 'Code and name are required.';
         } elseif (!preg_match('/^[A-Za-z0-9._-]{1,50}$/', $form['scf_RegNo'])) {
@@ -63,9 +68,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['save_prof'])) {
             $error = 'Select the scout section this badge belongs to.';
         } elseif ($ageErr !== null) {
             $error = $ageErr;
-        } elseif ((float) $min > (float) $max) {
+        } elseif ($minMonths > $maxMonths) {
             $error = 'Minimum age cannot be higher than the maximum age.';
         } else {
+            $minYears = months_to_years_decimal((int) $minMonths);
+            $maxYears = months_to_years_decimal((int) $maxMonths);
             $uploadErr = null;
             $uploaded = save_badge_image($_FILES['badge_image'] ?? [], 'badge', $uploadErr);
             if ($uploadErr !== null) {
@@ -76,14 +83,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['save_prof'])) {
                 if ($uploaded !== null) {
                     $form['ProficiencyPic'] = $uploaded;
                 }
-                $section = scout_section_name_from_code(scout_section_code_from_name($form['Section']));
+                $section = normalize_scout_section($form['Section']);
                 $form['Section'] = $section;
                 if ($form['scf_Id'] > 0) {
-                    $stmt = $conn->prepare('UPDATE sc_profeciency SET scf_RegNo=?, scf_Name=?, prof_Group=?, Section=?, scf_Description=?, ProficiencyPic=?, age_min_years=NULLIF(?, \'\'), age_max_years=NULLIF(?, \'\') WHERE scf_Id=?');
-                    $stmt->bind_param('ssssssssi', $form['scf_RegNo'], $form['scf_Name'], $form['prof_Group'], $section, $form['scf_Description'], $form['ProficiencyPic'], $min, $max, $form['scf_Id']);
+                    $stmt = $conn->prepare('UPDATE sc_profeciency SET scf_RegNo=?, scf_Name=?, prof_Group=?, Section=?, scf_Description=?, ProficiencyPic=?, age_min_years=?, age_max_years=?, age_min_months=?, age_max_months=? WHERE scf_Id=?');
+                    $stmt->bind_param('ssssssssiii', $form['scf_RegNo'], $form['scf_Name'], $form['prof_Group'], $section, $form['scf_Description'], $form['ProficiencyPic'], $minYears, $maxYears, $minMonths, $maxMonths, $form['scf_Id']);
                 } else {
-                    $stmt = $conn->prepare('INSERT INTO sc_profeciency (scf_RegNo, scf_Name, prof_Group, Section, scf_Description, ProficiencyPic, age_min_years, age_max_years) VALUES (?,?,?,?,?,?,NULLIF(?, \'\'),NULLIF(?, \'\'))');
-                    $stmt->bind_param('ssssssss', $form['scf_RegNo'], $form['scf_Name'], $form['prof_Group'], $section, $form['scf_Description'], $form['ProficiencyPic'], $min, $max);
+                    $stmt = $conn->prepare('INSERT INTO sc_profeciency (scf_RegNo, scf_Name, prof_Group, Section, scf_Description, ProficiencyPic, age_min_years, age_max_years, age_min_months, age_max_months) VALUES (?,?,?,?,?,?,?,?,?,?)');
+                    $stmt->bind_param('ssssssssii', $form['scf_RegNo'], $form['scf_Name'], $form['prof_Group'], $section, $form['scf_Description'], $form['ProficiencyPic'], $minYears, $maxYears, $minMonths, $maxMonths);
                 }
                 if ($stmt && $stmt->execute()) {
                     flash_set('success', $form['scf_Id'] > 0 ? 'Proficiency badge updated.' : 'Proficiency badge added.');
@@ -116,7 +123,7 @@ $rows = fetch_proficiency_catalog($conn);
     <div class="ks-page-head">
         <div>
             <h2>Proficiency badges</h2>
-            <p class="lede">Each badge belongs to one scout section and has its own eligible age range.</p>
+            <p class="lede">Each badge belongs to one scout section. Eligible age is years and months, checked from the scout's birthday on the passed date.</p>
         </div>
         <a href="AssignProficiency.php" class="btn btn-primary">Assign badge</a>
     </div>
@@ -148,13 +155,13 @@ $rows = fetch_proficiency_catalog($conn);
                     <?php endforeach; ?>
                 </select>
             </div>
-            <div class="col-md-2">
+            <div class="col-md-3">
                 <label class="form-label">Minimum age *</label>
-                <input class="form-control" type="number" name="age_min_years" min="0" max="40" step="0.5" value="<?php echo h($form['age_min_years']); ?>" required>
+                <?php render_age_ym_fields('age_min', $form['age_min_y'], $form['age_min_m']); ?>
             </div>
-            <div class="col-md-2">
+            <div class="col-md-3">
                 <label class="form-label">Maximum age *</label>
-                <input class="form-control" type="number" name="age_max_years" min="0" max="40" step="0.5" value="<?php echo h($form['age_max_years']); ?>" required>
+                <?php render_age_ym_fields('age_max', $form['age_max_y'], $form['age_max_m']); ?>
             </div>
             <div class="col-md-8">
                 <label class="form-label">Description</label>
@@ -197,7 +204,7 @@ $rows = fetch_proficiency_catalog($conn);
                     <td><?php echo h($row['scf_Name']); ?></td>
                     <td><?php echo h($row['prof_Group'] ?? ''); ?></td>
                     <td><span class="pill"><?php echo h($row['Section'] ?? ''); ?></span></td>
-                    <td data-order="<?php echo (int) ($row['age_min_years'] ?? 0); ?>"><?php echo h(render_age_range($row['age_min_years'] ?? '', $row['age_max_years'] ?? '')); ?></td>
+                    <td data-order="<?php echo (int) (stored_age_months($row, 'age_min') ?? 0); ?>"><?php echo h(render_row_age_range($row)); ?></td>
                     <td class="text-nowrap no-print no-export"><a class="btn btn-sm btn-secondary" href="Proficiencies.php?edit=<?php echo (int) $row['scf_Id']; ?>">Edit</a></td>
                 </tr>
             <?php endforeach; ?>

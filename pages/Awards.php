@@ -2,18 +2,22 @@
 require_once __DIR__ . '/../includes/bootstrap.php';
 
 require_writer($conn);
+ensure_programme_schema($conn);
 
 $flash = flash_pull();
 $error = '';
+$isAdmin = role_is_admin(app_role());
 $sections = scout_section_catalog();
 $editId = request_int('edit', 0, 'GET');
 $form = [
     'sca_Id' => 0,
     'sca_Name' => '',
     'sca_Description' => '',
-    'section_name' => 'Scout',
-    'age_min_years' => '',
-    'age_max_years' => '',
+    'section_name' => 'Junior Scout',
+    'age_min_y' => '',
+    'age_min_m' => '',
+    'age_max_y' => '',
+    'age_max_m' => '',
     'sc_AwardPic' => '',
 ];
 $selectedReq = [];
@@ -29,8 +33,8 @@ if ($editId > 0 && $_SERVER['REQUEST_METHOD'] !== 'POST') {
         $form['sca_Name'] = (string) $row['sca_Name'];
         $form['sca_Description'] = (string) ($row['sca_Description'] ?? '');
         $form['section_name'] = (string) ($row['section_name'] ?? 'Scout');
-        $form['age_min_years'] = $row['age_min_years'] === null ? '' : (string) $row['age_min_years'];
-        $form['age_max_years'] = $row['age_max_years'] === null ? '' : (string) $row['age_max_years'];
+        [$form['age_min_y'], $form['age_min_m']] = age_ym_form_parts($row['age_min_months'] ?? null, $row['age_min_years'] ?? null);
+        [$form['age_max_y'], $form['age_max_m']] = age_ym_form_parts($row['age_max_months'] ?? null, $row['age_max_years'] ?? null);
         $form['sc_AwardPic'] = (string) ($row['sc_AwardPic'] ?? '');
         $selectedReq = award_required_ids($conn, $form['sca_Id']);
     }
@@ -56,20 +60,24 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['save_award'])) {
                 $selectedReq[] = (int) $rid;
             }
         }
+        $form['age_min_y'] = request_string('age_min_y', 3);
+        $form['age_min_m'] = request_string('age_min_m', 2);
+        $form['age_max_y'] = request_string('age_max_y', 3);
+        $form['age_max_m'] = request_string('age_max_m', 2);
         $ageErr = null;
-        $min = parse_age_limit(request_string('age_min_years', 8), $ageErr, 'Minimum age');
-        $max = $ageErr === null ? parse_age_limit(request_string('age_max_years', 8), $ageErr, 'Maximum age') : null;
-        $form['age_min_years'] = request_string('age_min_years', 8);
-        $form['age_max_years'] = request_string('age_max_years', 8);
+        $minMonths = parse_age_ym($form['age_min_y'], $form['age_min_m'], $ageErr, 'Minimum age');
+        $maxMonths = $ageErr === null ? parse_age_ym($form['age_max_y'], $form['age_max_m'], $ageErr, 'Maximum age') : null;
         if ($form['sca_Name'] === '') {
             $error = 'Award name is required.';
         } elseif (scout_section_code_from_name($form['section_name']) === '') {
             $error = 'Select the scout section this award belongs to.';
         } elseif ($ageErr !== null) {
             $error = $ageErr;
-        } elseif ((float) $min > (float) $max) {
+        } elseif ($minMonths > $maxMonths) {
             $error = 'Minimum age cannot be higher than the maximum age.';
         } else {
+            $minYears = months_to_years_decimal((int) $minMonths);
+            $maxYears = months_to_years_decimal((int) $maxMonths);
             $uploadErr = null;
             $uploaded = save_badge_image($_FILES['badge_image'] ?? [], 'award', $uploadErr);
             if ($uploadErr !== null) {
@@ -80,11 +88,24 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['save_award'])) {
                 if ($uploaded !== null) {
                     $form['sc_AwardPic'] = $uploaded;
                 }
-                $section = scout_section_name_from_code(scout_section_code_from_name($form['section_name']));
+                $section = normalize_scout_section($form['section_name']);
                 $form['section_name'] = $section;
+                $sortOrder = 0;
+                $serviceMonths = 0;
                 if ($form['sca_Id'] > 0) {
-                    $stmt = $conn->prepare('UPDATE sc_award SET sca_Name=?, sca_Description=?, sc_AwardPic=?, section_name=?, age_min_years=NULLIF(?, \'\'), age_max_years=NULLIF(?, \'\'), is_active=1 WHERE sca_Id=?');
-                    $stmt->bind_param('ssssssi', $form['sca_Name'], $form['sca_Description'], $form['sc_AwardPic'], $section, $min, $max, $form['sca_Id']);
+                    $keep = $conn->prepare('SELECT sort_order, min_service_months FROM sc_award WHERE sca_Id = ? LIMIT 1');
+                    if ($keep) {
+                        $keep->bind_param('i', $form['sca_Id']);
+                        $keep->execute();
+                        $kept = $keep->get_result()->fetch_assoc();
+                        $keep->close();
+                        if ($kept) {
+                            $sortOrder = (int) ($kept['sort_order'] ?? 0);
+                            $serviceMonths = (int) ($kept['min_service_months'] ?? 0);
+                        }
+                    }
+                    $stmt = $conn->prepare('UPDATE sc_award SET sca_Name=?, sca_Description=?, sc_AwardPic=?, section_name=?, age_min_years=?, age_max_years=?, age_min_months=?, age_max_months=?, sort_order=?, min_service_months=?, is_active=1 WHERE sca_Id=?');
+                    $stmt->bind_param('ssssssiiiii', $form['sca_Name'], $form['sca_Description'], $form['sc_AwardPic'], $section, $minYears, $maxYears, $minMonths, $maxMonths, $sortOrder, $serviceMonths, $form['sca_Id']);
                     $ok = $stmt->execute();
                     $awardId = $form['sca_Id'];
                     if (!$ok) {
@@ -92,8 +113,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['save_award'])) {
                     }
                     $stmt->close();
                 } else {
-                    $stmt = $conn->prepare('INSERT INTO sc_award (sca_Name, sca_Description, sc_AwardPic, section_name, age_min_years, age_max_years, is_active) VALUES (?,?,?,?,NULLIF(?, \'\'),NULLIF(?, \'\'),1)');
-                    $stmt->bind_param('ssssss', $form['sca_Name'], $form['sca_Description'], $form['sc_AwardPic'], $section, $min, $max);
+                    $stmt = $conn->prepare('INSERT INTO sc_award (sca_Name, sca_Description, sc_AwardPic, section_name, age_min_years, age_max_years, age_min_months, age_max_months, sort_order, min_service_months, is_active) VALUES (?,?,?,?,?,?,?,?,?,?,1)');
+                    $stmt->bind_param('ssssssiiii', $form['sca_Name'], $form['sca_Description'], $form['sc_AwardPic'], $section, $minYears, $maxYears, $minMonths, $maxMonths, $sortOrder, $serviceMonths);
                     $ok = $stmt->execute();
                     $awardId = $ok ? (int) $stmt->insert_id : 0;
                     if (!$ok) {
@@ -111,6 +132,30 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['save_award'])) {
                         exit();
                     }
                 }
+            }
+        }
+    }
+}
+
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['save_award_order'])) {
+    if (!$isAdmin) {
+        $error = 'Only an administrator can change award order and service periods.';
+    } else {
+        $guardError = null;
+        if (!form_guard('award-order', $guardError)) {
+            $error = $guardError ?? 'Security check failed.';
+        } else {
+            $ruleError = save_section_award_rules(
+                $conn,
+                (array) ($_POST['award_order'] ?? []),
+                (array) ($_POST['award_service'] ?? [])
+            );
+            if ($ruleError !== null) {
+                $error = $ruleError;
+            } else {
+                flash_set('success', 'Award order and service periods saved.');
+                header('Location: Awards.php');
+                exit();
             }
         }
     }
@@ -149,7 +194,7 @@ if ($res) {
     <div class="ks-page-head">
         <div>
             <h2>Award catalogue</h2>
-            <p class="lede">Section, eligible ages, badge image, and the proficiency badges required before the award.</p>
+            <p class="lede">Section, eligible age in years and months, badge image, and the proficiency badges required before the award. Administrators set the order and how many months each award must be held before the next one.</p>
         </div>
         <a href="AssignAward.php" class="btn btn-primary">Assign award</a>
     </div>
@@ -174,13 +219,16 @@ if ($res) {
                     <?php endforeach; ?>
                 </select>
             </div>
-            <div class="col-md-2">
+            <div class="col-md-3">
                 <label class="form-label">Minimum age *</label>
-                <input class="form-control" type="number" name="age_min_years" min="0" max="40" step="0.5" value="<?php echo h($form['age_min_years']); ?>" required>
+                <?php render_age_ym_fields('age_min', $form['age_min_y'], $form['age_min_m']); ?>
             </div>
             <div class="col-md-3">
                 <label class="form-label">Maximum age *</label>
-                <input class="form-control" type="number" name="age_max_years" min="0" max="40" step="0.5" value="<?php echo h($form['age_max_years']); ?>" required>
+                <?php render_age_ym_fields('age_max', $form['age_max_y'], $form['age_max_m']); ?>
+            </div>
+            <div class="col-12">
+                <p class="hint">Example: 10 y and 6 m. The scout's birthday is checked on the passed date. The anniversary day itself is included.</p>
             </div>
             <div class="col-12">
                 <label class="form-label">Description</label>
@@ -201,8 +249,7 @@ if ($res) {
                         <p class="hint">Add proficiency badges in the catalogue before linking them to an award.</p>
                     <?php endif; ?>
                     <?php foreach ($profs as $p):
-                        $profCode = scout_section_code_from_name((string) ($p['Section'] ?? ''));
-                        $profSection = $profCode !== '' ? scout_section_name_from_code($profCode) : (string) ($p['Section'] ?? '');
+                        $profSection = normalize_scout_section((string) ($p['Section'] ?? ''));
                     ?>
                         <label class="req-item" data-section="<?php echo h($profSection); ?>">
                             <input type="checkbox" name="required_prof[]" value="<?php echo (int) $p['scf_Id']; ?>" <?php echo in_array((int) $p['scf_Id'], $selectedReq, true) ? 'checked' : ''; ?>>
@@ -228,6 +275,8 @@ if ($res) {
                 <th>Name</th>
                 <th>Section</th>
                 <th>Eligible age</th>
+                <th>Order</th>
+                <th>Hold before next</th>
                 <th>Required badges</th>
                 <th class="no-print no-export no-sort"></th>
             </tr>
@@ -241,7 +290,12 @@ if ($res) {
                         <?php if (!empty($row['sca_Description'])): ?><div class="hint"><?php echo h($row['sca_Description']); ?></div><?php endif; ?>
                     </td>
                     <td><span class="pill"><?php echo h($row['section_name'] ?? ''); ?></span></td>
-                    <td data-order="<?php echo (int) ($row['age_min_years'] ?? 0); ?>"><?php echo h(render_age_range($row['age_min_years'] ?? '', $row['age_max_years'] ?? '')); ?></td>
+                    <td data-order="<?php echo (int) (stored_age_months($row, 'age_min') ?? 0); ?>"><?php echo h(render_row_age_range($row)); ?></td>
+                    <td data-order="<?php echo (int) ($row['sort_order'] ?? 0); ?>"><?php echo (int) ($row['sort_order'] ?? 0) > 0 ? (int) $row['sort_order'] : '—'; ?></td>
+                    <td><?php
+                        $hold = (int) ($row['min_service_months'] ?? 0);
+                        echo $hold > 0 ? h($hold . ' month' . ($hold === 1 ? '' : 's')) : '—';
+                    ?></td>
                     <td><?php echo h(implode(', ', $reqNames[(int) $row['sca_Id']] ?? []) ?: '—'); ?></td>
                     <td class="text-nowrap no-print no-export"><a class="btn btn-sm btn-secondary" href="Awards.php?edit=<?php echo (int) $row['sca_Id']; ?>">Edit</a></td>
                 </tr>
@@ -249,6 +303,60 @@ if ($res) {
             </tbody>
         </table>
     </div>
+
+    <?php if ($isAdmin && $awards): ?>
+        <form method="post" class="ks-sheet">
+            <?php echo csrf_field(); ?>
+            <h3 class="form-block" style="margin-top:0;">Award order and service period</h3>
+            <p class="hint">Number the awards in each section. Order 1 is taken first, then 2, and so on. The service period is how many months that award must be held before the next award can be added. The passed date must be on or after that anniversary. Use 0 months to allow the next award as soon as the order rule is met, and order 0 to leave an award out of the sequence.</p>
+            <div class="table-responsive">
+                <table class="table table-sm mb-3">
+                    <thead>
+                    <tr>
+                        <th>Award</th>
+                        <th>Order</th>
+                        <th>Minimum service (months)</th>
+                    </tr>
+                    </thead>
+                    <tbody>
+                    <?php
+                    $orderSection = null;
+                    foreach ($awards as $row):
+                        $sectionLabel = trim((string) ($row['section_name'] ?? ''));
+                        if ($sectionLabel === '') {
+                            $sectionLabel = 'No section';
+                        }
+                        if ($sectionLabel !== $orderSection):
+                            $orderSection = $sectionLabel;
+                    ?>
+                        <tr>
+                            <td colspan="3"><strong><?php echo h($orderSection); ?></strong></td>
+                        </tr>
+                    <?php endif; ?>
+                        <tr>
+                            <td>
+                                <?php echo h($row['sca_Name']); ?>
+                                <?php if ((int) ($row['is_active'] ?? 1) !== 1): ?><span class="hint">Inactive</span><?php endif; ?>
+                            </td>
+                            <td>
+                                <input class="form-control order-input" type="number" name="award_order[<?php echo (int) $row['sca_Id']; ?>]" min="0" max="999" step="1" value="<?php echo (int) ($row['sort_order'] ?? 0); ?>" required aria-label="Order for <?php echo h($row['sca_Name']); ?>">
+                            </td>
+                            <td>
+                                <input class="form-control order-input" type="number" name="award_service[<?php echo (int) $row['sca_Id']; ?>]" min="0" max="240" step="1" value="<?php echo (int) ($row['min_service_months'] ?? 0); ?>" required aria-label="Service months for <?php echo h($row['sca_Name']); ?>">
+                            </td>
+                        </tr>
+                    <?php endforeach; ?>
+                    </tbody>
+                </table>
+            </div>
+            <div class="form-security"><?php echo turnstile_widget('award-order'); ?></div>
+            <div class="ks-auth-actions">
+                <button class="btn btn-primary" type="submit" name="save_award_order" value="1">Save order and service periods</button>
+            </div>
+        </form>
+    <?php elseif (!$isAdmin): ?>
+        <p class="hint">Award order and the minimum service period are configured by an administrator.</p>
+    <?php endif; ?>
 </div>
 <?php include '../components/Footer.php'; ?>
 <?php portal_scripts('../'); ?>

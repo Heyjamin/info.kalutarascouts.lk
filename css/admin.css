@@ -1070,6 +1070,24 @@ code {
 }
 .req-item input { margin-top: 0.15rem; accent-color: var(--purple); }
 .req-item.is-hidden { display: none; }
+.age-ym {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+.age-ym .form-control {
+  width: 4.6rem;
+  flex: 0 0 4.6rem;
+}
+.age-ym span {
+  color: var(--muted);
+  font-size: 0.78rem;
+  font-weight: 700;
+}
+.order-input {
+  width: 6.5rem;
+  max-width: 100%;
+}
 .pill {
   display: inline-block;
   padding: 0.08rem 0.4rem;
