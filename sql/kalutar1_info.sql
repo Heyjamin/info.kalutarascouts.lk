@@ -79,6 +79,30 @@ BEGIN
 END$$
 DELIMITER ;
 
+DROP PROCEDURE IF EXISTS `info_add_fk_if_missing`;
+DELIMITER $$
+CREATE PROCEDURE `info_add_fk_if_missing`(
+  IN p_table VARCHAR(64) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci,
+  IN p_name VARCHAR(64) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci,
+  IN p_definition TEXT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci
+)
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1
+    FROM information_schema.TABLE_CONSTRAINTS
+    WHERE CONVERT(TABLE_SCHEMA USING utf8mb4) COLLATE utf8mb4_unicode_ci = CONVERT(DATABASE() USING utf8mb4) COLLATE utf8mb4_unicode_ci
+      AND CONVERT(TABLE_NAME USING utf8mb4) COLLATE utf8mb4_unicode_ci = p_table
+      AND CONVERT(CONSTRAINT_NAME USING utf8mb4) COLLATE utf8mb4_unicode_ci = p_name
+      AND CONSTRAINT_TYPE = 'FOREIGN KEY'
+  ) THEN
+    SET @sql = CONCAT('ALTER TABLE `', p_table, '` ADD CONSTRAINT `', p_name, '` ', p_definition);
+    PREPARE stmt FROM @sql;
+    EXECUTE stmt;
+    DEALLOCATE PREPARE stmt;
+  END IF;
+END$$
+DELIMITER ;
+
 -- =============================================================================
 -- 1. DROP tables owned by / duplicated from Warrant DB (leaders app)
 --    Groups, leaders, staff users → kalutar1_wdb only. Do not recreate here.
@@ -484,6 +508,15 @@ CREATE TABLE IF NOT EXISTS `badge_examiner_award` (
   KEY `idx_exam_award_examiner` (`examiner_id`),
   KEY `idx_exam_award_badge` (`award_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Many examiners per award, and many awards per examiner.
+-- Many examiners per proficiency badge, and many badges per examiner.
+CALL info_add_index_if_missing('badge_examiner_proficiency', 'idx_exam_prof_examiner', 'INDEX `idx_exam_prof_examiner` (`examiner_id`)');
+CALL info_add_index_if_missing('badge_examiner_proficiency', 'idx_exam_prof_badge', 'INDEX `idx_exam_prof_badge` (`proficiency_id`)');
+CALL info_add_fk_if_missing('badge_examiner_award', 'fk_bea_examiner', 'FOREIGN KEY (`examiner_id`) REFERENCES `badge_examiner` (`id`) ON DELETE CASCADE');
+CALL info_add_fk_if_missing('badge_examiner_award', 'fk_bea_award', 'FOREIGN KEY (`award_id`) REFERENCES `sc_award` (`sca_Id`) ON DELETE CASCADE');
+CALL info_add_fk_if_missing('badge_examiner_proficiency', 'fk_bep_examiner', 'FOREIGN KEY (`examiner_id`) REFERENCES `badge_examiner` (`id`) ON DELETE CASCADE');
+CALL info_add_fk_if_missing('badge_examiner_proficiency', 'fk_bep_proficiency', 'FOREIGN KEY (`proficiency_id`) REFERENCES `sc_profeciency` (`scf_Id`) ON DELETE CASCADE');
 
 CREATE TABLE IF NOT EXISTS `scout_attendance` (
   `id` INT UNSIGNED NOT NULL AUTO_INCREMENT,

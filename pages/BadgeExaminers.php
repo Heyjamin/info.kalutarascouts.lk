@@ -6,7 +6,7 @@ ensure_examiner_schema($conn);
 
 $flash = flash_pull();
 $error = '';
-$awardCatalog = fetch_award_catalog($conn, true);
+$awardCatalog = fetch_award_catalog($conn, false);
 $profCatalog = fetch_proficiency_catalog($conn);
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
@@ -451,7 +451,7 @@ $showManual = (request_string('new', 20, 'GET') === '1' || !$available) && !$edi
                 <input type="hidden" name="save_examiner_awards" value="1">
                 <div class="col-12">
                     <h4 class="examiner-subhead">Awards this examiner may pass</h4>
-                    <p class="hint">Tick awards to add eligibility; untick to remove.</p>
+                    <p class="hint">Tick awards to add eligibility; untick to remove. One examiner can pass many awards, and one award can be passed by many examiners. Inactive awards stay listed so an old link can be removed.</p>
                     <?php render_examiner_eligibility_checklist('award_ids', $awardCatalog, $editAwardIds, 'sca_Id', 'sca_Name', 'section_name', 'No awards in the catalogue yet.'); ?>
                 </div>
                 <div class="col-12 ks-auth-actions">
@@ -465,7 +465,7 @@ $showManual = (request_string('new', 20, 'GET') === '1' || !$available) && !$edi
                 <input type="hidden" name="save_examiner_proficiencies" value="1">
                 <div class="col-12">
                     <h4 class="examiner-subhead">Proficiency badges this examiner may assess</h4>
-                    <p class="hint">Tick badges to add eligibility; untick to remove. Managed separately from awards.</p>
+                    <p class="hint">Tick badges to add eligibility; untick to remove. One examiner can assess many badges, and one badge can be assessed by many examiners. Inactive badges stay listed so an old link can be removed.</p>
                     <?php render_examiner_eligibility_checklist('proficiency_ids', $profCatalog, $editProfIds, 'scf_Id', 'scf_Name', 'Section', 'No proficiency badges in the catalogue yet.'); ?>
                 </div>
                 <div class="col-12 ks-auth-actions">

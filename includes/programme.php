@@ -19,6 +19,8 @@ function ensure_programme_schema(mysqli $conn): void
         ['sc_award', 'age_max_months', 'SMALLINT UNSIGNED NULL DEFAULT NULL'],
         ['sc_award', 'sort_order', 'SMALLINT UNSIGNED NOT NULL DEFAULT 0'],
         ['sc_award', 'min_service_months', 'SMALLINT UNSIGNED NOT NULL DEFAULT 0'],
+        ['sc_award', 'is_active', 'TINYINT(1) NOT NULL DEFAULT 1'],
+        ['sc_profeciency', 'is_active', 'TINYINT(1) NOT NULL DEFAULT 1'],
         ['sc_profeciency', 'age_min_years', 'DECIMAL(4,1) NULL DEFAULT NULL'],
         ['sc_profeciency', 'age_max_years', 'DECIMAL(4,1) NULL DEFAULT NULL'],
         ['sc_profeciency', 'age_min_months', 'SMALLINT UNSIGNED NULL DEFAULT NULL'],
@@ -957,11 +959,17 @@ function award_progression_conflicts(array $rows): ?string
 {
     $count = count($rows);
     for ($i = 0; $i < $count; $i++) {
+        if ((int) ($rows[$i]['is_active'] ?? 1) !== 1) {
+            continue;
+        }
         $leftOrder = (int) ($rows[$i]['sort_order'] ?? 0);
         if ($leftOrder <= 0) {
             continue;
         }
         for ($j = $i + 1; $j < $count; $j++) {
+            if ((int) ($rows[$j]['is_active'] ?? 1) !== 1) {
+                continue;
+            }
             $rightOrder = (int) ($rows[$j]['sort_order'] ?? 0);
             if ($rightOrder !== $leftOrder) {
                 continue;
@@ -971,6 +979,31 @@ function award_progression_conflicts(array $rows): ?string
             }
             return 'Step ' . $leftOrder . ' is used by both "' . $rows[$i]['sca_Name'] . '" and "' . $rows[$j]['sca_Name'] . '" in the same section. Give each award its own step.';
         }
+    }
+    return null;
+}
+
+/**
+ * Active awards only. An inactive award keeps its old step number, but that
+ * number can be given to a new award in the same section.
+ */
+function active_pathway_step_owner(mysqli $conn, string $section, int $order, int $exceptId): ?string
+{
+    if ($order <= 0 || $section === '') {
+        return null;
+    }
+    foreach (fetch_award_catalog($conn, true) as $row) {
+        if ((int) ($row['sca_Id'] ?? 0) === $exceptId) {
+            continue;
+        }
+        if ((int) ($row['sort_order'] ?? 0) !== $order) {
+            continue;
+        }
+        if (!sections_match($section, (string) ($row['section_name'] ?? ''))) {
+            continue;
+        }
+        $name = trim((string) ($row['sca_Name'] ?? ''));
+        return $name !== '' ? $name : 'another award';
     }
     return null;
 }

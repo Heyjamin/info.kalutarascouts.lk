@@ -3,6 +3,7 @@ require_once __DIR__ . '/../includes/bootstrap.php';
 
 require_writer($conn);
 ensure_programme_schema($conn);
+ensure_examiner_schema($conn);
 
 $flash = flash_pull();
 $error = '';
@@ -19,8 +20,10 @@ $form = [
     'age_max_y' => '',
     'age_max_m' => '',
     'sc_AwardPic' => '',
+    'is_active' => 1,
 ];
 $selectedReq = [];
+$selectedExaminers = [];
 
 if ($editId > 0 && $_SERVER['REQUEST_METHOD'] !== 'POST') {
     $stmt = $conn->prepare('SELECT * FROM sc_award WHERE sca_Id = ? LIMIT 1');
@@ -36,7 +39,9 @@ if ($editId > 0 && $_SERVER['REQUEST_METHOD'] !== 'POST') {
         [$form['age_min_y'], $form['age_min_m']] = age_ym_form_parts($row['age_min_months'] ?? null, $row['age_min_years'] ?? null);
         [$form['age_max_y'], $form['age_max_m']] = age_ym_form_parts($row['age_max_months'] ?? null, $row['age_max_years'] ?? null);
         $form['sc_AwardPic'] = (string) ($row['sc_AwardPic'] ?? '');
+        $form['is_active'] = (int) ($row['is_active'] ?? 1) === 1 ? 1 : 0;
         $selectedReq = award_required_ids($conn, $form['sca_Id']);
+        $selectedExaminers = fetch_catalogue_examiner_ids($conn, 'award', $form['sca_Id']);
     }
 }
 
@@ -64,6 +69,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['save_award'])) {
         $form['age_min_m'] = request_string('age_min_m', 2);
         $form['age_max_y'] = request_string('age_max_y', 3);
         $form['age_max_m'] = request_string('age_max_m', 2);
+        $form['is_active'] = isset($_POST['is_active']) ? 1 : 0;
+        $selectedExaminers = request_id_list('examiner_ids');
         $ageErr = null;
         $minMonths = parse_age_ym($form['age_min_y'], $form['age_min_m'], $ageErr, 'Minimum age');
         $maxMonths = $ageErr === null ? parse_age_ym($form['age_max_y'], $form['age_max_m'], $ageErr, 'Maximum age') : null;
@@ -104,17 +111,29 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['save_award'])) {
                             $serviceMonths = (int) ($kept['min_service_months'] ?? 0);
                         }
                     }
-                    $stmt = $conn->prepare('UPDATE sc_award SET sca_Name=?, sca_Description=?, sc_AwardPic=?, section_name=?, age_min_years=?, age_max_years=?, age_min_months=?, age_max_months=?, sort_order=?, min_service_months=?, is_active=1 WHERE sca_Id=?');
-                    $stmt->bind_param('ssssssiiiii', $form['sca_Name'], $form['sca_Description'], $form['sc_AwardPic'], $section, $minYears, $maxYears, $minMonths, $maxMonths, $sortOrder, $serviceMonths, $form['sca_Id']);
+                    $activeFlag = (int) $form['is_active'] === 1 ? 1 : 0;
+                    if ($activeFlag === 1 && $sortOrder > 0) {
+                        $stepOwner = active_pathway_step_owner($conn, $section, $sortOrder, (int) $form['sca_Id']);
+                        if ($stepOwner !== null) {
+                            $error = 'Step ' . $sortOrder . ' is already used by the active award "' . $stepOwner . '". Leave this award inactive, or give it a free pathway step before marking it active.';
+                        }
+                    }
+                }
+                $awardId = 0;
+                if ($error === '' && $form['sca_Id'] > 0) {
+                    $activeFlag = (int) $form['is_active'] === 1 ? 1 : 0;
+                    $stmt = $conn->prepare('UPDATE sc_award SET sca_Name=?, sca_Description=?, sc_AwardPic=?, section_name=?, age_min_years=?, age_max_years=?, age_min_months=?, age_max_months=?, sort_order=?, min_service_months=?, is_active=? WHERE sca_Id=?');
+                    $stmt->bind_param('ssssssiiiiii', $form['sca_Name'], $form['sca_Description'], $form['sc_AwardPic'], $section, $minYears, $maxYears, $minMonths, $maxMonths, $sortOrder, $serviceMonths, $activeFlag, $form['sca_Id']);
                     $ok = $stmt->execute();
                     $awardId = $form['sca_Id'];
                     if (!$ok) {
                         $error = 'This award could not be updated. Another award may already use that name.';
                     }
                     $stmt->close();
-                } else {
-                    $stmt = $conn->prepare('INSERT INTO sc_award (sca_Name, sca_Description, sc_AwardPic, section_name, age_min_years, age_max_years, age_min_months, age_max_months, sort_order, min_service_months, is_active) VALUES (?,?,?,?,?,?,?,?,?,?,1)');
-                    $stmt->bind_param('ssssssiiii', $form['sca_Name'], $form['sca_Description'], $form['sc_AwardPic'], $section, $minYears, $maxYears, $minMonths, $maxMonths, $sortOrder, $serviceMonths);
+                } elseif ($error === '') {
+                    $activeFlag = (int) $form['is_active'] === 1 ? 1 : 0;
+                    $stmt = $conn->prepare('INSERT INTO sc_award (sca_Name, sca_Description, sc_AwardPic, section_name, age_min_years, age_max_years, age_min_months, age_max_months, sort_order, min_service_months, is_active) VALUES (?,?,?,?,?,?,?,?,?,?,?)');
+                    $stmt->bind_param('ssssssiiiii', $form['sca_Name'], $form['sca_Description'], $form['sc_AwardPic'], $section, $minYears, $maxYears, $minMonths, $maxMonths, $sortOrder, $serviceMonths, $activeFlag);
                     $ok = $stmt->execute();
                     $awardId = $ok ? (int) $stmt->insert_id : 0;
                     if (!$ok) {
@@ -126,6 +145,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['save_award'])) {
                     $reqErr = save_award_requirements($conn, $awardId, $selectedReq, $section);
                     if ($reqErr !== null) {
                         $error = $reqErr;
+                        $form['sca_Id'] = $awardId;
+                    } elseif (!sync_catalogue_examiners($conn, 'award', $awardId, $selectedExaminers)) {
+                        $error = 'The award was saved, but the examiner list could not be updated.';
+                        $form['sca_Id'] = $awardId;
                     } else {
                         flash_set('success', $form['sca_Id'] > 0 ? 'Award updated.' : 'Award added to the catalogue.');
                         header('Location: Awards.php');
@@ -170,6 +193,8 @@ if ($res) {
     }
     $res->free();
 }
+$examiners = fetch_registered_examiners($conn, false);
+$examinerCounts = fetch_catalogue_examiner_counts($conn, 'award');
 $reqNames = [];
 $res = @$conn->query('SELECT r.award_id, p.scf_Name FROM award_required_badge r INNER JOIN sc_profeciency p ON p.scf_Id = r.proficiency_id ORDER BY p.scf_Name');
 if ($res) {
@@ -194,7 +219,7 @@ if ($res) {
     <div class="ks-page-head">
         <div>
             <h2>Award catalogue</h2>
-            <p class="lede">Section, eligible age in years and months, badge image, and the proficiency badges required before the award. Administrators set each section’s award pathway here. A scout can receive the next award only after every earlier step is already on their record.</p>
+            <p class="lede">Section, eligible age in years and months, badge image, and the proficiency badges required before the award. Mark an award inactive when a new syllabus replaces it. An inactive award stays on old scout records, cannot be assigned, and its pathway step can be used by a new award. Administrators set each section’s award pathway here.</p>
         </div>
         <div class="ks-page-actions">
             <?php if ($isAdmin): ?><a href="#award-pathways" class="btn btn-secondary">Configure pathways</a><?php endif; ?>
@@ -231,6 +256,13 @@ if ($res) {
                 <div class="col-12">
                     <label class="form-label" for="sca_Description">Description</label>
                     <input class="form-control" id="sca_Description" name="sca_Description" value="<?php echo h($form['sca_Description']); ?>" placeholder="Short note shown with the award">
+                </div>
+                <div class="col-12">
+                    <label class="form-check">
+                        <input class="form-check-input" type="checkbox" name="is_active" value="1" <?php echo (int) $form['is_active'] === 1 ? 'checked' : ''; ?>>
+                        <span class="form-check-label">Active award</span>
+                    </label>
+                    <p class="hint">Uncheck this when a new syllabus replaces the award. Inactive awards are left out of the pathway, so that step number can be given to the new award.</p>
                 </div>
             </div>
         </section>
@@ -278,6 +310,11 @@ if ($res) {
                     </div>
                     <p class="hint">Only badges in the selected section can be required.</p>
                 </div>
+                <div class="col-12">
+                    <label class="form-label">Examiners who may pass this award</label>
+                    <p class="hint">Tick every examiner allowed to pass it. One award can have many examiners, and one examiner can pass many awards.</p>
+                    <?php render_examiner_eligibility_checklist('examiner_ids', $examiners, $selectedExaminers, 'id', 'full_name', 'position_name', 'Register badge examiners before linking them to this award.'); ?>
+                </div>
             </div>
         </section>
 
@@ -299,6 +336,8 @@ if ($res) {
                 <th>Step</th>
                 <th>Minimum Service Period</th>
                 <th>Required badges</th>
+                <th>Status</th>
+                <th>Examiners</th>
                 <th class="no-print no-export no-sort"></th>
             </tr>
             </thead>
@@ -312,12 +351,18 @@ if ($res) {
                     </td>
                     <td><span class="pill"><?php echo h($row['section_name'] ?? ''); ?></span></td>
                     <td data-order="<?php echo (int) (stored_age_months($row, 'age_min') ?? 0); ?>"><?php echo h(render_row_age_range($row)); ?></td>
-                    <td data-order="<?php echo (int) ($row['sort_order'] ?? 0); ?>"><?php echo (int) ($row['sort_order'] ?? 0) > 0 ? (int) $row['sort_order'] : '—'; ?></td>
+                    <td data-order="<?php echo (int) ($row['sort_order'] ?? 0); ?>">
+                        <?php $awardActive = (int) ($row['is_active'] ?? 1) === 1; ?>
+                        <?php echo (int) ($row['sort_order'] ?? 0) > 0 ? (int) $row['sort_order'] : '—'; ?>
+                        <?php if (!$awardActive && (int) ($row['sort_order'] ?? 0) > 0): ?><div class="hint">Not on the pathway</div><?php endif; ?>
+                    </td>
                     <td><?php
                         $hold = (int) ($row['min_service_months'] ?? 0);
                         echo $hold > 0 ? h($hold . ' month' . ($hold === 1 ? '' : 's')) : '—';
                     ?></td>
                     <td><?php echo h(implode(', ', $reqNames[(int) $row['sca_Id']] ?? []) ?: '—'); ?></td>
+                    <td><?php echo $awardActive ? 'Active' : 'Inactive'; ?></td>
+                    <td><?php echo (int) ($examinerCounts[(int) $row['sca_Id']] ?? 0); ?></td>
                     <td class="text-nowrap no-print no-export"><a class="btn btn-sm btn-secondary" href="Awards.php?edit=<?php echo (int) $row['sca_Id']; ?>">Edit</a></td>
                 </tr>
             <?php endforeach; ?>
@@ -330,7 +375,7 @@ if ($res) {
             <?php echo csrf_field(); ?>
             <div class="form-card-head">
                 <h3>Award pathways</h3>
-                <p>Set one pathway for each section. Step 1 is awarded first, then step 2, and so on. A scout cannot skip a step. The months are how long that award must be held before the next one. Use 0 months when the next award can follow straight away. Step 0 leaves an award off the pathway.</p>
+                <p>Set one pathway for each section. Step 1 is awarded first, then step 2, and so on. A scout cannot skip a step. Minimum Service Period is how many months that award must be held before the next one. Use 0 when the next award can follow straight away. Step 0 leaves an award off the pathway. An inactive award is also left out, so its old step number can be given to a new award.</p>
             </div>
             <div class="table-responsive">
                 <table class="table table-sm mb-3">
@@ -363,7 +408,7 @@ if ($res) {
                         <tr>
                             <td>
                                 <?php echo h($row['sca_Name']); ?>
-                                <?php if ((int) ($row['is_active'] ?? 1) !== 1): ?><span class="hint">Inactive</span><?php endif; ?>
+                                <?php if ((int) ($row['is_active'] ?? 1) !== 1): ?><div class="hint">Inactive. This step is not used and can be given to an active award.</div><?php endif; ?>
                             </td>
                             <td>
                                 <input class="form-control order-input" type="number" name="award_order[<?php echo (int) $row['sca_Id']; ?>]" min="0" max="999" step="1" value="<?php echo (int) ($row['sort_order'] ?? 0); ?>" required aria-label="Pathway step for <?php echo h($row['sca_Name']); ?>">

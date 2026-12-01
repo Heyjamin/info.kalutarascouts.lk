@@ -3,6 +3,7 @@ require_once __DIR__ . '/../includes/bootstrap.php';
 
 require_writer($conn);
 ensure_programme_schema($conn);
+ensure_examiner_schema($conn);
 
 $flash = flash_pull();
 $error = '';
@@ -20,7 +21,9 @@ $form = [
     'age_max_y' => '',
     'age_max_m' => '',
     'ProficiencyPic' => '',
+    'is_active' => 1,
 ];
+$selectedExaminers = [];
 
 if ($editId > 0 && $_SERVER['REQUEST_METHOD'] !== 'POST') {
     $stmt = $conn->prepare('SELECT * FROM sc_profeciency WHERE scf_Id = ? LIMIT 1');
@@ -33,6 +36,8 @@ if ($editId > 0 && $_SERVER['REQUEST_METHOD'] !== 'POST') {
             $form[$key] = (string) ($row[$key] ?? '');
         }
         $form['scf_Id'] = (int) $row['scf_Id'];
+        $form['is_active'] = (int) ($row['is_active'] ?? 1) === 1 ? 1 : 0;
+        $selectedExaminers = fetch_catalogue_examiner_ids($conn, 'proficiency', $form['scf_Id']);
         [$form['age_min_y'], $form['age_min_m']] = age_ym_form_parts($row['age_min_months'] ?? null, $row['age_min_years'] ?? null);
         [$form['age_max_y'], $form['age_max_m']] = age_ym_form_parts($row['age_max_months'] ?? null, $row['age_max_years'] ?? null);
     }
@@ -53,6 +58,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['save_prof'])) {
         if ($form['ProficiencyPic'] !== '' && !preg_match('#^uploads/badges/[A-Za-z0-9._-]+$#', $form['ProficiencyPic'])) {
             $form['ProficiencyPic'] = '';
         }
+        $form['is_active'] = isset($_POST['is_active']) ? 1 : 0;
+        $selectedExaminers = request_id_list('examiner_ids');
         $form['age_min_y'] = request_string('age_min_y', 3);
         $form['age_min_m'] = request_string('age_min_m', 2);
         $form['age_max_y'] = request_string('age_max_y', 3);
@@ -85,21 +92,31 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['save_prof'])) {
                 }
                 $section = normalize_scout_section($form['Section']);
                 $form['Section'] = $section;
+                $activeFlag = (int) $form['is_active'] === 1 ? 1 : 0;
                 if ($form['scf_Id'] > 0) {
-                    $stmt = $conn->prepare('UPDATE sc_profeciency SET scf_RegNo=?, scf_Name=?, prof_Group=?, Section=?, scf_Description=?, ProficiencyPic=?, age_min_years=?, age_max_years=?, age_min_months=?, age_max_months=? WHERE scf_Id=?');
-                    $stmt->bind_param('ssssssssiii', $form['scf_RegNo'], $form['scf_Name'], $form['prof_Group'], $section, $form['scf_Description'], $form['ProficiencyPic'], $minYears, $maxYears, $minMonths, $maxMonths, $form['scf_Id']);
+                    $stmt = $conn->prepare('UPDATE sc_profeciency SET scf_RegNo=?, scf_Name=?, prof_Group=?, Section=?, scf_Description=?, ProficiencyPic=?, age_min_years=?, age_max_years=?, age_min_months=?, age_max_months=?, is_active=? WHERE scf_Id=?');
+                    $stmt->bind_param('ssssssssiiii', $form['scf_RegNo'], $form['scf_Name'], $form['prof_Group'], $section, $form['scf_Description'], $form['ProficiencyPic'], $minYears, $maxYears, $minMonths, $maxMonths, $activeFlag, $form['scf_Id']);
                 } else {
-                    $stmt = $conn->prepare('INSERT INTO sc_profeciency (scf_RegNo, scf_Name, prof_Group, Section, scf_Description, ProficiencyPic, age_min_years, age_max_years, age_min_months, age_max_months) VALUES (?,?,?,?,?,?,?,?,?,?)');
-                    $stmt->bind_param('ssssssssii', $form['scf_RegNo'], $form['scf_Name'], $form['prof_Group'], $section, $form['scf_Description'], $form['ProficiencyPic'], $minYears, $maxYears, $minMonths, $maxMonths);
+                    $stmt = $conn->prepare('INSERT INTO sc_profeciency (scf_RegNo, scf_Name, prof_Group, Section, scf_Description, ProficiencyPic, age_min_years, age_max_years, age_min_months, age_max_months, is_active) VALUES (?,?,?,?,?,?,?,?,?,?,?)');
+                    $stmt->bind_param('ssssssssiii', $form['scf_RegNo'], $form['scf_Name'], $form['prof_Group'], $section, $form['scf_Description'], $form['ProficiencyPic'], $minYears, $maxYears, $minMonths, $maxMonths, $activeFlag);
                 }
+                $savedId = 0;
                 if ($stmt && $stmt->execute()) {
+                    $savedId = $form['scf_Id'] > 0 ? (int) $form['scf_Id'] : (int) $stmt->insert_id;
+                }
+                if ($stmt) {
+                    $stmt->close();
+                }
+                if ($savedId > 0 && sync_catalogue_examiners($conn, 'proficiency', $savedId, $selectedExaminers)) {
                     flash_set('success', $form['scf_Id'] > 0 ? 'Proficiency badge updated.' : 'Proficiency badge added.');
                     header('Location: Proficiencies.php');
                     exit();
                 }
-                $error = 'This badge could not be saved. Another badge may already use that code.';
-                if ($stmt) {
-                    $stmt->close();
+                if ($savedId > 0) {
+                    $form['scf_Id'] = $savedId;
+                    $error = 'The badge was saved, but the examiner list could not be updated.';
+                } else {
+                    $error = 'This badge could not be saved. Another badge may already use that code.';
                 }
             }
         }
@@ -107,6 +124,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['save_prof'])) {
 }
 
 $rows = fetch_proficiency_catalog($conn);
+$examiners = fetch_registered_examiners($conn, false);
+$examinerCounts = fetch_catalogue_examiner_counts($conn, 'proficiency');
 ?>
 <!DOCTYPE html>
 <html lang="en">
@@ -123,7 +142,7 @@ $rows = fetch_proficiency_catalog($conn);
     <div class="ks-page-head">
         <div>
             <h2>Proficiency badges</h2>
-            <p class="lede">Each badge belongs to one scout section. Eligible age is years and months, checked from the scout's birthday on the passed date.</p>
+            <p class="lede">Each badge belongs to one scout section. Eligible age is years and months, checked from the scout's birthday on the passed date. Mark a badge inactive when a new syllabus replaces it. Inactive badges stay on old scout records and cannot be assigned.</p>
         </div>
         <a href="AssignProficiency.php" class="btn btn-primary">Assign badge</a>
     </div>
@@ -172,6 +191,18 @@ $rows = fetch_proficiency_catalog($conn);
                 <input class="form-control" name="scf_Description" value="<?php echo h($form['scf_Description']); ?>">
             </div>
             <div class="col-12">
+                <label class="form-check">
+                    <input class="form-check-input" type="checkbox" name="is_active" value="1" <?php echo (int) $form['is_active'] === 1 ? 'checked' : ''; ?>>
+                    <span class="form-check-label">Active badge</span>
+                </label>
+                <p class="hint">Uncheck this when a new syllabus replaces the badge. Inactive badges cannot be assigned.</p>
+            </div>
+            <div class="col-12">
+                <label class="form-label">Examiners who may assess this badge</label>
+                <p class="hint">Tick every examiner allowed to assess it. One badge can have many examiners, and one examiner can assess many badges.</p>
+                <?php render_examiner_eligibility_checklist('examiner_ids', $examiners, $selectedExaminers, 'id', 'full_name', 'position_name', 'Register badge examiners before linking them to this badge.'); ?>
+            </div>
+            <div class="col-12">
                 <label class="form-label">Badge image <?php echo $form['ProficiencyPic'] === '' ? '*' : ''; ?></label>
                 <div class="file-field">
                     <?php $profPicUrl = badge_web_url($form['ProficiencyPic']); ?>
@@ -197,6 +228,8 @@ $rows = fetch_proficiency_catalog($conn);
                 <th>Group</th>
                 <th>Section</th>
                 <th>Eligible age</th>
+                <th>Status</th>
+                <th>Examiners</th>
                 <th class="no-print no-export no-sort"></th>
             </tr>
             </thead>
@@ -209,6 +242,8 @@ $rows = fetch_proficiency_catalog($conn);
                     <td><?php echo h($row['prof_Group'] ?? ''); ?></td>
                     <td><span class="pill"><?php echo h($row['Section'] ?? ''); ?></span></td>
                     <td data-order="<?php echo (int) (stored_age_months($row, 'age_min') ?? 0); ?>"><?php echo h(render_row_age_range($row)); ?></td>
+                    <td><?php echo (int) ($row['is_active'] ?? 1) === 1 ? 'Active' : 'Inactive'; ?></td>
+                    <td><?php echo (int) ($examinerCounts[(int) $row['scf_Id']] ?? 0); ?></td>
                     <td class="text-nowrap no-print no-export"><a class="btn btn-sm btn-secondary" href="Proficiencies.php?edit=<?php echo (int) $row['scf_Id']; ?>">Edit</a></td>
                 </tr>
             <?php endforeach; ?>

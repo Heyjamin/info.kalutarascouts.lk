@@ -70,6 +70,31 @@ function ensure_examiner_schema(mysqli $conn): void
         KEY `idx_exam_award_badge` (`award_id`)
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
 
+    examiner_add_foreign_key(
+        $conn,
+        'badge_examiner_award',
+        'fk_bea_examiner',
+        'ALTER TABLE `badge_examiner_award` ADD CONSTRAINT `fk_bea_examiner` FOREIGN KEY (`examiner_id`) REFERENCES `badge_examiner` (`id`) ON DELETE CASCADE'
+    );
+    examiner_add_foreign_key(
+        $conn,
+        'badge_examiner_award',
+        'fk_bea_award',
+        'ALTER TABLE `badge_examiner_award` ADD CONSTRAINT `fk_bea_award` FOREIGN KEY (`award_id`) REFERENCES `sc_award` (`sca_Id`) ON DELETE CASCADE'
+    );
+    examiner_add_foreign_key(
+        $conn,
+        'badge_examiner_proficiency',
+        'fk_bep_examiner',
+        'ALTER TABLE `badge_examiner_proficiency` ADD CONSTRAINT `fk_bep_examiner` FOREIGN KEY (`examiner_id`) REFERENCES `badge_examiner` (`id`) ON DELETE CASCADE'
+    );
+    examiner_add_foreign_key(
+        $conn,
+        'badge_examiner_proficiency',
+        'fk_bep_proficiency',
+        'ALTER TABLE `badge_examiner_proficiency` ADD CONSTRAINT `fk_bep_proficiency` FOREIGN KEY (`proficiency_id`) REFERENCES `sc_profeciency` (`scf_Id`) ON DELETE CASCADE'
+    );
+
     if (!column_exists($conn, 'badge_examiner', 'photo_path')) {
         if ($conn->query('ALTER TABLE `badge_examiner` ADD COLUMN `photo_path` VARCHAR(200) NULL DEFAULT NULL AFTER `email_address`')) {
             column_exists($conn, 'badge_examiner', 'photo_path', true);
@@ -108,6 +133,27 @@ function ensure_examiner_schema(mysqli $conn): void
             }
         }
     }
+}
+
+function examiner_add_foreign_key(mysqli $conn, string $table, string $name, string $sql): void
+{
+    $table = preg_replace('/[^a-zA-Z0-9_]/', '', $table) ?? '';
+    $name = preg_replace('/[^a-zA-Z0-9_]/', '', $name) ?? '';
+    if ($table === '' || $name === '') {
+        return;
+    }
+    $stmt = $conn->prepare('SELECT CONSTRAINT_NAME FROM information_schema.TABLE_CONSTRAINTS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND CONSTRAINT_NAME = ? AND CONSTRAINT_TYPE = \'FOREIGN KEY\' LIMIT 1');
+    if (!$stmt) {
+        return;
+    }
+    $stmt->bind_param('ss', $table, $name);
+    $stmt->execute();
+    $exists = (bool) $stmt->get_result()->fetch_assoc();
+    $stmt->close();
+    if ($exists) {
+        return;
+    }
+    @$conn->query($sql);
 }
 
 function log_portal_login(mysqli $conn, string $authType, string $actorName, ?int $actorId = null, string $fullName = ''): void
@@ -998,6 +1044,134 @@ function fetch_examiner_award_ids(mysqli $conn, int $examinerId): array
     return $ids;
 }
 
+/**
+ * Examiners allowed to pass one award, or assess one proficiency badge.
+ *
+ * @return list<int>
+ */
+function fetch_catalogue_examiner_ids(mysqli $conn, string $kind, int $itemId): array
+{
+    ensure_examiner_schema($conn);
+    $ids = [];
+    if ($itemId <= 0) {
+        return $ids;
+    }
+    $spec = examiner_link_spec($kind);
+    if ($spec === null) {
+        return $ids;
+    }
+    $stmt = $conn->prepare('SELECT examiner_id FROM `' . $spec['table'] . '` WHERE `' . $spec['column'] . '` = ?');
+    if (!$stmt) {
+        return $ids;
+    }
+    $stmt->bind_param('i', $itemId);
+    $stmt->execute();
+    $res = $stmt->get_result();
+    while ($row = $res->fetch_assoc()) {
+        $ids[] = (int) $row['examiner_id'];
+    }
+    $stmt->close();
+    return $ids;
+}
+
+/** @return array<int,int> item id => examiner count */
+function fetch_catalogue_examiner_counts(mysqli $conn, string $kind): array
+{
+    ensure_examiner_schema($conn);
+    $counts = [];
+    $spec = examiner_link_spec($kind);
+    if ($spec === null) {
+        return $counts;
+    }
+    $res = @$conn->query('SELECT `' . $spec['column'] . '` AS item_id, COUNT(*) AS c FROM `' . $spec['table'] . '` GROUP BY `' . $spec['column'] . '`');
+    if ($res) {
+        while ($row = $res->fetch_assoc()) {
+            $counts[(int) $row['item_id']] = (int) $row['c'];
+        }
+        $res->free();
+    }
+    return $counts;
+}
+
+/**
+ * Replace the examiners linked to one award or one proficiency badge.
+ * Other awards and badges linked to those examiners are left as they are.
+ *
+ * @param list<int> $examinerIds
+ */
+function sync_catalogue_examiners(mysqli $conn, string $kind, int $itemId, array $examinerIds): bool
+{
+    ensure_examiner_schema($conn);
+    $spec = examiner_link_spec($kind);
+    if ($spec === null || $itemId <= 0) {
+        return false;
+    }
+    $clean = [];
+    foreach ($examinerIds as $id) {
+        $id = (int) $id;
+        if ($id > 0) {
+            $clean[$id] = $id;
+        }
+    }
+    $clean = array_values($clean);
+    if ($clean) {
+        $in = implode(',', $clean);
+        $found = [];
+        $res = @$conn->query('SELECT id FROM badge_examiner WHERE id IN (' . $in . ')');
+        if ($res) {
+            while ($row = $res->fetch_assoc()) {
+                $found[] = (int) $row['id'];
+            }
+            $res->free();
+        }
+        $clean = $found;
+    }
+    $started = $conn->begin_transaction();
+    $deleted = $conn->query('DELETE FROM `' . $spec['table'] . '` WHERE `' . $spec['column'] . '` = ' . (int) $itemId);
+    if (!$deleted) {
+        if ($started) {
+            $conn->rollback();
+        }
+        return false;
+    }
+    if ($clean) {
+        $stmt = $conn->prepare('INSERT INTO `' . $spec['table'] . '` (examiner_id, `' . $spec['column'] . '`) VALUES (?,?)');
+        if (!$stmt) {
+            if ($started) {
+                $conn->rollback();
+            }
+            return false;
+        }
+        foreach ($clean as $examinerId) {
+            $stmt->bind_param('ii', $examinerId, $itemId);
+            if (!$stmt->execute()) {
+                $stmt->close();
+                if ($started) {
+                    $conn->rollback();
+                }
+                return false;
+            }
+        }
+        $stmt->close();
+    }
+    if ($started) {
+        $conn->commit();
+    }
+    return true;
+}
+
+/** @return array{table:string,column:string}|null */
+function examiner_link_spec(string $kind): ?array
+{
+    if ($kind === 'award') {
+        return ['table' => 'badge_examiner_award', 'column' => 'award_id'];
+    }
+    if ($kind === 'proficiency') {
+        return ['table' => 'badge_examiner_proficiency', 'column' => 'proficiency_id'];
+    }
+    return null;
+}
+
 function sync_examiner_awards(mysqli $conn, int $examinerId, array $awardIds): bool
 {
     ensure_examiner_schema($conn);
@@ -1106,6 +1280,9 @@ function render_examiner_eligibility_checklist(
         }
         $label = (string) ($row[$labelKey] ?? '');
         $meta = $metaKey !== '' ? trim((string) ($row[$metaKey] ?? '')) : '';
+        if (array_key_exists('is_active', $row) && (int) $row['is_active'] !== 1) {
+            $label .= ' (inactive)';
+        }
         $checked = in_array($id, $selectedIds, true);
         echo '<label class="form-check">';
         echo '<input class="form-check-input" type="checkbox" name="' . h($fieldName) . '[]" value="' . $id . '"'
