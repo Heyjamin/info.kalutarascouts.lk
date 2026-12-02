@@ -4,13 +4,13 @@
 **Site:** https://info.kalutarascouts.lk  
 **Organization:** Kalutara District Scout Association  
 **Companion app:** Kalutara District Administration Data Center V2.0  
-**Companion site:** https://wdb.kalutarascouts.lk  
+**Companion site (Warrant DB / Leaders app):** https://adm.kalutarascouts.lk (files in `public_html/adm.kalutarascouts.lk`, next to this portal in `public_html/info.kalutarascouts.lk`)  
 **Companion code:** `Kalutara_Scout_Warrant_DB/` (reference only; do not modify unless integrating shared assets)
 
 This portal **manages Scout (student) profiles and programme records**.  
-Leader registration, warrants, and Scout Group master data are owned by the Warrant DB app on the same server. This portal **reads** that schema (see `sql/Leaders_schema.sql`) for staff auth, group pickers, and badge-examiner import.
+Leader registration, warrants, and Scout Group master data are owned by the Warrant DB app (`adm.kalutarascouts.lk`) on the same server. This portal **reads** that schema (see `sql/Leaders_schema.sql`) for staff auth, group pickers, and badge-examiner import.
 
-**Doc version:** 1.1 · **Updated:** 1 December 2026
+**Doc version:** 1.2 · **Updated:** 3 December 2026
 
 ---
 
@@ -20,10 +20,11 @@ Leader registration, warrants, and Scout Group master data are owned by the Warr
 |---------|------------------|----------|
 | Scout (student) profiles, awards, proficiencies, scout PINs, badge examiners (local registry) | **This portal** | `kalutar1_info` |
 | Scout leaders, people, warrants, training | Warrant DB | `kalutar1_wdb` |
-| Scout groups (register, logos, school, reg numbers) | Warrant DB | `kalutar1_wdb` |
+| Scout groups (register, logos, school, reg numbers) | Warrant DB | `kalutar1_wdb` (logo and scarf files in `storage/groups`) |
 | Staff accounts (administrator / operator / viewer) | Warrant DB | `kalutar1_wdb.users` |
 
 **Do not** duplicate leader CRUD or group master CRUD in this portal.  
+**Do not** write to `kalutar1_wdb` except the one warrant photo write-back described in §4.1 (see the exception note there).  
 **Do** read leaders, people, warrants/posts, and groups from `kalutar1_wdb` for dropdowns, labels, examiner candidates, and report context.  
 **Do** write scout youth data and the local examiner registry only into `kalutar1_info`.
 
@@ -47,8 +48,8 @@ Browser  →  info.kalutarascouts.lk
   — see sql/Leaders_schema.sql
         ▲                 ▲
         │                 │
-        │            wdb.kalutarascouts.lk
-        │            (Warrant / Leaders app)
+        │            adm.kalutarascouts.lk
+        │            (Warrant / Leaders app; photos in storage/*)
 ```
 
 | Layer | Path / note |
@@ -76,7 +77,8 @@ $password   = '…';  // same credentials for both DBs
 // Scout / student data (read-write)
 $conn = new mysqli($servername, $username, $password, 'kalutar1_info');
 
-// Leaders + groups + staff accounts (read; staff auth)
+// Leaders + groups + staff accounts (read; staff auth).
+// Exception: one photo write-back (leaders.photo_path) from examiner upload; see §4.1.
 $conn_wdb = new mysqli($servername, $username, $password, 'kalutar1_wdb');
 ```
 
@@ -141,9 +143,10 @@ Canonical reference: **`sql/Leaders_schema.sql`** (Warrant Register tables for `
 | Table | Use in Scout Data Portal |
 |--------|---------------------------|
 | `users` | Staff sign-in (`username`, `password_hash`, `role`, `is_active`, `activated_at`) |
-| `scout_groups` | Group dropdown / labels (`id`, `name`, `registration_number`, `school_or_institute`, `logo_path`, `scarf_path`, `is_active`, …) |
-| `leaders` | Examiner candidate key (`id` → local `badge_examiner.wdb_leader_id`; `person_id`, `registration_number`, `scout_group_id`, `is_active`) |
-| `people` | Name + contact via `leaders.person_id` (`full_name`, `phone`, `email`, `address`) |
+| `scout_groups` | Group dropdown / labels (`id`, `name`, `registration_number`, `school_or_institute`, `logo_path`, `scarf_path`, `is_active`, …). `logo_path` / `scarf_path` are file names in `storage/groups` (§4.1) |
+| `leaders` | Examiner candidate key (`id` → local `badge_examiner.wdb_leader_id`; `person_id`, `registration_number`, `scout_group_id`, `photo_path`, `is_active`). `photo_path` is a file name in `storage/leader-photos` |
+| `people` | Name + contact via `leaders.person_id` (`full_name`, `phone`, `email`, `address`). Profile picture file name in `storage/profiles` when the live schema has a photo column |
+| `users` | Staff sign-in. Profile picture (when the live schema has a photo column) is a file name in `storage/profiles`; if empty, the linked person's profile photo is used (§4.1) |
 | `warrants` | Active warrant number (`warrant_number`, `status = 'active'`, `appointment_post_id`, `scout_group_id`) |
 | `appointment_posts` | Warrant appointment title (e.g. Scout Leader) used for examiner eligibility |
 | `leader_district_appointments` + `district_posts` | Current district posts (retired_on IS NULL) for District Officer / commissioner eligibility |
@@ -167,10 +170,12 @@ Implementation: `includes/examiners.php` (`fetch_wdb_examiner_candidates*`). Eli
 | Table / columns | Purpose |
 |-----------------|---------|
 | `sc_profilepic` | Current scout passport bust photo path (`uploads/scouts/…`) |
-| `badge_examiner` | Local registry of examiners (optional `wdb_leader_id`; `photo_path` local upload or `wdb:…` link) |
-| `badge_examiner_award` | Which award catalogue ids an examiner may pass |
-| `badge_examiner_proficiency` | Which proficiency catalogue ids an examiner may assess |
+| `badge_examiner` | Local registry of examiners (optional `wdb_leader_id`; `photo_path` is a local upload `uploads/examiners/…`, or a warrant file `storage/leader-photos/…` / `storage/profiles/…`, or `wdb:…` which is treated as a warrant file name) |
+| `badge_examiner_award` | Many-to-many: which award catalogue ids an examiner may pass (one award ↔ many examiners, one examiner ↔ many awards) |
+| `badge_examiner_proficiency` | Many-to-many: which proficiency catalogue ids an examiner may assess (one badge ↔ many examiners, one examiner ↔ many badges) |
+| `sc_award.sort_order` / `min_service_months` / `is_active` | Award pathway step (0 = off pathway), Minimum Service Period in months, and active flag. Inactive awards keep their stored step but are ignored by pathway checks (§9.4) |
 | `scoutaward` / `scoutprof` examiner_* | Snapshot of examiner id/name/position/warrant on each pass |
+| Parent id columns | Added nullable, no foreign key, names kept: `scout.section_id`, `scout_section_history.section_id`, `sc_award.section_id`, `sc_profeciency.section_id`, `scoutaward.award_id`, `scoutprof.proficiency_id`. Screens still show the name columns. Junior Scout and Senior Scout point at the Scout section id and keep their own label |
 
 ---
 
@@ -192,11 +197,37 @@ Implementation: `includes/examiners.php` (`fetch_wdb_examiner_candidates*`). Eli
 
 **Layouts**
 
-- **Staff:** fixed purple mast (logo + product name), dark sidebar, scrollable content, footer — professional admin shell.  
+- **Staff:** fixed purple mast (logo + product name, signed-in profile picture or initial), dark sidebar, scrollable content, footer — professional admin shell.  
 - **Auth (staff / scout PIN):** centered brand card with large emblem from `img/favicon/android-chrome-512x512.png`.  
-- **Reports / scout profile:** official brand header/footer (district emblem + SLSA / Kalutara titles); Scout group logo & scarf thumbnails from WDB `scout_groups.logo_path` / `scarf_path`.  
+- **Reports / scout profile:** official brand header/footer (district emblem + SLSA / Kalutara titles); Scout group logo & scarf thumbnails from WDB `scout_groups.logo_path` / `scarf_path`, read from `storage/groups` (§4.1).  
 
 Legacy `Scout Data Portal/*.png` define **fields and flows only**, not colours.
+
+### 4.1 Images from the Warrant site (`adm.kalutarascouts.lk`)
+
+The Warrant site is a sibling folder on the same server: `public_html/adm.kalutarascouts.lk`. Its images are not served to this portal through the public address, because the portal’s image rules only allow its own origin. The portal therefore reads these files from disk and serves them from its own address.
+
+| Picture | Warrant folder | Stored value (example) | Shown where |
+|---------|----------------|------------------------|-------------|
+| Leader / examiner portrait | `storage/leader-photos` | `leaders.photo_path` = `71605e3c0c9e1c5050e1ff0eb44df7f1.png` | Badge examiner list, profile, register form |
+| Profile picture (staff account and people profile) | `storage/profiles` | `users` / `people` photo = `abc.png` | Staff header (mast) avatar; scout / examiner portrait fallback |
+| Group logo and scarf | `storage/groups` | `scout_groups.logo_path` = `group-logo.png` | Scout report and My profile group strip |
+
+**Resolution rules (current build)**
+
+1. A value that is already a portal upload (`uploads/examiners/…`, `uploads/scouts/…`, `uploads/badges/…`, `uploads/awards/…`) is read from this portal’s own `uploads` folder when the file exists.
+2. A value that is a file name, `leader-photos/…`, `profiles/…`, `groups/…`, `storage/…`, `wdb:…`, or a public address on `adm.kalutarascouts.lk` is reduced to the matching `storage/…` path.
+3. The matching file is checked on disk under the sibling folder `adm.kalutarascouts.lk` (or `adm.kalutarascouts.lk/public`, or `WDB_UPLOAD_ROOT` when set). When the file exists, the page links to `pages/WdbPhoto.php?f=storage/…`, which streams the file.
+4. When the file is not found on this server, the public address `https://adm.kalutarascouts.lk/storage/…` is used as a fallback.
+5. Only `jpg`, `jpeg`, `png`, `gif`, and `webp` names are accepted. Paths with `..`, other hosts, or PHP files are refused.
+
+**Signed-in staff profile picture from Microsoft 365 (Microsoft Graph):** when `MS_TENANT_ID`, `MS_CLIENT_ID`, and `MS_CERT_PATH` (plus `MS_CERT_KEY_PATH` unless the key is in the same PEM) are set in `.env`, the header picture is the staff member’s Microsoft 365 photo, found by the staff email in `kalutar1_wdb.users.email`. The portal signs in to Graph as the Entra application with its certificate (client credentials with a signed assertion; no client secret, no SMTP) and calls `GET /users/{email}/photo/$value`. If the address is an alias, it looks the user up by `mail`. The application needs the `User.Read.All` application permission with admin consent (`Mail.Send` alone does not allow reading photos). The PEM files stay outside `public_html`. `pages/AdminPhoto.php` serves the picture from the portal’s own address and caches it on disk (`MS_PHOTO_CACHE_DIR`, default the system temp folder): 24 hours for a photo, 1 hour for “no photo”, 10 minutes after a Graph error. When Graph has no picture, the warrant profile picture below is used. Code: `includes/msgraph.php`.
+
+**Warrant profile picture fallback:** at sign-in the portal reads the user’s photo column from `kalutar1_wdb.users` when present (email is used to find the matching `people` row when the user row has no link). The picture is cached in the session as `staff_photo` and shown from `storage/profiles`. If there is no picture, the header shows the first letter of the name.
+
+**Examiner portrait order:** local upload (when the file exists) → live `leaders.photo_path` in `storage/leader-photos` → live `people` profile photo in `storage/profiles` → stored value. A manual examiner with no photo gets an upload field. An upload is saved locally, copied to `storage/leader-photos` on this server when the sibling folder exists, and written to `leaders.photo_path` for a linked warrant leader.
+
+**Exception to the read-only rule:** the photo write-back above is the only write to `kalutar1_wdb` (an `UPDATE` on `leaders.photo_path`). It is attempted on upload; if it fails, the upload is still saved and the page reports that the warrant registry was not updated. This needs an explicit owner decision because §3.1 and FR-42/FR-43 in `SRS.md` say the portal never writes to `kalutar1_wdb`.
 
 ---
 
@@ -272,11 +303,14 @@ Research inputs: SLSA Youth Programme 2021 (sections + progressive awards), Scou
 | Guardians | Manage `scout_guardian` (primary + emergency) |
 | Scout passport photo | Upload on register/edit; stored in `sc_profilepic`; shown on Scout Profile Report / My profile |
 | Award / proficiency catalogs | `sc_award` / `sc_profeciency` |
-| Badge examiners | Register from WDB leaders mapping or manual form; edit contacts; set award and proficiency eligibility separately; manual photo upload or WDB `leaders.photo_path` link |
+| Badge examiners | Register from WDB leaders mapping or manual form; edit contacts; set award and proficiency eligibility separately (many-to-many junction tables); keyword search; portrait from the warrant folders (§4.1) or a manual upload |
+| Award pathway | Administrator sets each award’s pathway step per scout section (`sort_order`, 0 = off pathway) and its Minimum Service Period in months; see §9.4 |
+| System integrity | Administrator-only page that fills blank values from data the portal already holds; see §9.5 |
+| Keyword search | Opt-in search box on Award catalogue, Proficiencies, Badge examiners, and Events tables (`data-ks-search="1"`) |
 | Assign award / proficiency | Insert earned rows with required examiner eligible for that badge only; age string `Y Years M Months D Days` |
 | Scout report | By reg no; full-width web view; A4 print/PDF with official district brand header/footer, group logo + scarf from WDB, multi-page flow (natural breaks only), examiner + camping nights. Awards/proficiencies shown in tables only |
 | Issue / reset scout PIN | Admin/operator; show once |
-| Leaders / groups manage | **Link out** to `https://wdb.kalutarascouts.lk` (CRUD stays in WDB) |
+| Leaders / groups manage | **Link out** to `https://adm.kalutarascouts.lk` (CRUD stays in the Warrant app) |
 
 ### 6.3 Staff — professional (added)
 
@@ -426,8 +460,25 @@ Junior/Senior labels are retired for new data (map historically into Scout/`SC` 
 
 - Personal names and postal addresses are shown in uppercase on every screen. Form fields for a name or an address turn typed text into uppercase, and a save stores that uppercase value. Records already stored in mixed case stay as they are in the database and are uppercased only for display. The empty-address default is `TO BE CONFIRMED`.  
 - Age-at-award: compute from `sc_DOB` + completion date; display `Y Years M Months D Days` (fix legacy `Monts`).  
-- Badge images: serve `sc_AwardPic` / `ProficiencyPic` paths from a public `IMG/` (or migrate assets).  
+- Badge images: `sc_AwardPic` / `ProficiencyPic` are portal uploads under `uploads/awards/` and `uploads/badges/`, served through `badge_web_url()` only when the file exists on this server.  
+- Warrant images (leader, profile, and group pictures) are read from the warrant folders in §4.1. Missing images show a text placeholder; they never break the page.  
 - Never write to `kalutar1_wdb` from this portal in v1.
+
+### 9.4 Award pathway
+
+- Each award in a section has a pathway step (`sc_award.sort_order`). Step **0** means the award is off the pathway and may be awarded without a sequence check.
+- Steps 1 and up are a required order for scouts in that section. A scout must already hold every earlier active step, in order, and each earlier award’s Minimum Service Period (`min_service_months`) must have passed before the next step is awarded. Steps cannot be skipped.
+- A scout who is not on the path gets a **Not on the award pathway** error on the Assign award page. The error names the next award on the pathway.
+- An inactive award (`is_active = 0`) is ignored by pathway checks. Its step number is kept but not used, so a new award can take that number when a new syllabus starts.
+- Reactivating an award is refused when its step is already used by another active award in the same section.
+
+### 9.5 System integrity (administrator)
+
+- Only administrators can run **System integrity** (`pages/Integrity.php`, sidebar under Administration). The run uses CSRF and Turnstile action `system-integrity`, and writes an activity log entry `system.integrity`.
+- The run fills **blank** values only, from data the portal already has. It never overwrites a value that is filled, never deletes a row, and does not change PIN, consent, staff notes, blood group, allergies, NIC, investiture, or pathway step numbers.
+- Examples of fills: award and proficiency `age` and `age_years` from the completion date and the scout’s birthday; `scout.wdb_group_id` from a unique group name or the group number in the register number; `section_id` and other parent ids; examiner details and photo paths from the live warrant leader; event nights; guardian phone `000000000` and address `TO BE CONFIRMED` when blank.
+- Ambiguous matches are listed for a person to check, not guessed. The page shows the count of rows changed and the list of notes, capped at 25 shown per step, with the full total stated.
+- The integrity run only **reads** the warrant database. Photo copying is a separate path (§4.1).
 
 ---
 
@@ -438,7 +489,8 @@ Junior/Senior labels are retired for new data (map historically into Scout/`SC` 
 - Staff session cannot use scout PIN routes as a shortcut without role checks.  
 - Secrets (DB passwords, optional `PIN_ENCRYPTION_KEY`) in server env / untracked config — not in git.  
 - Prepared statements everywhere; htmlspecialchars on output.  
-- Cloudflare Turnstile + CSRF (`form_guard`) on staff state-changing forms (login, examiners, assigns) and scout PIN where configured.  
+- Cloudflare Turnstile + CSRF (`form_guard`) on staff state-changing forms (login, examiners, assigns, integrity run) and scout PIN where configured.  
+- Warrant image serving (`pages/WdbPhoto.php`) requires a signed-in staff or scout session. It accepts only a `storage/<folder>/<name>` path inside the warrant site (in use: `leader-photos`, `profiles`, `groups`) with a name ending in `jpg`, `jpeg`, `png`, `gif`, or `webp`. It refuses `..`, other hosts, and any other extension, and sends `nosniff`.  
 - Content-Security-Policy allows `'self'`, Cloudflare Turnstile, jQuery, Google Fonts, and `cdn.jsdelivr.net` (Tom Select / Chart.js fallback). Chart.js is also vendored at `js/vendor/chart.umd.min.js`.
 
 ---
@@ -451,8 +503,13 @@ Junior/Senior labels are retired for new data (map historically into Scout/`SC` 
 4. Run `sql/kalutar1_info.sql` on **`kalutar1_info` only** (drops leader/staff tables; adds youth feature schema). **Do not run against `kalutar1_wdb`.**  
 5. Align UI with WDB theme assets.  
 6. Verify: staff login with a WDB administrator account; group dropdown lists WDB groups; badge examiners import maps per `sql/Leaders_schema.sql`; scout PIN opens only that scout’s report.  
-7. Leave leader **CRUD** on `https://wdb.kalutarascouts.lk`.  
+7. Leave leader **CRUD** on `https://adm.kalutarascouts.lk`.
 8. Confirm `SHOW TABLES` in `kalutar1_info` no longer lists `users`, `sc_master`, `sc_grouplist`.
+9. Deploy `pages/WdbPhoto.php` and the updated `includes/examiners.php` with the portal. Keep `public_html/adm.kalutarascouts.lk` in the same parent folder as `public_html/info.kalutarascouts.lk`, or set `WDB_UPLOAD_ROOT` to the warrant site root, so warrant images can be read from disk (§4.1).
+10. Check that `storage/leader-photos`, `storage/profiles`, and `storage/groups` under the warrant site are readable by the web server user.
+11. Run **System integrity** once as an administrator and review the listed notes (§9.5). Run `sql/kalutar1_info.sql` on `kalutar1_info` first if the parent id columns and junction tables are not yet present.
+12. Sign in as staff and confirm: header profile picture, a badge examiner portrait, and a scout report group logo and scarf all load.
+13. For Microsoft 365 profile pictures: register the certificate on the Entra application, grant `User.Read.All` (application) with admin consent, store the PEM files outside `public_html`, and set `MS_TENANT_ID`, `MS_CLIENT_ID`, `MS_CERT_PATH`, and `MS_CERT_KEY_PATH` in `.env` (see `.env.example`). Deploy `includes/msgraph.php` and `pages/AdminPhoto.php`.
 
 ---
 
@@ -463,7 +520,12 @@ Junior/Senior labels are retired for new data (map historically into Scout/`SC` 
 | `SRS.md` | Software requirements (what the portal must do) |
 | `sql/Leaders_schema.sql` | Warrant DB table reference for read-bind / examiner mapping |
 | `sql/kalutar1_info.sql` | Scout youth schema dump for this portal |
-| `includes/examiners.php` | Examiner schema ensure + WDB candidate fetch |
+| `includes/examiners.php` | Examiner schema ensure, WDB candidate fetch, warrant image resolution (`wdb_media_url`, `wdb_profile_media_url`, `wdb_group_media_url`, `warrant_photo_public_url`), staff profile picture |
+| `includes/integrity.php` | System integrity run (`run_system_integrity`) and default values |
+| `includes/programme.php` | Award pathway checks (`section_pathway_awards`, `award_sequence_error`), portrait and badge URLs |
+| `pages/WdbPhoto.php` | Streams warrant images (`storage/…`) from the sibling site folder to signed-in users |
+| `pages/Integrity.php` | Administrator System integrity page |
+| `components/HeaderNav.php` | Staff mast, sidebar, and profile picture |
 | `js/portal-calendar.js` | Membership calendar (month/year pickers + event flags) |
 | `js/vendor/chart.umd.min.js` | Local Chart.js for dashboard analytics |
 | `Kalutara_Scout_Warrant_DB/README.md` | Hosting, roles, PIN behaviour |
@@ -482,7 +544,19 @@ The Scout Data Portal is the **youth scout membership system**:
 
 1. **Branded** as Kalutara District Data Centre (purple/gold).  
 2. **Authenticates staff like** the Warrant app (`kalutar1_wdb.users` + Argon2id/password_verify).  
-3. **Reads groups and leader/warrant context from** `kalutar1_wdb` using `sql/Leaders_schema.sql` — **never writes WDB**.  
+3. **Reads groups and leader/warrant context from** `kalutar1_wdb` using `sql/Leaders_schema.sql`. The only write is the warrant photo write-back in §4.1, which needs an owner decision (see the exception note).  
 4. **Stores youth + local examiner data in** `kalutar1_info` (run `sql/kalutar1_info.sql` to update).  
 5. **Lets each scout sign in** with registration number + admin-issued PIN.  
-6. **Programme features:** awards/proficiencies with required examiners, events/attendance, guardians/consent/lifecycle, audit logs, analytics dashboard + membership calendar.
+6. **Programme features:** awards/proficiencies with required examiners, award pathways with step and service-period checks, events/attendance, guardians/consent/lifecycle, audit logs, analytics dashboard + membership calendar.
+7. **Maintenance:** System integrity fills blanks from existing data for administrators; names and addresses display in uppercase.
+8. **Images:** portraits, profile pictures, and group logos are read from the warrant site folders on this server (§4.1).
+
+---
+
+## 14. Version history
+
+| Version | Date | Changes |
+|---------|------|---------|
+| 1.0 | Initial | Dual-DB portal, staff auth against WDB, scout records, awards, proficiencies, report, PIN access |
+| 1.1 | 1 December 2026 | Keyword search; award pathway configuration and enforcement; Minimum Service Period; inactive awards; many-to-many examiner links; examiner form layout; warrant photo display and upload; System integrity build; parent id columns |
+| 1.2 | 3 December 2026 | Uppercase names and addresses (forms save uppercase, existing rows display uppercase); integrity default address `TO BE CONFIRMED`; warrant images served from `storage/leader-photos`, `storage/profiles`, `storage/groups` on this server; staff profile picture in the header; `pages/WdbPhoto.php`; Companion site references changed to `adm.kalutarascouts.lk`; Microsoft 365 staff profile picture by email through Microsoft Graph with an application certificate (`includes/msgraph.php`, `pages/AdminPhoto.php`) |

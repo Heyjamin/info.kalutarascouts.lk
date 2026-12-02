@@ -23,6 +23,23 @@ if ($isStaff && function_exists('wdb_profile_media_url')) {
     }
     $staffPhotoUrl = wdb_profile_media_url((string) ($_SESSION['staff_photo'] ?? ''));
 }
+// Microsoft 365 picture by staff email (Graph, app certificate). Checked once per session.
+if ($isStaff && function_exists('graph_enabled') && graph_enabled()) {
+    if (!isset($_SESSION['staff_email']) && isset($conn_wdb) && $conn_wdb instanceof mysqli && function_exists('fetch_staff_email')) {
+        $_SESSION['staff_email'] = fetch_staff_email($conn_wdb, (int) ($_SESSION['user_id'] ?? 0));
+    }
+    $staffEmail = trim((string) ($_SESSION['staff_email'] ?? ''));
+    if ($staffEmail !== '') {
+        if (($_SESSION['staff_graph_photo'] ?? '') !== '1' && time() - (int) ($_SESSION['staff_graph_checked'] ?? 0) > 600) {
+            $_SESSION['staff_graph_photo'] = graph_cached_photo($staffEmail) !== null ? '1' : '0';
+            $_SESSION['staff_graph_checked'] = time();
+        }
+        if ($_SESSION['staff_graph_photo'] === '1') {
+            $staffPhotoUrl = portal_url('pages/AdminPhoto.php');
+        }
+    }
+    unset($staffEmail);
+}
 
 $pageTitles = [
     '/' => 'Dashboard',

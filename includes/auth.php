@@ -110,6 +110,10 @@ function staff_attempt(mysqli $conn_wdb, string $username, string $password): bo
         ? fetch_staff_photo_path($conn_wdb, (int) $id)
         : '';
     $_SESSION['staff_photo_folder'] = 'profiles';
+    unset($_SESSION['staff_graph_photo'], $_SESSION['staff_graph_checked']);
+    $_SESSION['staff_email'] = function_exists('fetch_staff_email')
+        ? fetch_staff_email($conn_wdb, (int) $id)
+        : '';
     csrf_token();
     global $conn;
     if (isset($conn) && $conn instanceof mysqli && function_exists('log_portal_login')) {
