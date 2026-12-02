@@ -9,6 +9,21 @@ function h($value)
     return htmlspecialchars((string) $value, ENT_QUOTES, 'UTF-8');
 }
 
+/** Uppercase a name or address for display and for values saved from forms. */
+function upper_text($value): string
+{
+    $value = trim((string) $value);
+    if ($value === '') {
+        return '';
+    }
+    return mb_strtoupper($value, 'UTF-8');
+}
+
+function h_upper($value): string
+{
+    return h(upper_text($value));
+}
+
 function current_username()
 {
     $name = trim((string) ($_SESSION['username'] ?? ''));
@@ -539,6 +554,9 @@ function ensure_portal_schema(mysqli $conn)
     if (function_exists('ensure_events_schema')) {
         ensure_events_schema($conn);
     }
+    if (function_exists('ensure_integrity_schema')) {
+        ensure_integrity_schema($conn);
+    }
 }
 
 function portal_shell_start(string $title, string $base = '../', array $extraCss = [])
@@ -561,3 +579,4 @@ function portal_shell_end(string $base = '../')
 require_once __DIR__ . '/programme.php';
 require_once __DIR__ . '/examiners.php';
 require_once __DIR__ . '/events.php';
+require_once __DIR__ . '/integrity.php';

@@ -113,7 +113,7 @@ function upsert_event(mysqli $conn, array $data, string $by): array
 {
     ensure_events_schema($conn);
     $id = (int) ($data['id'] ?? 0);
-    $title = substr(trim((string) ($data['title'] ?? '')), 0, 200);
+    $title = substr(upper_text((string) ($data['title'] ?? '')), 0, 200);
     $venue = substr(trim((string) ($data['location'] ?? '')), 0, 200);
     $desc = trim((string) ($data['description'] ?? ''));
     $from = (string) ($data['starts_on'] ?? '');
@@ -285,7 +285,7 @@ function parse_guardians_from_post(): array
         if (!is_array($row)) {
             continue;
         }
-        $name = sanitize_string((string) ($row['full_name'] ?? ''), 150);
+        $name = upper_text(sanitize_string((string) ($row['full_name'] ?? ''), 150));
         if ($name === '') {
             continue;
         }
@@ -300,7 +300,7 @@ function parse_guardians_from_post(): array
             $valid = filter_var($emailRaw, FILTER_VALIDATE_EMAIL);
             $email = $valid ? substr($valid, 0, 150) : '';
         }
-        $address = sanitize_string((string) ($row['address'] ?? ''), 255);
+        $address = upper_text(sanitize_string((string) ($row['address'] ?? ''), 255));
         $isPrimary = !empty($row['is_primary']) ? 1 : 0;
         $isEmergency = !empty($row['is_emergency']) ? 1 : 0;
         if ($isPrimary) {
@@ -351,6 +351,15 @@ function sync_scout_guardians(mysqli $conn, string $reg, array $guardians): bool
     if (!$guardians) {
         return true;
     }
+    $scoutAddress = '';
+    $addr = $conn->prepare('SELECT sc_Address FROM scout WHERE sc_RegNo = ? LIMIT 1');
+    if ($addr) {
+        $addr->bind_param('s', $reg);
+        $addr->execute();
+        $addrRow = $addr->get_result()->fetch_assoc();
+        $addr->close();
+        $scoutAddress = trim((string) ($addrRow['sc_Address'] ?? ''));
+    }
     $ins = $conn->prepare('INSERT INTO scout_guardian
         (sc_RegNo, full_name, relation, phone, email, address, is_primary, is_emergency)
         VALUES (?,?,?,?,?,?,?,?)');
@@ -358,14 +367,14 @@ function sync_scout_guardians(mysqli $conn, string $reg, array $guardians): bool
         return false;
     }
     foreach ($guardians as $g) {
-        $name = substr(trim((string) ($g['full_name'] ?? '')), 0, 150);
+        $name = substr(upper_text((string) ($g['full_name'] ?? '')), 0, 150);
         if ($name === '') {
             continue;
         }
         $relation = substr(trim((string) ($g['relation'] ?? 'Parent')), 0, 80);
-        $phone = substr(trim((string) ($g['phone'] ?? '')), 0, 20);
+        $phone = substr(integrity_phone_default((string) ($g['phone'] ?? '')), 0, 20);
         $email = substr(trim((string) ($g['email'] ?? '')), 0, 150);
-        $address = substr(trim((string) ($g['address'] ?? '')), 0, 255);
+        $address = substr(upper_text(integrity_address_default((string) ($g['address'] ?? ''), $scoutAddress)), 0, 255);
         $isPrimary = !empty($g['is_primary']) ? 1 : 0;
         $isEmergency = !empty($g['is_emergency']) ? 1 : 0;
         $ins->bind_param('ssssssii', $reg, $name, $relation, $phone, $email, $address, $isPrimary, $isEmergency);
@@ -408,7 +417,7 @@ function render_guardian_form_fields(array $guardians, string $heading = 'Guardi
         echo '<div class="guardian-card row g-3">';
         echo '<div class="col-12"><strong class="guardian-card-title">Guardian ' . ($n + 1) . '</strong></div>';
         echo '<div class="col-md-6"><label class="form-label">Full name</label>';
-        echo '<input class="form-control" name="guardian[' . $n . '][full_name]" value="' . h($name) . '" maxlength="150"></div>';
+        echo '<input class="form-control ks-upper" name="guardian[' . $n . '][full_name]" value="' . h_upper($name) . '" maxlength="150"></div>';
         echo '<div class="col-md-6"><label class="form-label">Relation</label>';
         echo '<select class="form-select" name="guardian[' . $n . '][relation]">';
         $found = false;
@@ -428,7 +437,7 @@ function render_guardian_form_fields(array $guardians, string $heading = 'Guardi
         echo '<div class="col-md-4"><label class="form-label">Email</label>';
         echo '<input type="email" class="form-control" name="guardian[' . $n . '][email]" value="' . h($email) . '" maxlength="150"></div>';
         echo '<div class="col-md-4"><label class="form-label">Address</label>';
-        echo '<input class="form-control" name="guardian[' . $n . '][address]" value="' . h($address) . '" maxlength="255"></div>';
+        echo '<input class="form-control ks-upper" name="guardian[' . $n . '][address]" value="' . h_upper($address) . '" maxlength="255"></div>';
         echo '<div class="col-md-6"><label class="form-check">';
         echo '<input class="form-check-input" type="checkbox" name="guardian[' . $n . '][is_primary]" value="1"' . ($isPrimary ? ' checked' : '') . '>';
         echo '<span class="form-check-label">Primary guardian</span></label></div>';
@@ -522,7 +531,7 @@ function fetch_active_scout_options(mysqli $conn, int $limit = 2000): array
         return $rows;
     }
     while ($row = $res->fetch_assoc()) {
-        $name = trim(($row['sc_firstName'] ?? '') . ' ' . ($row['sc_lastName'] ?? ''));
+        $name = upper_text(($row['sc_firstName'] ?? '') . ' ' . ($row['sc_lastName'] ?? ''));
         $reg = (string) ($row['sc_RegNo'] ?? '');
         $rows[] = [
             'sc_RegNo' => $reg,
@@ -561,7 +570,7 @@ function render_scout_events_section(array $events, int $totalNights = 0, bool $
         $nights = (int) ($ev['nights_camped'] ?? 0);
         $eventId = (int) ($ev['event_id'] ?? 0);
         echo '<tr>';
-        echo '<td>' . h($title);
+        echo '<td>' . h_upper($title);
         if ($loc !== '') {
             echo '<div class="hint">' . h($loc) . '</div>';
         }

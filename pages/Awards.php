@@ -51,7 +51,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['save_award'])) {
         $error = $guardError ?? 'Security check failed.';
     } else {
         $form['sca_Id'] = request_int('sca_Id', 0);
-        $form['sca_Name'] = request_string('sca_Name', 200);
+        $form['sca_Name'] = upper_text(request_string('sca_Name', 200));
         $form['sca_Description'] = request_string('sca_Description', 200);
         $form['section_name'] = request_string('section_name', 50);
         $form['sc_AwardPic'] = request_string('current_pic', 200);
@@ -243,7 +243,7 @@ if ($res) {
             <div class="row g-3">
                 <div class="col-md-6">
                     <label class="form-label" for="sca_Name">Name *</label>
-                    <input class="form-control" id="sca_Name" name="sca_Name" value="<?php echo h($form['sca_Name']); ?>" required>
+                    <input class="form-control ks-upper" id="sca_Name" name="sca_Name" value="<?php echo h_upper($form['sca_Name']); ?>" required>
                 </div>
                 <div class="col-md-6">
                     <label class="form-label" for="award_section">Section *</label>
@@ -346,7 +346,7 @@ if ($res) {
                 <tr>
                     <td class="thumb-cell no-export"><?php echo badge_img_html($row['sc_AwardPic'] ?? '', $row['sca_Name']); ?></td>
                     <td>
-                        <strong><?php echo h($row['sca_Name']); ?></strong>
+                        <strong><?php echo h_upper($row['sca_Name']); ?></strong>
                         <?php if (!empty($row['sca_Description'])): ?><div class="hint"><?php echo h($row['sca_Description']); ?></div><?php endif; ?>
                     </td>
                     <td><span class="pill"><?php echo h($row['section_name'] ?? ''); ?></span></td>
@@ -407,14 +407,14 @@ if ($res) {
                     <?php endif; ?>
                         <tr>
                             <td>
-                                <?php echo h($row['sca_Name']); ?>
+                                <?php echo h_upper($row['sca_Name']); ?>
                                 <?php if ((int) ($row['is_active'] ?? 1) !== 1): ?><div class="hint">Inactive. This step is not used and can be given to an active award.</div><?php endif; ?>
                             </td>
                             <td>
-                                <input class="form-control order-input" type="number" name="award_order[<?php echo (int) $row['sca_Id']; ?>]" min="0" max="999" step="1" value="<?php echo (int) ($row['sort_order'] ?? 0); ?>" required aria-label="Pathway step for <?php echo h($row['sca_Name']); ?>">
+                                <input class="form-control order-input" type="number" name="award_order[<?php echo (int) $row['sca_Id']; ?>]" min="0" max="999" step="1" value="<?php echo (int) ($row['sort_order'] ?? 0); ?>" required aria-label="Pathway step for <?php echo h_upper($row['sca_Name']); ?>">
                             </td>
                             <td>
-                                <input class="form-control order-input" type="number" name="award_service[<?php echo (int) $row['sca_Id']; ?>]" min="0" max="240" step="1" value="<?php echo (int) ($row['min_service_months'] ?? 0); ?>" required aria-label="Minimum service period for <?php echo h($row['sca_Name']); ?>">
+                                <input class="form-control order-input" type="number" name="award_service[<?php echo (int) $row['sca_Id']; ?>]" min="0" max="240" step="1" value="<?php echo (int) ($row['min_service_months'] ?? 0); ?>" required aria-label="Minimum service period for <?php echo h_upper($row['sca_Name']); ?>">
                             </td>
                         </tr>
                     <?php endforeach; ?>

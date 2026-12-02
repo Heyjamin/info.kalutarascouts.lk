@@ -275,6 +275,13 @@ body.is-staff .shell {
   font-weight: 700;
   font-size: 0.78rem;
   flex: none;
+  overflow: hidden;
+}
+.mast-avatar img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
 }
 .mast-profile-meta {
   display: none;
@@ -746,6 +753,9 @@ body.is-auth {
   letter-spacing: 0.01em;
   color: var(--ink);
   margin-bottom: 0.32rem;
+}
+.ks-upper {
+  text-transform: uppercase;
 }
 .form-control, .form-select, textarea.form-control {
   min-height: 2.55rem;

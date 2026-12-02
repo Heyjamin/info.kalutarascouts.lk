@@ -51,10 +51,10 @@ $wdbGroup = $groupId > 0 ? fetch_wdb_group($conn_wdb, $groupId) : null;
         <section class="report-section report-identity">
             <div class="report-identity-top">
                 <div class="report-portrait">
-                    <?php echo portrait_img_html($scoutPhotoPath, trim(($scout['sc_firstName'] ?? '') . ' ' . ($scout['sc_lastName'] ?? '')), 'portrait-bust'); ?>
+                    <?php echo portrait_img_html($scoutPhotoPath, upper_text(($scout['sc_firstName'] ?? '') . ' ' . ($scout['sc_lastName'] ?? '')), 'portrait-bust'); ?>
                 </div>
                 <div class="report-identity-main">
-                    <h1><?php echo h(trim(($scout['sc_firstName'] ?? '') . ' ' . ($scout['sc_lastName'] ?? ''))); ?></h1>
+                    <h1><?php echo h_upper(($scout['sc_firstName'] ?? '') . ' ' . ($scout['sc_lastName'] ?? '')); ?></h1>
                     <p class="report-identity-line">
                         <span class="report-pill"><?php echo h($scout['sc_RegNo']); ?></span>
                         <?php if (!empty($scout['sc_Section'])): ?><span class="report-pill"><?php echo h($scout['sc_Section']); ?></span><?php endif; ?>
@@ -67,7 +67,7 @@ $wdbGroup = $groupId > 0 ? fetch_wdb_group($conn_wdb, $groupId) : null;
                 $metaBits = [
                     'Date of birth' => fmt_date($scout['sc_DOB'] ?? ''),
                     'Joined' => fmt_date($scout['sc_JoinDate'] ?? ''),
-                    'Highest award' => (string) ($scout['sc_highestAwd'] ?? ''),
+                    'Highest award' => upper_text($scout['sc_highestAwd'] ?? ''),
                     'Camping nights' => (string) (int) $totalNights,
                 ];
                 foreach ($metaBits as $label => $value):

@@ -424,7 +424,7 @@ Junior/Senior labels are retired for new data (map historically into Scout/`SC` 
 
 ### 9.3 Other rules
 
-- Uppercase personal names/addresses where WDB does for leaders; for youth scouts follow existing `kalutar1_info` data conventions unless product asks to match WDB uppercase.  
+- Personal names and postal addresses are shown in uppercase on every screen. Form fields for a name or an address turn typed text into uppercase, and a save stores that uppercase value. Records already stored in mixed case stay as they are in the database and are uppercased only for display. The empty-address default is `TO BE CONFIRMED`.  
 - Age-at-award: compute from `sc_DOB` + completion date; display `Y Years M Months D Days` (fix legacy `Monts`).  
 - Badge images: serve `sc_AwardPic` / `ProficiencyPic` paths from a public `IMG/` (or migrate assets).  
 - Never write to `kalutar1_wdb` from this portal in v1.

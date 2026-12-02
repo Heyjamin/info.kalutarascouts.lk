@@ -120,8 +120,8 @@ function render_scout_group_brand_strip(?array $group): void
     $reg = trim((string) ($group['reg'] ?? ''));
     $logoPath = trim((string) ($group['logo_path'] ?? ''));
     $scarfPath = trim((string) ($group['scarf_path'] ?? ''));
-    $logoUrl = ($logoPath !== '' && function_exists('wdb_media_url')) ? wdb_media_url($logoPath) : '';
-    $scarfUrl = ($scarfPath !== '' && function_exists('wdb_media_url')) ? wdb_media_url($scarfPath) : '';
+    $logoUrl = ($logoPath !== '' && function_exists('wdb_group_media_url')) ? wdb_group_media_url($logoPath) : '';
+    $scarfUrl = ($scarfPath !== '' && function_exists('wdb_group_media_url')) ? wdb_group_media_url($scarfPath) : '';
     if ($name === '' && $logoUrl === '' && $scarfUrl === '') {
         return;
     }

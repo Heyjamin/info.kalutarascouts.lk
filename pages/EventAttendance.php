@@ -73,7 +73,7 @@ $defaultNights = ((int) ($event['is_night_stay'] ?? 0) === 1) ? (int) ($event['n
 <div class="container my-4">
     <div class="ks-page-head">
         <div>
-            <h2><?php echo h($event['title']); ?></h2>
+            <h2><?php echo h_upper($event['title']); ?></h2>
             <p class="lede">
                 Add scouts who took part — their profile will list this event.
                 <?php echo h(fmt_date($event['starts_on'])); ?>
@@ -148,7 +148,7 @@ $defaultNights = ((int) ($event['is_night_stay'] ?? 0) === 1) ? (int) ($event['n
             <?php foreach ($attendance as $row): ?>
                 <tr>
                     <td><?php echo h($row['sc_RegNo']); ?></td>
-                    <td><?php echo h(trim(($row['sc_firstName'] ?? '') . ' ' . ($row['sc_lastName'] ?? ''))); ?></td>
+                    <td><?php echo h_upper(trim(($row['sc_firstName'] ?? '') . ' ' . ($row['sc_lastName'] ?? ''))); ?></td>
                     <td><?php echo h($row['sc_Section'] ?? ''); ?></td>
                     <td><?php echo h($row['sc_Group'] ?? ''); ?></td>
                     <td><?php echo h(ucfirst((string) $row['status'])); ?></td>

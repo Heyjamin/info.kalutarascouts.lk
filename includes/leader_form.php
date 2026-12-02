@@ -20,6 +20,9 @@ function leader_input_from_post()
     foreach ($fields as $f) {
         $in[$f] = trim($_POST[$f] ?? '');
     }
+    foreach (['scm_firstName', 'scm_lastName', 'scm_Address'] as $upperField) {
+        $in[$upperField] = upper_text($in[$upperField]);
+    }
     if ($in['scm_Section'] === '') {
         $in['scm_Section'] = 'Administration';
     }
@@ -124,14 +127,14 @@ function render_leader_fields(array $in, array $errors, array $positions, array 
     ?>
     <div class="mb-2">
         <label for="scm_firstName">First Name</label>
-        <input type="text" name="scm_firstName" id="scm_firstName" class="form-control"
-            value="<?php echo h($in['scm_firstName']); ?>" required>
+        <input type="text" name="scm_firstName" id="scm_firstName" class="form-control ks-upper"
+            value="<?php echo h_upper($in['scm_firstName']); ?>" required>
         <?php leader_error($errors, 'scm_firstName'); ?>
     </div>
     <div class="mb-2">
         <label for="scm_lastName">Last Name</label>
-        <input type="text" name="scm_lastName" id="scm_lastName" class="form-control"
-            value="<?php echo h($in['scm_lastName']); ?>" required>
+        <input type="text" name="scm_lastName" id="scm_lastName" class="form-control ks-upper"
+            value="<?php echo h_upper($in['scm_lastName']); ?>" required>
         <?php leader_error($errors, 'scm_lastName'); ?>
     </div>
     <div class="mb-2">
@@ -149,7 +152,7 @@ function render_leader_fields(array $in, array $errors, array $positions, array 
     <div class="mb-2">
         <label for="scm_Address">Address (optional)</label>
         <textarea name="scm_Address" id="scm_Address" rows="2"
-            class="form-control"><?php echo h($in['scm_Address']); ?></textarea>
+            class="form-control ks-upper"><?php echo h_upper($in['scm_Address']); ?></textarea>
     </div>
     <div class="mb-2">
         <label for="scm_DOB">Date of Birth (optional)</label>

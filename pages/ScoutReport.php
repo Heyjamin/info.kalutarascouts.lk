@@ -126,7 +126,7 @@ foreach ($scoutEvents as $se) {
                                     continue;
                                 } ?>
                                 <option value="<?php echo (int) $ev['id']; ?>">
-                                    <?php echo h($ev['title'] . ' · ' . fmt_date($ev['starts_on'] ?? '')); ?>
+                                    <?php echo h(upper_text($ev['title'] ?? '') . ' · ' . fmt_date($ev['starts_on'] ?? '')); ?>
                                 </option>
                             <?php endforeach; ?>
                         </select>
@@ -165,10 +165,10 @@ foreach ($scoutEvents as $se) {
             <section class="report-section report-identity">
                 <div class="report-identity-top">
                     <div class="report-portrait">
-                        <?php echo portrait_img_html($scoutPhotoPath, trim(($scout['sc_firstName'] ?? '') . ' ' . ($scout['sc_lastName'] ?? '')), 'portrait-bust'); ?>
+                        <?php echo portrait_img_html($scoutPhotoPath, upper_text(($scout['sc_firstName'] ?? '') . ' ' . ($scout['sc_lastName'] ?? '')), 'portrait-bust'); ?>
                     </div>
                     <div class="report-identity-main">
-                        <h1><?php echo h(trim(($scout['sc_firstName'] ?? '') . ' ' . ($scout['sc_lastName'] ?? ''))); ?></h1>
+                        <h1><?php echo h_upper(($scout['sc_firstName'] ?? '') . ' ' . ($scout['sc_lastName'] ?? '')); ?></h1>
                         <p class="report-identity-line">
                             <span class="report-pill"><?php echo h($scout['sc_RegNo']); ?></span>
                             <?php if (!empty($scout['sc_Section'])): ?><span class="report-pill"><?php echo h($scout['sc_Section']); ?></span><?php endif; ?>
@@ -184,7 +184,7 @@ foreach ($scoutEvents as $se) {
                         'Joined' => fmt_date($scout['sc_JoinDate'] ?? ''),
                         'Phone' => (string) ($scout['sc_Telephone'] ?? ''),
                         'Email' => (string) ($scout['sc_Email'] ?? ''),
-                        'Highest award' => (string) ($scout['sc_highestAwd'] ?? ''),
+                        'Highest award' => upper_text($scout['sc_highestAwd'] ?? ''),
                         'Camping nights' => (string) (int) $totalNights,
                     ];
                     if (!empty($scout['membership_status'])) {
@@ -200,7 +200,7 @@ foreach ($scoutEvents as $se) {
                 <?php if (!empty($scout['sc_Address'])): ?>
                     <div class="report-address">
                         <span>Address</span>
-                        <p><?php echo nl2br(h($scout['sc_Address'])); ?></p>
+                        <p><?php echo nl2br(h_upper($scout['sc_Address'])); ?></p>
                     </div>
                 <?php endif; ?>
             </section>
@@ -216,7 +216,7 @@ foreach ($scoutEvents as $se) {
                             <tbody>
                             <?php foreach ($guardians as $g): ?>
                                 <tr>
-                                    <td><?php echo h($g['full_name']); ?></td>
+                                    <td><?php echo h_upper($g['full_name']); ?></td>
                                     <td><?php echo h($g['relation'] ?? ''); ?></td>
                                     <td><?php echo h($g['phone'] ?? ''); ?></td>
                                     <td><?php echo h($g['email'] ?? ''); ?></td>

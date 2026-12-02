@@ -56,7 +56,7 @@ $flash = flash_pull();
     <?php render_flash($flash); ?>
     <?php if ($error): ?><div class="alert alert-danger"><?php echo h($error); ?></div><?php endif; ?>
     <div class="ks-sheet">
-        <p><strong><?php echo h($scout['sc_firstName'] . ' ' . $scout['sc_lastName']); ?></strong><br>
+        <p><strong><?php echo h_upper($scout['sc_firstName'] . ' ' . $scout['sc_lastName']); ?></strong><br>
             <?php echo h($scout['sc_RegNo']); ?></p>
         <?php if ($scout['pin_issued_at']): ?>
             <p class="text-muted mb-3">Last issued <?php echo h($scout['pin_issued_at']); ?> by <?php echo h($scout['pin_issued_by'] ?? ''); ?></p>

@@ -12,8 +12,17 @@ $active = static function (string $href) use ($path): bool {
     }
     return str_starts_with($path, $href);
 };
-$userLabel = trim((string) (($_SESSION['full_name'] ?? '') !== '' ? $_SESSION['full_name'] : ($_SESSION['username'] ?? 'Staff')));
+$userLabel = trim((string) ($_SESSION['full_name'] ?? ''));
+$userLabel = $userLabel !== '' ? upper_text($userLabel) : trim((string) ($_SESSION['username'] ?? 'Staff'));
 $userInitial = strtoupper(substr($userLabel !== '' ? $userLabel : 'S', 0, 1));
+$staffPhotoUrl = '';
+if ($isStaff && function_exists('wdb_profile_media_url')) {
+    if (($_SESSION['staff_photo_folder'] ?? '') !== 'profiles' && isset($conn_wdb) && $conn_wdb instanceof mysqli && function_exists('fetch_staff_photo_path')) {
+        $_SESSION['staff_photo'] = fetch_staff_photo_path($conn_wdb, (int) ($_SESSION['user_id'] ?? 0));
+        $_SESSION['staff_photo_folder'] = 'profiles';
+    }
+    $staffPhotoUrl = wdb_profile_media_url((string) ($_SESSION['staff_photo'] ?? ''));
+}
 
 $pageTitles = [
     '/' => 'Dashboard',
@@ -30,6 +39,7 @@ $pageTitles = [
     '/pages/Events.php' => 'Events',
     '/pages/EventAttendance.php' => 'Event attendance',
     '/pages/ScoutReport.php' => 'Scout report',
+    '/pages/Integrity.php' => 'System integrity',
     '/pages/MyProfile.php' => 'My profile',
 ];
 $mastPageTitle = $pageTitles[$path] ?? brand_product_name();
@@ -102,6 +112,7 @@ $noticeCount = count($mastNotices);
                     'examiner' => '<svg class="nav-ico" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M19 8v6M22 11h-6"/></svg>',
                     'events' => '<svg class="nav-ico" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/></svg>',
                     'report' => '<svg class="nav-ico" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M8 13h8M8 17h5"/></svg>',
+                    'integrity' => '<svg class="nav-ico" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 3 5 6v6c0 4.2 2.9 7.4 7 9 4.1-1.6 7-4.8 7-9V6l-7-3z"/><path d="m9 12 2 2 4-4"/></svg>',
                     'external' => '<svg class="nav-ico" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><path d="M15 3h6v6M10 14 21 3"/></svg>',
                 ];
                 return $icons[$name] ?? '';
@@ -122,6 +133,10 @@ $noticeCount = count($mastNotices);
             <?php endif; ?>
             <div class="sidebar-label">Reports</div>
             <a class="<?php echo $active('/pages/ScoutReport.php') ? 'is-active' : ''; ?>" href="/pages/ScoutReport.php"><?php echo $navIco('report'); ?> Scout report</a>
+            <?php if (role_is_admin($role)): ?>
+                <div class="sidebar-label">Administration</div>
+                <a class="<?php echo $active('/pages/Integrity.php') ? 'is-active' : ''; ?>" href="/pages/Integrity.php"><?php echo $navIco('integrity'); ?> System integrity</a>
+            <?php endif; ?>
             <div class="sidebar-label">District</div>
             <a href="<?php echo htmlspecialchars(WDB_LEADERS_URL, ENT_QUOTES, 'UTF-8'); ?>" target="_blank" rel="noopener"><?php echo $navIco('external'); ?> Leaders &amp; warrants</a>
         </nav>
@@ -157,7 +172,7 @@ $noticeCount = count($mastNotices);
 
             <div class="mast-menu" data-menu>
                 <button type="button" class="mast-profile-btn" data-menu-toggle aria-expanded="false" aria-label="Profile menu">
-                    <span class="mast-avatar"><?php echo htmlspecialchars($userInitial, ENT_QUOTES, 'UTF-8'); ?></span>
+                    <span class="mast-avatar"><?php if ($staffPhotoUrl !== ''): ?><img src="<?php echo htmlspecialchars($staffPhotoUrl, ENT_QUOTES, 'UTF-8'); ?>" alt=""><?php else: ?><?php echo htmlspecialchars($userInitial, ENT_QUOTES, 'UTF-8'); ?><?php endif; ?></span>
                     <span class="mast-profile-meta">
                         <strong><?php echo htmlspecialchars($userLabel, ENT_QUOTES, 'UTF-8'); ?></strong>
                         <small><?php echo htmlspecialchars($role, ENT_QUOTES, 'UTF-8'); ?></small>
@@ -219,4 +234,4 @@ $noticeCount = count($mastNotices);
     </a>
 </header>
 <?php endif; ?>
-<?php unset($role, $isStaff, $canWrite, $path, $active, $userLabel, $userInitial, $pageTitles, $mastPageTitle, $mastNotices, $noticeCount); ?>
+<?php unset($role, $isStaff, $canWrite, $path, $active, $userLabel, $userInitial, $staffPhotoUrl, $pageTitles, $mastPageTitle, $mastNotices, $noticeCount); ?>

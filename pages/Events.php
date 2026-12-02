@@ -42,7 +42,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['save_event'])) {
     } else {
         $payload = [
             'id' => request_int('id', 0),
-            'title' => request_string('title', 200),
+            'title' => upper_text(request_string('title', 200)),
             'location' => request_string('location', 200),
             'description' => request_string('description', 2000),
             'starts_on' => request_date('starts_on'),
@@ -92,7 +92,7 @@ $events = fetch_events($conn);
         <div class="row g-3">
             <div class="col-md-6">
                 <label class="form-label">Event name *</label>
-                <input class="form-control" name="title" value="<?php echo h($form['title']); ?>" required>
+                <input class="form-control ks-upper" name="title" value="<?php echo h_upper($form['title']); ?>" required>
             </div>
             <div class="col-md-3">
                 <label class="form-label">Type</label>
@@ -154,7 +154,7 @@ $events = fetch_events($conn);
             <tbody>
             <?php foreach ($events as $row): ?>
                 <tr>
-                    <td><strong><?php echo h($row['title']); ?></strong></td>
+                    <td><strong><?php echo h_upper($row['title']); ?></strong></td>
                     <td><?php echo h($row['location'] ?? ''); ?></td>
                     <td data-order="<?php echo h($row['starts_on']); ?>"><?php echo h(fmt_date($row['starts_on'])); ?></td>
                     <td data-order="<?php echo h($row['ends_on'] ?? ''); ?>"><?php echo h(fmt_date($row['ends_on'] ?? '')); ?></td>

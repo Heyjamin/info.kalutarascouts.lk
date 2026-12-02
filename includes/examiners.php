@@ -328,11 +328,17 @@ function fetch_wdb_examiner_candidates_from_leaders_schema(mysqli $conn_wdb): ar
         'COALESCE(g.school_or_institute, \'\') AS school_name',
     ];
     $leaderCols = wdb_column_map($conn_wdb, 'leaders');
-    if (isset($leaderCols['photo_path'])) {
-        $select[] = 'COALESCE(l.photo_path, \'\') AS photo_path';
-    } else {
-        $select[] = '\'\' AS photo_path';
+    $peopleCols = wdb_column_map($conn_wdb, 'people');
+    $leaderPhoto = wdb_pick_column($leaderCols, ['photo_path', 'photo', 'profile_photo', 'profile_picture', 'image_path', 'avatar']);
+    $peoplePhoto = wdb_pick_column($peopleCols, ['photo_path', 'photo', 'profile_photo', 'profile_picture', 'image_path', 'avatar']);
+    $photoBits = [];
+    if ($leaderPhoto) {
+        $photoBits[] = "NULLIF(l.`$leaderPhoto`, '')";
     }
+    if ($peoplePhoto) {
+        $photoBits[] = "NULLIF(p.`$peoplePhoto`, '')";
+    }
+    $select[] = ($photoBits ? 'COALESCE(' . implode(', ', $photoBits) . ", '')" : "''") . ' AS photo_path';
     $joins = ' FROM `leaders` l
         INNER JOIN `people` p ON p.id = l.person_id
         LEFT JOIN `scout_groups` g ON g.id = l.scout_group_id';
@@ -566,6 +572,19 @@ function fetch_wdb_examiner_candidates(mysqli $conn_wdb): array
     $select[] = ($peopleAddress ? "COALESCE(p.`$peopleAddress`, '')" : "''") . ' AS address';
     $select[] = ($peoplePhone ? "COALESCE(p.`$peoplePhone`, '')" : "''") . ' AS contact_number';
     $select[] = ($peopleEmail ? "COALESCE(p.`$peopleEmail`, '')" : "''") . ' AS email_address';
+    $leaderPhoto = wdb_pick_column($leaders, ['photo_path', 'photo', 'profile_photo', 'profile_picture', 'image_path', 'avatar']);
+    $peoplePhotoCol = null;
+    if ($personId && $peopleTable && isset($people) && is_array($people)) {
+        $peoplePhotoCol = wdb_pick_column($people, ['photo_path', 'photo', 'profile_photo', 'profile_picture', 'image_path', 'avatar']);
+    }
+    $photoBits = [];
+    if ($leaderPhoto) {
+        $photoBits[] = "NULLIF(l.`$leaderPhoto`, '')";
+    }
+    if ($peoplePhotoCol) {
+        $photoBits[] = "NULLIF(p.`$peoplePhotoCol`, '')";
+    }
+    $select[] = ($photoBits ? 'COALESCE(' . implode(', ', $photoBits) . ", '')" : "''") . ' AS photo_path';
 
     // Position: appointment_posts via warrants (Leaders_schema), else legacy columns.
     $warrants = wdb_column_map($conn_wdb, 'warrants');
@@ -665,6 +684,7 @@ function fetch_wdb_examiner_candidates(mysqli $conn_wdb): array
             'address' => trim((string) ($row['address'] ?? '')),
             'contact_number' => trim((string) ($row['contact_number'] ?? '')),
             'email_address' => trim((string) ($row['email_address'] ?? '')),
+            'photo_path' => trim((string) ($row['photo_path'] ?? '')),
         ];
     }
     $res->free();
@@ -698,7 +718,7 @@ function fetch_registered_examiners(mysqli $conn, bool $activeOnly = true): arra
 
 function examiner_option_label(array $ex): string
 {
-    $name = trim((string) ($ex['full_name'] ?? ''));
+    $name = upper_text($ex['full_name'] ?? '');
     $pos = trim((string) ($ex['position_name'] ?? ''));
     $group = trim((string) ($ex['group_name'] ?? ''));
     $warrant = trim((string) ($ex['warrant_no'] ?? ''));
@@ -746,15 +766,21 @@ function register_badge_examiner(mysqli $conn, array $candidate, string $by): ar
     }
 
     $warrant = substr(trim((string) ($candidate['warrant_no'] ?? '')), 0, 80);
-    $name = substr(trim((string) $candidate['full_name']), 0, 200);
+    $name = substr(upper_text((string) $candidate['full_name']), 0, 200);
     $pos = substr(trim((string) ($candidate['position_name'] ?? '')), 0, 120);
     $group = substr(trim((string) ($candidate['group_name'] ?? '')), 0, 200);
     $school = substr(trim((string) ($candidate['school_name'] ?? '')), 0, 200);
-    $address = substr(trim((string) ($candidate['address'] ?? '')), 0, 255);
-    $phone = substr(trim((string) ($candidate['contact_number'] ?? '')), 0, 30);
+    $address = substr(upper_text(integrity_address_default((string) ($candidate['address'] ?? ''))), 0, 255);
+    $phone = substr(integrity_phone_default((string) ($candidate['contact_number'] ?? '')), 0, 30);
     $email = substr(trim((string) ($candidate['email_address'] ?? '')), 0, 150);
     $photo = trim((string) ($candidate['photo_path'] ?? ''));
-    if ($photo !== '' && !str_starts_with($photo, 'wdb:') && !str_starts_with($photo, 'uploads/')) {
+    $storagePhoto = warrant_photo_storage_path($photo, 'leader');
+    if ($storagePhoto === '') {
+        $storagePhoto = warrant_photo_storage_path($photo, 'profile');
+    }
+    if ($storagePhoto !== '') {
+        $photo = $storagePhoto;
+    } elseif ($photo !== '' && !str_starts_with($photo, 'wdb:') && !str_starts_with($photo, 'uploads/examiners/') && !preg_match('#^https?://#i', $photo)) {
         $photo = 'wdb:' . ltrim(str_replace('\\', '/', $photo), '/');
     }
     $photo = substr($photo, 0, 200);
@@ -804,13 +830,13 @@ function register_badge_examiner(mysqli $conn, array $candidate, string $by): ar
 function register_manual_badge_examiner(mysqli $conn, array $data, string $by): array
 {
     ensure_examiner_schema($conn);
-    $name = substr(trim((string) ($data['full_name'] ?? '')), 0, 200);
+    $name = substr(upper_text((string) ($data['full_name'] ?? '')), 0, 200);
     $pos = substr(trim((string) ($data['position_name'] ?? '')), 0, 120);
     $warrant = substr(trim((string) ($data['warrant_no'] ?? '')), 0, 80);
     $group = substr(trim((string) ($data['group_name'] ?? '')), 0, 200);
     $school = substr(trim((string) ($data['school_name'] ?? '')), 0, 200);
-    $address = substr(trim((string) ($data['address'] ?? '')), 0, 255);
-    $phone = substr(trim((string) ($data['contact_number'] ?? '')), 0, 30);
+    $address = substr(upper_text(integrity_address_default((string) ($data['address'] ?? ''))), 0, 255);
+    $phone = substr(integrity_phone_default((string) ($data['contact_number'] ?? '')), 0, 30);
     $email = substr(trim((string) ($data['email_address'] ?? '')), 0, 150);
     $photo = substr(trim((string) ($data['photo_path'] ?? '')), 0, 200);
 
@@ -873,8 +899,8 @@ function update_badge_examiner_profile(mysqli $conn, int $id, array $data): arra
     if ($id <= 0) {
         return ['ok' => false, 'error' => 'Invalid examiner.'];
     }
-    $address = substr(trim((string) ($data['address'] ?? '')), 0, 255);
-    $phone = substr(trim((string) ($data['contact_number'] ?? '')), 0, 30);
+    $address = substr(upper_text(integrity_address_default((string) ($data['address'] ?? ''))), 0, 255);
+    $phone = substr(integrity_phone_default((string) ($data['contact_number'] ?? '')), 0, 30);
     $email = substr(trim((string) ($data['email_address'] ?? '')), 0, 150);
     if ($email !== '' && !filter_var($email, FILTER_VALIDATE_EMAIL)) {
         return ['ok' => false, 'error' => 'Email address is invalid.'];
@@ -898,11 +924,162 @@ function update_badge_examiner_profile(mysqli $conn, int $id, array $data): arra
     return $ok ? ['ok' => true, 'error' => null] : ['ok' => false, 'error' => 'Update failed.'];
 }
 
+/**
+ * Warrant site folders on this server: public_html/adm.kalutarascouts.lk next to this portal.
+ * @return list<string>
+ */
+function wdb_site_roots(): array
+{
+    $roots = [];
+    $env = getenv('WDB_UPLOAD_ROOT');
+    if (is_string($env) && trim($env) !== '' && is_dir($env)) {
+        $roots[] = rtrim($env, '/\\');
+    }
+    $parent = dirname(__DIR__, 2);
+    foreach (['adm.kalutarascouts.lk', 'adm.kalutarascouts.lk' . DIRECTORY_SEPARATOR . 'public'] as $name) {
+        $dir = $parent . DIRECTORY_SEPARATOR . $name;
+        if (is_dir($dir)) {
+            $roots[] = $dir;
+        }
+    }
+    return array_values(array_unique($roots));
+}
+
+/**
+ * Safe image path under the warrant site, such as storage/leader-photos, storage/profiles, or storage/groups.
+ * A full https://adm.kalutarascouts.lk/storage/... URL is reduced to that relative path.
+ */
+function wdb_media_relative(string $path): string
+{
+    $path = str_replace('\\', '/', trim($path));
+    if ($path === '' || str_contains($path, '..') || str_contains($path, "\0")) {
+        return '';
+    }
+    if (preg_match('#^https?://#i', $path)) {
+        $parts = parse_url($path);
+        $host = strtolower((string) ($parts['host'] ?? ''));
+        if ($host !== 'adm.kalutarascouts.lk' && $host !== 'www.adm.kalutarascouts.lk') {
+            return '';
+        }
+        $path = (string) ($parts['path'] ?? '');
+    }
+    if (str_starts_with($path, 'wdb:')) {
+        $path = substr($path, 4);
+    }
+    $path = ltrim($path, '/');
+    if (!preg_match('#^(storage|uploads)/[A-Za-z0-9][A-Za-z0-9_-]{0,40}/[A-Za-z0-9][A-Za-z0-9._-]{0,180}\.(?:jpe?g|png|gif|webp)$#i', $path)) {
+        return '';
+    }
+    return $path;
+}
+
+/** Absolute file on the warrant site, or '' when this server does not have that file. */
+function wdb_storage_file(string $relative): string
+{
+    $relative = wdb_media_relative($relative);
+    if ($relative === '') {
+        return '';
+    }
+    $suffix = str_replace('/', DIRECTORY_SEPARATOR, $relative);
+    foreach (wdb_site_roots() as $root) {
+        $candidate = $root . DIRECTORY_SEPARATOR . $suffix;
+        if (!is_file($candidate)) {
+            continue;
+        }
+        $fileReal = realpath($candidate);
+        $rootReal = realpath($root);
+        if ($fileReal === false || $rootReal === false) {
+            continue;
+        }
+        $fileN = str_replace('\\', '/', $fileReal);
+        $rootN = rtrim(str_replace('\\', '/', $rootReal), '/');
+        $inside = DIRECTORY_SEPARATOR === '\\'
+            ? stripos($fileN, $rootN . '/') === 0
+            : str_starts_with($fileN, $rootN . '/');
+        if ($inside) {
+            return $fileReal;
+        }
+    }
+    return '';
+}
+
+/** Same-origin URL that reads the warrant file from disk. Empty when the path is not a portrait path. */
+function wdb_local_media_url(string $path): string
+{
+    $relative = wdb_media_relative($path);
+    if ($relative === '') {
+        return '';
+    }
+    $page = function_exists('portal_url') ? portal_url('pages/WdbPhoto.php') : '/pages/WdbPhoto.php';
+    return $page . '?f=' . rawurlencode($relative);
+}
+
+/**
+ * Group logo and scarf files live in the warrant site folder storage/groups.
+ * A bare file name, groups/file.png, or a public adm URL all become storage/groups/file.png.
+ */
+function wdb_group_storage_path(string $path): string
+{
+    $path = str_replace('\\', '/', trim($path));
+    if ($path === '' || str_contains($path, '..') || str_contains($path, "\0")) {
+        return '';
+    }
+    $relative = wdb_media_relative($path);
+    if ($relative !== '' && preg_match('#^storage/groups/[^/]+$#', $relative)) {
+        return $relative;
+    }
+    $name = basename((string) (parse_url($path, PHP_URL_PATH) ?: $path));
+    if (!preg_match('#^[A-Za-z0-9][A-Za-z0-9._-]{0,180}\.(?:jpe?g|png|gif|webp)$#i', $name)) {
+        return '';
+    }
+    return 'storage/groups/' . $name;
+}
+
+function wdb_group_media_url(string $path): string
+{
+    $storage = wdb_group_storage_path($path);
+    return $storage === '' ? '' : wdb_media_url($storage);
+}
+
+/**
+ * Staff account profile pictures live in the warrant site folder storage/profiles.
+ * A bare file name, profiles/file.png, or a public adm URL all become storage/profiles/file.png.
+ */
+function wdb_profile_storage_path(string $path): string
+{
+    $path = str_replace('\\', '/', trim($path));
+    if ($path === '' || str_contains($path, '..') || str_contains($path, "\0")) {
+        return '';
+    }
+    $relative = wdb_media_relative($path);
+    if ($relative !== '' && preg_match('#^storage/profiles/[^/]+$#', $relative)) {
+        return $relative;
+    }
+    if ($relative !== '' && str_starts_with($relative, 'storage/leader-photos/')) {
+        return '';
+    }
+    $name = basename((string) (parse_url($path, PHP_URL_PATH) ?: $path));
+    if (!preg_match('#^[A-Za-z0-9][A-Za-z0-9._-]{0,180}\.(?:jpe?g|png|gif|webp)$#i', $name)) {
+        return '';
+    }
+    return 'storage/profiles/' . $name;
+}
+
+function wdb_profile_media_url(string $path): string
+{
+    $storage = wdb_profile_storage_path($path);
+    return $storage === '' ? '' : wdb_media_url($storage);
+}
+
 function wdb_media_url(?string $path): string
 {
     $path = str_replace('\\', '/', trim((string) $path));
     if ($path === '' || str_contains($path, '..')) {
         return '';
+    }
+    $local = wdb_local_media_url($path);
+    if ($local !== '') {
+        return $local;
     }
     if (preg_match('#^https?://#i', $path)) {
         return $path;
@@ -911,50 +1088,358 @@ function wdb_media_url(?string $path): string
     return $base . '/' . ltrim($path, '/');
 }
 
-function fetch_wdb_leader_photo_path(mysqli $conn_wdb, int $leaderId): string
+/**
+ * Leader portrait and people profile photo stored on the warrant leader.
+ * @return array{leader:string,profile:string}
+ */
+function fetch_wdb_leader_photo_sources(mysqli $conn_wdb, int $leaderId): array
 {
+    $empty = ['leader' => '', 'profile' => ''];
     if ($leaderId <= 0) {
-        return '';
+        return $empty;
     }
-    $cols = wdb_column_map($conn_wdb, 'leaders');
-    if (!isset($cols['photo_path'])) {
-        return '';
+    $leaderCols = wdb_column_map($conn_wdb, 'leaders');
+    $peopleCols = wdb_column_map($conn_wdb, 'people');
+    $leaderPhoto = wdb_pick_column($leaderCols, ['photo_path', 'photo', 'profile_photo', 'profile_picture', 'image_path', 'avatar']);
+    $peoplePhoto = wdb_pick_column($peopleCols, ['photo_path', 'photo', 'profile_photo', 'profile_picture', 'image_path', 'avatar']);
+    $personCol = wdb_pick_column($leaderCols, ['person_id', 'people_id']);
+    $peopleId = wdb_pick_column($peopleCols, ['id', 'person_id']);
+    $select = [];
+    if ($leaderPhoto) {
+        $select[] = "COALESCE(l.`$leaderPhoto`, '') AS leader_photo";
+    } else {
+        $select[] = "'' AS leader_photo";
     }
-    $stmt = @$conn_wdb->prepare('SELECT photo_path FROM leaders WHERE id = ? LIMIT 1');
+    $join = '';
+    if ($peoplePhoto && $personCol && $peopleId) {
+        $select[] = "COALESCE(p.`$peoplePhoto`, '') AS profile_photo";
+        $join = " LEFT JOIN `people` p ON p.`$peopleId` = l.`$personCol`";
+    } else {
+        $select[] = "'' AS profile_photo";
+    }
+    $sql = 'SELECT ' . implode(', ', $select) . ' FROM `leaders` l' . $join . ' WHERE l.id = ? LIMIT 1';
+    $stmt = @$conn_wdb->prepare($sql);
     if (!$stmt) {
-        return '';
+        return $empty;
     }
     $stmt->bind_param('i', $leaderId);
     $stmt->execute();
     $row = $stmt->get_result()->fetch_assoc();
     $stmt->close();
-    return trim((string) ($row['photo_path'] ?? ''));
+    if (!$row) {
+        return $empty;
+    }
+    return [
+        'leader' => trim((string) ($row['leader_photo'] ?? '')),
+        'profile' => trim((string) ($row['profile_photo'] ?? '')),
+    ];
+}
+
+function fetch_wdb_leader_photo_path(mysqli $conn_wdb, int $leaderId): string
+{
+    $sources = fetch_wdb_leader_photo_sources($conn_wdb, $leaderId);
+    return $sources['leader'] !== '' ? $sources['leader'] : $sources['profile'];
 }
 
 /**
- * Resolve examiner portrait URL: local upload, stored WDB link, or live WDB leaders.photo_path.
+ * Profile picture for a signed-in staff user, stored under storage/profiles.
+ * Uses the user account photo, otherwise the linked person's profile photo.
+ */
+function fetch_staff_photo_path(mysqli $conn_wdb, int $userId): string
+{
+    if ($userId <= 0) {
+        return '';
+    }
+    $users = wdb_column_map($conn_wdb, 'users');
+    if ($users === []) {
+        return '';
+    }
+    $idCol = wdb_pick_column($users, ['id']) ?? 'id';
+    $photoCol = wdb_pick_column($users, ['photo_path', 'photo', 'profile_photo', 'profile_picture', 'image_path', 'avatar']);
+    $emailCol = wdb_pick_column($users, ['email']);
+    $personCol = wdb_pick_column($users, ['person_id', 'people_id']);
+    $select = [
+        $photoCol ? "COALESCE(`$photoCol`, '') AS photo_path" : "'' AS photo_path",
+        $emailCol ? "COALESCE(`$emailCol`, '') AS email" : "'' AS email",
+        $personCol ? "COALESCE(`$personCol`, 0) AS person_id" : '0 AS person_id',
+    ];
+    $stmt = @$conn_wdb->prepare('SELECT ' . implode(', ', $select) . " FROM `users` WHERE `$idCol` = ? LIMIT 1");
+    if (!$stmt) {
+        return '';
+    }
+    $stmt->bind_param('i', $userId);
+    $stmt->execute();
+    $row = $stmt->get_result()->fetch_assoc();
+    $stmt->close();
+    if (!$row) {
+        return '';
+    }
+    $direct = trim((string) ($row['photo_path'] ?? ''));
+    if ($direct !== '') {
+        return $direct;
+    }
+    $personId = (int) ($row['person_id'] ?? 0);
+    if ($personId <= 0) {
+        $personId = wdb_person_id_by_email($conn_wdb, (string) ($row['email'] ?? ''));
+    }
+    if ($personId <= 0) {
+        return '';
+    }
+    $sources = wdb_person_photo_sources($conn_wdb, $personId);
+    return $sources['profile'];
+}
+
+function wdb_person_id_by_email(mysqli $conn_wdb, string $email): int
+{
+    $email = trim($email);
+    if ($email === '' || !filter_var($email, FILTER_VALIDATE_EMAIL)) {
+        return 0;
+    }
+    $people = wdb_column_map($conn_wdb, 'people');
+    $idCol = wdb_pick_column($people, ['id', 'person_id']);
+    $emailCol = wdb_pick_column($people, ['email', 'email_address']);
+    if (!$idCol || !$emailCol) {
+        return 0;
+    }
+    $stmt = @$conn_wdb->prepare("SELECT `$idCol` AS id FROM `people` WHERE `$emailCol` = ? LIMIT 2");
+    if (!$stmt) {
+        return 0;
+    }
+    $stmt->bind_param('s', $email);
+    $stmt->execute();
+    $res = $stmt->get_result();
+    $ids = [];
+    while ($row = $res->fetch_assoc()) {
+        $ids[] = (int) ($row['id'] ?? 0);
+    }
+    $stmt->close();
+    return count($ids) === 1 ? $ids[0] : 0;
+}
+
+/**
+ * @return array{leader:string,profile:string}
+ */
+function wdb_person_photo_sources(mysqli $conn_wdb, int $personId): array
+{
+    $empty = ['leader' => '', 'profile' => ''];
+    if ($personId <= 0) {
+        return $empty;
+    }
+    $leaders = wdb_column_map($conn_wdb, 'leaders');
+    $leaderPhoto = wdb_pick_column($leaders, ['photo_path', 'photo', 'profile_photo', 'profile_picture', 'image_path', 'avatar']);
+    $leaderPerson = wdb_pick_column($leaders, ['person_id', 'people_id']);
+    if ($leaderPhoto && $leaderPerson) {
+        $stmt = @$conn_wdb->prepare("SELECT COALESCE(`$leaderPhoto`, '') AS photo_path FROM `leaders` WHERE `$leaderPerson` = ? LIMIT 1");
+        if ($stmt) {
+            $stmt->bind_param('i', $personId);
+            $stmt->execute();
+            $row = $stmt->get_result()->fetch_assoc();
+            $stmt->close();
+            $empty['leader'] = trim((string) ($row['photo_path'] ?? ''));
+        }
+    }
+    $people = wdb_column_map($conn_wdb, 'people');
+    $peoplePhoto = wdb_pick_column($people, ['photo_path', 'photo', 'profile_photo', 'profile_picture', 'image_path', 'avatar']);
+    $peopleId = wdb_pick_column($people, ['id', 'person_id']);
+    if ($peoplePhoto && $peopleId) {
+        $stmt = @$conn_wdb->prepare("SELECT COALESCE(`$peoplePhoto`, '') AS photo_path FROM `people` WHERE `$peopleId` = ? LIMIT 1");
+        if ($stmt) {
+            $stmt->bind_param('i', $personId);
+            $stmt->execute();
+            $row = $stmt->get_result()->fetch_assoc();
+            $stmt->close();
+            $empty['profile'] = trim((string) ($row['photo_path'] ?? ''));
+        }
+    }
+    return $empty;
+}
+
+/**
+ * Relative warrant path: storage/leader-photos/file or storage/profiles/file.
+ * A bare file name uses $kind. Portal uploads/ paths are left for the local site.
+ */
+function warrant_photo_storage_path(string $path, string $kind = 'leader'): string
+{
+    $path = str_replace('\\', '/', trim($path));
+    if ($path === '' || str_contains($path, '..')) {
+        return '';
+    }
+    if (preg_match('#^https?://#i', $path)) {
+        return '';
+    }
+    if (str_starts_with($path, 'wdb:')) {
+        $path = ltrim(substr($path, 4), '/');
+    }
+    if (preg_match('#(?:^|/)(storage/(?:leader-photos|profiles)/[^/]+)$#', $path, $m)) {
+        return $m[1];
+    }
+    if (preg_match('#(?:^|/)leader-photos/([^/]+)$#', $path, $m)) {
+        return 'storage/leader-photos/' . $m[1];
+    }
+    if (preg_match('#(?:^|/)profiles/([^/]+)$#', $path, $m)) {
+        return 'storage/profiles/' . $m[1];
+    }
+    if (preg_match('#^uploads/leaders/([^/]+)$#', $path, $m)) {
+        return 'storage/leader-photos/' . $m[1];
+    }
+    if (str_starts_with($path, 'uploads/')) {
+        return '';
+    }
+    if (!str_contains($path, '/')) {
+        $folder = $kind === 'profile' ? 'storage/profiles' : 'storage/leader-photos';
+        return $folder . '/' . $path;
+    }
+    return '';
+}
+
+/** Public URL for a warrant storage portrait, or a local uploads file when it exists here. */
+function warrant_photo_public_url(string $path, string $kind = 'leader'): string
+{
+    $path = str_replace('\\', '/', trim($path));
+    if ($path === '' || str_contains($path, '..')) {
+        return '';
+    }
+    if (preg_match('#^https?://#i', $path)) {
+        $local = wdb_local_media_url($path);
+        return $local !== '' ? $local : $path;
+    }
+    $raw = str_starts_with($path, 'wdb:') ? ltrim(substr($path, 4), '/') : $path;
+    if (str_starts_with($raw, 'uploads/') && !str_starts_with($raw, 'uploads/leaders/')) {
+        $local = function_exists('badge_web_url') ? badge_web_url($raw) : '';
+        if ($local !== '') {
+            return $local;
+        }
+    }
+    $storage = warrant_photo_storage_path($path, $kind);
+    if ($storage === '') {
+        return '';
+    }
+    return wdb_media_url($storage);
+}
+
+/** Portrait URL for a path stored on the warrant registry or uploaded in this portal. */
+function wdb_leader_photo_url(string $path): string
+{
+    return warrant_photo_public_url($path, 'leader');
+}
+
+/**
+ * Resolve examiner portrait URL: local upload, stored WDB link, or the live warrant photo.
  * @param array<string,mixed> $examiner
  */
 function examiner_photo_url(array $examiner, ?mysqli $conn_wdb = null): string
 {
     $stored = trim((string) ($examiner['photo_path'] ?? ''));
-    if ($stored !== '' && str_starts_with($stored, 'uploads/')) {
-        return badge_web_url($stored);
-    }
-    if ($stored !== '' && str_starts_with($stored, 'wdb:')) {
-        return wdb_media_url(substr($stored, 4));
-    }
-    $leaderId = (int) ($examiner['wdb_leader_id'] ?? 0);
-    if ($conn_wdb instanceof mysqli && $leaderId > 0) {
-        $wdbPath = fetch_wdb_leader_photo_path($conn_wdb, $leaderId);
-        if ($wdbPath !== '') {
-            return wdb_media_url($wdbPath);
+    if (str_starts_with(str_replace('\\', '/', $stored), 'uploads/examiners/')) {
+        $local = function_exists('badge_web_url') ? badge_web_url($stored) : '';
+        if ($local !== '') {
+            return $local;
         }
     }
-    if ($stored !== '') {
-        return wdb_media_url($stored);
+    $leaderId = (int) ($examiner['wdb_leader_id'] ?? $examiner['leader_id'] ?? 0);
+    if ($conn_wdb instanceof mysqli && $leaderId > 0) {
+        $sources = fetch_wdb_leader_photo_sources($conn_wdb, $leaderId);
+        if ($sources['leader'] !== '') {
+            $live = warrant_photo_public_url($sources['leader'], 'leader');
+            if ($live !== '') {
+                return $live;
+            }
+        }
+        if ($sources['profile'] !== '') {
+            $live = warrant_photo_public_url($sources['profile'], 'profile');
+            if ($live !== '') {
+                return $live;
+            }
+        }
     }
-    return '';
+    if ($stored === '') {
+        return '';
+    }
+    $url = warrant_photo_public_url($stored, 'leader');
+    if ($url !== '') {
+        return $url;
+    }
+    return warrant_photo_public_url($stored, 'profile');
+}
+
+/**
+ * Copy a portal upload into the warrant site's storage/leader-photos folder when that site is on this server.
+ */
+function publish_photo_to_wdb(string $localRelative): ?string
+{
+    $localRelative = ltrim(str_replace('\\', '/', $localRelative), '/');
+    $localFull = dirname(__DIR__) . DIRECTORY_SEPARATOR . str_replace('/', DIRECTORY_SEPARATOR, $localRelative);
+    if (!is_file($localFull)) {
+        return null;
+    }
+    $base = basename($localFull);
+    $relative = 'storage/leader-photos/' . $base;
+    $copied = false;
+    foreach (wdb_site_roots() as $root) {
+        $dir = $root . DIRECTORY_SEPARATOR . 'storage' . DIRECTORY_SEPARATOR . 'leader-photos';
+        if (!is_dir($dir) && !@mkdir($dir, 0755, true) && !is_dir($dir)) {
+            continue;
+        }
+        if (@copy($localFull, $dir . DIRECTORY_SEPARATOR . $base)) {
+            $copied = true;
+        }
+    }
+    return $copied ? $relative : null;
+}
+
+/**
+ * Write the leader portrait path on kalutar1_wdb.leaders.
+ * Returns null on success, or an error message.
+ */
+function update_wdb_leader_photo(mysqli $conn_wdb, int $leaderId, string $photoPath): ?string
+{
+    if ($leaderId <= 0) {
+        return 'This examiner is not linked to a warrant registry leader.';
+    }
+    $photoPath = str_replace('\\', '/', trim($photoPath));
+    if ($photoPath === '' || str_contains($photoPath, '..')) {
+        return 'The photo path is not valid.';
+    }
+    $cols = wdb_column_map($conn_wdb, 'leaders');
+    $col = wdb_pick_column($cols, ['photo_path', 'photo', 'profile_photo', 'profile_picture', 'image_path', 'avatar']);
+    $idCol = wdb_pick_column($cols, ['id', 'leader_id']) ?? 'id';
+    if (!$col) {
+        return 'The warrant registry has no photo column to update.';
+    }
+    @$conn_wdb->query('ALTER TABLE `leaders` MODIFY `' . $col . '` VARCHAR(255) NULL');
+    $photoPath = substr($photoPath, 0, 255);
+    $stmt = @$conn_wdb->prepare('UPDATE `leaders` SET `' . $col . '` = ? WHERE `' . $idCol . '` = ?');
+    if (!$stmt) {
+        return 'Could not update the warrant registry photo.';
+    }
+    $stmt->bind_param('si', $photoPath, $leaderId);
+    $ok = $stmt->execute();
+    $stmt->close();
+    return $ok ? null : 'Could not update the warrant registry photo.';
+}
+
+/**
+ * Save an uploaded examiner portrait and, when the examiner is a warrant leader, update that registry photo too.
+ *
+ * @return array{path:string,warning:?string}|null
+ */
+function store_examiner_photo_upload(mysqli $conn_wdb, int $leaderId, array $file, ?string &$error = null): ?array
+{
+    $saved = save_badge_image($file, 'examiner', $error);
+    if ($saved === null) {
+        return null;
+    }
+    if ($leaderId <= 0) {
+        return ['path' => $saved, 'warning' => null];
+    }
+    $published = publish_photo_to_wdb($saved);
+    $wdbPath = $published;
+    if ($wdbPath === null) {
+        $host = preg_replace('/[^a-zA-Z0-9.:_-]/', '', (string) ($_SERVER['HTTP_HOST'] ?? 'info.kalutarascouts.lk')) ?: 'info.kalutarascouts.lk';
+        $wdbPath = 'https://' . $host . (function_exists('portal_url') ? portal_url($saved) : '/' . ltrim($saved, '/'));
+    }
+    $warning = update_wdb_leader_photo($conn_wdb, $leaderId, $wdbPath);
+    return ['path' => $saved, 'warning' => $warning];
 }
 
 function examiner_photo_html(array $examiner, ?mysqli $conn_wdb = null, string $alt = '', string $class = 'portrait-thumb'): string
@@ -1278,7 +1763,7 @@ function render_examiner_eligibility_checklist(
         if ($id <= 0) {
             continue;
         }
-        $label = (string) ($row[$labelKey] ?? '');
+        $label = upper_text((string) ($row[$labelKey] ?? ''));
         $meta = $metaKey !== '' ? trim((string) ($row[$metaKey] ?? '')) : '';
         if (array_key_exists('is_active', $row) && (int) $row['is_active'] !== 1) {
             $label .= ' (inactive)';
@@ -1308,7 +1793,7 @@ function examiner_bind_payload(mysqli $conn, int $examinerId): ?array
     return [
         'examiner_id' => (int) $ex['id'],
         'examiner_leader_id' => (int) $ex['wdb_leader_id'],
-        'examiner_name' => (string) $ex['full_name'],
+        'examiner_name' => upper_text($ex['full_name'] ?? ''),
         'examiner_position' => (string) $ex['position_name'],
         'examiner_warrant' => (string) ($ex['warrant_no'] ?? ''),
     ];

@@ -25,23 +25,23 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if (!form_guard('register-scout', $guardError)) {
         $errors['general'] = $guardError ?? 'Security check failed.';
     } else {
-        $fields['sc_firstName'] = request_string('sc_firstName', 100);
-        $fields['sc_lastName'] = request_string('sc_lastName', 100);
+        $fields['sc_firstName'] = upper_text(request_string('sc_firstName', 100));
+        $fields['sc_lastName'] = upper_text(request_string('sc_lastName', 100));
         $fields['sc_DOB'] = request_date('sc_DOB');
         $fields['sc_Gender'] = request_enum('sc_Gender', ['Male', 'Female'], '');
         $fields['sc_Telephone'] = request_string('sc_Telephone', 20);
         $fields['sc_Email'] = request_email('sc_Email');
-        $fields['sc_Address'] = request_multiline('sc_Address', 500);
+        $fields['sc_Address'] = upper_text(request_multiline('sc_Address', 500));
         $fields['sc_Section'] = request_string('sc_Section', 50);
         $fields['sc_JoinDate'] = request_date('sc_JoinDate');
         $fields['wdb_group_id'] = (string) request_int('wdb_group_id', 0);
         $fields['reg_year'] = request_string('reg_year', 4);
         $fields['reg_serial'] = request_string('reg_serial', 12);
-        $fields['preferred_name'] = request_string('preferred_name', 100);
+        $fields['preferred_name'] = upper_text(request_string('preferred_name', 100));
         $fields['patrol_name'] = request_string('patrol_name', 100);
         $fields['school_name'] = request_string('school_name', 200);
         $fields['grade_class'] = request_string('grade_class', 50);
-        $fields['emergency_name'] = request_string('emergency_name', 150);
+        $fields['emergency_name'] = upper_text(request_string('emergency_name', 150));
         $fields['emergency_phone'] = request_string('emergency_phone', 20);
         $fields['emergency_relation'] = request_string('emergency_relation', 80);
         $fields['photo_consent'] = request_bool('photo_consent') ? '1' : '0';
@@ -146,6 +146,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         }
 
         if (!$errors) {
+            $fields['sc_Telephone'] = integrity_phone_default($fields['sc_Telephone']);
+            $fields['sc_Address'] = integrity_address_default($fields['sc_Address']);
             $by = current_username();
             $join = $fields['sc_JoinDate'] !== '' ? $fields['sc_JoinDate'] : date('Y-m-d');
             $dob = $fields['sc_DOB'] !== '' ? $fields['sc_DOB'] : null;
@@ -335,11 +337,11 @@ $guardianForm = guardians_for_form(
                     <div class="row g-3">
             <div class="col-md-6">
                 <label class="form-label">First name *</label>
-                <input class="form-control" name="sc_firstName" value="<?php echo h($fields['sc_firstName']); ?>" required>
+                <input class="form-control ks-upper" name="sc_firstName" value="<?php echo h_upper($fields['sc_firstName']); ?>" required>
             </div>
             <div class="col-md-6">
                 <label class="form-label">Last name *</label>
-                <input class="form-control" name="sc_lastName" value="<?php echo h($fields['sc_lastName']); ?>" required>
+                <input class="form-control ks-upper" name="sc_lastName" value="<?php echo h_upper($fields['sc_lastName']); ?>" required>
             </div>
             <div class="col-md-4">
                 <label class="form-label">Date of birth</label>
@@ -359,11 +361,11 @@ $guardianForm = guardians_for_form(
             </div>
             <div class="col-md-6">
                 <label class="form-label">Preferred name</label>
-                <input class="form-control" name="preferred_name" value="<?php echo h($fields['preferred_name']); ?>">
+                <input class="form-control ks-upper" name="preferred_name" value="<?php echo h_upper($fields['preferred_name']); ?>">
             </div>
             <div class="col-12">
                 <label class="form-label">Address</label>
-                <textarea class="form-control" name="sc_Address" rows="2"><?php echo h($fields['sc_Address']); ?></textarea>
+                <textarea class="form-control ks-upper" name="sc_Address" rows="2"><?php echo h_upper($fields['sc_Address']); ?></textarea>
             </div>
             <div class="col-md-4">
                 <label class="form-label">Patrol</label>
@@ -379,7 +381,7 @@ $guardianForm = guardians_for_form(
             </div>
             <div class="col-md-4">
                 <label class="form-label">Emergency name</label>
-                <input class="form-control" name="emergency_name" value="<?php echo h($fields['emergency_name']); ?>">
+                <input class="form-control ks-upper" name="emergency_name" value="<?php echo h_upper($fields['emergency_name']); ?>">
             </div>
             <div class="col-md-4">
                 <label class="form-label">Emergency phone</label>

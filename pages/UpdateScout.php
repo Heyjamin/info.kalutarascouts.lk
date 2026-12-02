@@ -36,26 +36,26 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $errors['general'] = $guardError ?? 'Security check failed.';
     } else {
         $reg = request_string('sc_RegNo', 80);
-        $first = request_string('sc_firstName', 100);
-        $last = request_string('sc_lastName', 100);
+        $first = upper_text(request_string('sc_firstName', 100));
+        $last = upper_text(request_string('sc_lastName', 100));
         $dobRaw = request_string('sc_DOB', 10);
         $dob = request_date('sc_DOB');
         $gender = request_enum('sc_Gender', ['Male', 'Female'], '');
         $phone = request_string('sc_Telephone', 20);
         $emailRaw = request_string('sc_Email', 150);
         $email = request_email('sc_Email');
-        $address = request_multiline('sc_Address', 500);
+        $address = upper_text(request_multiline('sc_Address', 500));
         $section = request_string('sc_Section', 50);
         $joinRaw = request_string('sc_JoinDate', 10);
         $join = request_date('sc_JoinDate');
         $gid = request_int('wdb_group_id', 0);
         $ms = request_enum('membership_status', array_keys($statusOpts), 'active');
-        $highest = request_string('sc_highestAwd', 200);
-        $preferred = request_string('preferred_name', 100);
+        $highest = upper_text(request_string('sc_highestAwd', 200));
+        $preferred = upper_text(request_string('preferred_name', 100));
         $patrol = request_string('patrol_name', 100);
         $school = request_string('school_name', 200);
         $grade = request_string('grade_class', 50);
-        $en = request_string('emergency_name', 150);
+        $en = upper_text(request_string('emergency_name', 150));
         $ep = request_string('emergency_phone', 20);
         $er = request_string('emergency_relation', 80);
         $photoConsent = request_bool('photo_consent') ? 1 : 0;
@@ -121,6 +121,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $chk->close();
 
         if (!$errors) {
+            $phone = integrity_phone_default($phone);
+            $address = integrity_address_default($address);
             $by = current_username();
             $oldSection = $scout['sc_Section'] ?? '';
             $status = in_array($ms, ['left', 'aged_out'], true) ? 0 : 1;
@@ -254,8 +256,8 @@ $scoutPhotoPath = fetch_scout_photo_path($conn, (string) ($scout['sc_RegNo'] ?? 
                 </select>
                 <div class="form-text">Current label: <?php echo h($scout['sc_Group'] ?? ''); ?></div>
             </div>
-            <div class="col-md-6"><label class="form-label">First name</label><input class="form-control" name="sc_firstName" value="<?php echo h($scout['sc_firstName']); ?>" required></div>
-            <div class="col-md-6"><label class="form-label">Last name</label><input class="form-control" name="sc_lastName" value="<?php echo h($scout['sc_lastName']); ?>" required></div>
+            <div class="col-md-6"><label class="form-label">First name</label><input class="form-control ks-upper" name="sc_firstName" value="<?php echo h_upper($scout['sc_firstName']); ?>" required></div>
+            <div class="col-md-6"><label class="form-label">Last name</label><input class="form-control ks-upper" name="sc_lastName" value="<?php echo h_upper($scout['sc_lastName']); ?>" required></div>
             <div class="col-md-4"><label class="form-label">DOB</label><input type="date" class="form-control" name="sc_DOB" value="<?php echo h(date_input_value($scout['sc_DOB'] ?? '')); ?>"></div>
             <div class="col-md-4">
                 <label class="form-label">Gender</label>
@@ -289,15 +291,15 @@ $scoutPhotoPath = fetch_scout_photo_path($conn, (string) ($scout['sc_RegNo'] ?? 
                     <?php endforeach; ?>
                 </select>
             </div>
-            <div class="col-md-4"><label class="form-label">Highest award</label><input class="form-control" name="sc_highestAwd" value="<?php echo h($scout['sc_highestAwd'] ?? ''); ?>"></div>
+            <div class="col-md-4"><label class="form-label">Highest award</label><input class="form-control ks-upper" name="sc_highestAwd" value="<?php echo h_upper($scout['sc_highestAwd'] ?? ''); ?>"></div>
             <div class="col-md-4"><label class="form-label">Telephone</label><input class="form-control" name="sc_Telephone" value="<?php echo h($scout['sc_Telephone'] ?? ''); ?>"></div>
             <div class="col-md-4"><label class="form-label">Email</label><input class="form-control" name="sc_Email" value="<?php echo h($scout['sc_Email'] ?? ''); ?>"></div>
-            <div class="col-md-4"><label class="form-label">Preferred name</label><input class="form-control" name="preferred_name" value="<?php echo h($scout['preferred_name'] ?? ''); ?>"></div>
-            <div class="col-12"><label class="form-label">Address</label><textarea class="form-control" name="sc_Address" rows="2"><?php echo h($scout['sc_Address'] ?? ''); ?></textarea></div>
+            <div class="col-md-4"><label class="form-label">Preferred name</label><input class="form-control ks-upper" name="preferred_name" value="<?php echo h_upper($scout['preferred_name'] ?? ''); ?>"></div>
+            <div class="col-12"><label class="form-label">Address</label><textarea class="form-control ks-upper" name="sc_Address" rows="2"><?php echo h_upper($scout['sc_Address'] ?? ''); ?></textarea></div>
             <div class="col-md-4"><label class="form-label">Patrol</label><input class="form-control" name="patrol_name" value="<?php echo h($scout['patrol_name'] ?? ''); ?>"></div>
             <div class="col-md-4"><label class="form-label">School</label><input class="form-control" name="school_name" value="<?php echo h($scout['school_name'] ?? ''); ?>"></div>
             <div class="col-md-4"><label class="form-label">Grade</label><input class="form-control" name="grade_class" value="<?php echo h($scout['grade_class'] ?? ''); ?>"></div>
-            <div class="col-md-4"><label class="form-label">Emergency name</label><input class="form-control" name="emergency_name" value="<?php echo h($scout['emergency_name'] ?? ''); ?>"></div>
+            <div class="col-md-4"><label class="form-label">Emergency name</label><input class="form-control ks-upper" name="emergency_name" value="<?php echo h_upper($scout['emergency_name'] ?? ''); ?>"></div>
             <div class="col-md-4"><label class="form-label">Emergency phone</label><input class="form-control" name="emergency_phone" value="<?php echo h($scout['emergency_phone'] ?? ''); ?>"></div>
             <div class="col-md-4"><label class="form-label">Relation</label><input class="form-control" name="emergency_relation" value="<?php echo h($scout['emergency_relation'] ?? ''); ?>"></div>
             <div class="col-md-6">

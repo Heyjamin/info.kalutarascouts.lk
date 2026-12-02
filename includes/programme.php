@@ -455,9 +455,39 @@ function save_scout_photo(mysqli $conn, string $reg, array $file, ?string &$erro
     return $ok;
 }
 
+/** Local scout file when it is on this server, otherwise a warrant storage/profiles (or leader-photos) URL. */
+function portrait_public_url(?string $storedPath): string
+{
+    $storedPath = str_replace('\\', '/', trim((string) $storedPath));
+    if ($storedPath === '' || str_contains($storedPath, '..')) {
+        return '';
+    }
+    if (preg_match('#^https?://#i', $storedPath)) {
+        if (function_exists('wdb_local_media_url')) {
+            $local = wdb_local_media_url($storedPath);
+            if ($local !== '') {
+                return $local;
+            }
+        }
+        return $storedPath;
+    }
+    $local = badge_web_url($storedPath);
+    if ($local !== '') {
+        return $local;
+    }
+    if (function_exists('warrant_photo_public_url')) {
+        $profile = warrant_photo_public_url($storedPath, 'profile');
+        if ($profile !== '') {
+            return $profile;
+        }
+        return warrant_photo_public_url($storedPath, 'leader');
+    }
+    return '';
+}
+
 function portrait_img_html(?string $storedPath, string $alt = '', string $class = 'portrait-thumb'): string
 {
-    $url = badge_web_url($storedPath);
+    $url = portrait_public_url($storedPath);
     if ($url === '') {
         return '<span class="portrait-missing" aria-hidden="true">No photo</span>';
     }
@@ -472,7 +502,7 @@ function render_portrait_upload_field(
     string $label = 'Passport photo',
     string $hint = 'Passport-size bust photo (JPG/PNG/WEBP/GIF, max 2 MB).'
 ): void {
-    $url = badge_web_url($currentPath);
+    $url = portrait_public_url($currentPath);
     echo '<label class="form-label">' . h($label) . '</label>';
     echo '<div class="file-field portrait-field">';
     echo '<img id="' . h($previewId) . '" class="portrait-preview" alt="" ';
@@ -587,7 +617,7 @@ function award_required_badges(mysqli $conn, int $awardId): array
     while ($row = $res->fetch_assoc()) {
         $rows[] = [
             'id' => (int) $row['scf_Id'],
-            'name' => (string) $row['scf_Name'],
+            'name' => upper_text($row['scf_Name'] ?? ''),
             'section' => (string) ($row['Section'] ?? ''),
         ];
     }
@@ -759,7 +789,7 @@ function award_previous_service_note(array $item, array $catalog): string
 /** @param list<array<string,mixed>> $catalog */
 function award_assign_label(array $row, array $catalog): string
 {
-    $bits = [(string) $row['sca_Name'], render_row_age_range($row)];
+    $bits = [upper_text($row['sca_Name'] ?? ''), render_row_age_range($row)];
     $note = award_previous_service_note($row, $catalog);
     if ($note !== '') {
         $bits[] = $note;
@@ -805,7 +835,7 @@ function award_track_summary(array $catalog, string $section): string
     }
     $bits = [];
     foreach ($rows as $row) {
-        $label = (int) $row['sort_order'] . '. ' . $row['sca_Name'];
+        $label = (int) $row['sort_order'] . '. ' . upper_text($row['sca_Name'] ?? '');
         $months = (int) ($row['min_service_months'] ?? 0);
         if ($months > 0) {
             $label .= ' (hold ' . $months . ' month' . ($months === 1 ? '' : 's') . ')';
@@ -938,12 +968,12 @@ function scout_pathway_progress_note(mysqli $conn, string $reg, array $catalog, 
             $next = $row;
             break;
         }
-        $done[] = (string) $row['sca_Name'];
+        $done[] = upper_text($row['sca_Name'] ?? '');
     }
     if ($next === null) {
         return 'This scout already holds every award on the ' . $section . ' pathway.';
     }
-    $msg = 'Next award on the pathway: ' . $next['sca_Name'] . ' (step ' . (int) $next['sort_order'] . ').';
+    $msg = 'Next award on the pathway: ' . upper_text($next['sca_Name'] ?? '') . ' (step ' . (int) $next['sort_order'] . ').';
     if ($done) {
         $msg .= ' Already held: ' . implode(', ', $done) . '.';
     } else {
@@ -1246,12 +1276,12 @@ function fetch_scout_award_records(mysqli $conn, string $reg): array
     $res = $stmt->get_result();
     while ($row = $res->fetch_assoc()) {
         $rows[] = [
-            'name' => (string) $row['sca_Name'],
+            'name' => upper_text($row['sca_Name'] ?? ''),
             'CompleteDate' => (string) $row['CompleteDate'],
             'age' => (string) ($row['age'] ?? ''),
             'pic' => (string) ($row['pic'] ?? ''),
             'section' => (string) ($row['section_name'] ?? ''),
-            'examiner' => (string) ($row['examiner_name'] ?? ''),
+            'examiner' => upper_text($row['examiner_name'] ?? ''),
             'examiner_position' => (string) ($row['examiner_position'] ?? ''),
         ];
     }
@@ -1278,12 +1308,12 @@ function fetch_scout_proficiency_records(mysqli $conn, string $reg): array
     $res = $stmt->get_result();
     while ($row = $res->fetch_assoc()) {
         $rows[] = [
-            'name' => (string) $row['scpr_Name'],
+            'name' => upper_text($row['scpr_Name'] ?? ''),
             'CompleteDate' => (string) $row['CompleteDate'],
             'age' => (string) ($row['age'] ?? ''),
             'pic' => (string) ($row['pic'] ?? ''),
             'section' => (string) ($row['section_name'] ?? ''),
-            'examiner' => (string) ($row['examiner_name'] ?? ''),
+            'examiner' => upper_text($row['examiner_name'] ?? ''),
             'examiner_position' => (string) ($row['examiner_position'] ?? ''),
         ];
     }

@@ -50,7 +50,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['save_prof'])) {
     } else {
         $form['scf_Id'] = request_int('scf_Id', 0);
         $form['scf_RegNo'] = request_string('scf_RegNo', 50);
-        $form['scf_Name'] = request_string('scf_Name', 200);
+        $form['scf_Name'] = upper_text(request_string('scf_Name', 200));
         $form['prof_Group'] = request_string('prof_Group', 100);
         $form['Section'] = request_string('Section', 50);
         $form['scf_Description'] = request_string('scf_Description', 400);
@@ -164,7 +164,7 @@ $examinerCounts = fetch_catalogue_examiner_counts($conn, 'proficiency');
             </div>
             <div class="col-md-4">
                 <label class="form-label">Name *</label>
-                <input class="form-control" name="scf_Name" value="<?php echo h($form['scf_Name']); ?>" required>
+                <input class="form-control ks-upper" name="scf_Name" value="<?php echo h_upper($form['scf_Name']); ?>" required>
             </div>
             <div class="col-md-3">
                 <label class="form-label">Group</label>
@@ -238,7 +238,7 @@ $examinerCounts = fetch_catalogue_examiner_counts($conn, 'proficiency');
                 <tr>
                     <td class="thumb-cell no-export"><?php echo badge_img_html($row['ProficiencyPic'] ?? '', $row['scf_Name']); ?></td>
                     <td><?php echo h($row['scf_RegNo']); ?></td>
-                    <td><?php echo h($row['scf_Name']); ?></td>
+                    <td><?php echo h_upper($row['scf_Name']); ?></td>
                     <td><?php echo h($row['prof_Group'] ?? ''); ?></td>
                     <td><span class="pill"><?php echo h($row['Section'] ?? ''); ?></span></td>
                     <td data-order="<?php echo (int) (stored_age_months($row, 'age_min') ?? 0); ?>"><?php echo h(render_row_age_range($row)); ?></td>

@@ -132,6 +132,7 @@ Progressive awards remain in the local catalogue (Membership Badge, Scout Award,
 - **FR-14.** Registration number is unique within `kalutar1_info.scout`. New numbers must match `District/Group/Serial/Year/SectionCode/Gender` (e.g. `14/129/3042/2026/SI/M`). Section codes are SU, SI, CU, SC, RO; gender is M or F.
 - **FR-14a.** Youth sections offered are only Supipi, Singithi, Cub, Scout, and Rover (Supipi included).
 - **FR-15.** Choosing a Scout group stores `wdb_group_id`, uses the group’s numeric district registration number in the reg string, and refreshes the denormalized `sc_Group` display name from WDB.
+- **FR-15a.** Name and address fields on every form (scout first, last, preferred, and emergency names; guardian and examiner names; scout, guardian, and examiner addresses; award, proficiency, and event names) accept typing in uppercase. The page shows existing mixed-case names and addresses in uppercase without rewriting those stored rows. A later save of that form stores the uppercase text. The placeholder address is `TO BE CONFIRMED`.
 - **FR-16.** Staff can search and paginate the scout list by name, registration number, section, group, and membership status.
 - **FR-17.** Membership status is one of: **active**, **inactive**, **transferred**, **aged_out**, **left**. Leaving or archiving keeps awards, proficiencies, and history. Hard delete of a scout with history is not offered in normal UI.
 - **FR-18.** When section changes, the portal closes the open `scout_section_history` row and opens a new one.

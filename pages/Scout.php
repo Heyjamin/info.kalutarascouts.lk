@@ -213,7 +213,7 @@ if ($stmt) {
             <?php foreach ($scouts as $row): ?>
                 <tr>
                     <td><?php echo h($row['sc_RegNo']); ?></td>
-                    <td><?php echo h($row['sc_firstName'] . ' ' . $row['sc_lastName']); ?></td>
+                    <td><?php echo h_upper($row['sc_firstName'] . ' ' . $row['sc_lastName']); ?></td>
                     <td data-order="<?php echo h($row['sc_DOB'] ?? ''); ?>"><?php echo h(fmt_date($row['sc_DOB'])); ?></td>
                     <td><?php echo h($row['sc_Section']); ?></td>
                     <td><?php echo h($row['sc_Group']); ?></td>

@@ -33,6 +33,21 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             header('Location: BadgeExaminers.php');
             exit();
         }
+        $photoNote = '';
+        $photoUpload = !empty($_FILES['examiner_photo']) && (int) ($_FILES['examiner_photo']['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_NO_FILE;
+        if ($photoUpload) {
+            $photoErr = null;
+            $stored = store_examiner_photo_upload($conn_wdb, $leaderId, $_FILES['examiner_photo'], $photoErr);
+            if ($stored === null) {
+                flash_set('danger', $photoErr ?? 'Could not save the examiner photo.');
+                header('Location: BadgeExaminers.php?from_leader=' . $leaderId);
+                exit();
+            }
+            $candidate['photo_path'] = $stored['path'];
+            $photoNote = $stored['warning']
+                ? ' The photo was saved here, but the warrant registry could not be updated.'
+                : ' Warrant registry photo updated.';
+        }
         $result = register_badge_examiner($conn, $candidate, current_username());
         if ($result['ok']) {
             $eid = (int) ($result['id'] ?? 0);
@@ -46,7 +61,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 'awards' => count($awardIds),
                 'proficiencies' => count($profIds),
             ]);
-            flash_set('success', 'Badge examiner registered: ' . $candidate['full_name']);
+            flash_set('success', 'Badge examiner registered: ' . upper_text($candidate['full_name']) . $photoNote);
             header('Location: BadgeExaminers.php' . ($eid > 0 ? '?edit=' . $eid : ''));
             exit();
         }
@@ -93,7 +108,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 'awards' => count($awardIds),
                 'proficiencies' => count($profIds),
             ]);
-            flash_set('success', 'Badge examiner registered: ' . request_string('full_name', 200));
+            flash_set('success', 'Badge examiner registered: ' . upper_text(request_string('full_name', 200)));
             header('Location: BadgeExaminers.php' . ($eid > 0 ? '?edit=' . $eid : ''));
             exit();
         }
@@ -128,23 +143,27 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 break;
             }
         }
-        $isManual = $exRow && (int) ($exRow['wdb_leader_id'] ?? 0) <= 0;
-        if ($isManual) {
-            $photoUpload = !empty($_FILES['examiner_photo']) && (int) ($_FILES['examiner_photo']['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_NO_FILE;
-            if ($photoUpload) {
-                $photoErr = null;
-                $saved = save_badge_image($_FILES['examiner_photo'], 'examiner', $photoErr);
-                if ($saved) {
-                    $payload['photo_path'] = $saved;
-                } elseif ($photoErr) {
-                    flash_set('danger', $photoErr);
-                    header('Location: BadgeExaminers.php?edit=' . $eid);
-                    exit();
-                }
+        $leaderId = (int) ($exRow['wdb_leader_id'] ?? 0);
+        $photoNote = '';
+        $photoUpload = !empty($_FILES['examiner_photo']) && (int) ($_FILES['examiner_photo']['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_NO_FILE;
+        if ($photoUpload) {
+            $photoErr = null;
+            $stored = store_examiner_photo_upload($conn_wdb, $leaderId, $_FILES['examiner_photo'], $photoErr);
+            if ($stored === null) {
+                flash_set('danger', $photoErr ?? 'Could not save the examiner photo.');
+                header('Location: BadgeExaminers.php?edit=' . $eid);
+                exit();
+            }
+            $payload['photo_path'] = $stored['path'];
+            if ($leaderId > 0) {
+                $photoNote = $stored['warning']
+                    ? ' The photo was saved here, but the warrant registry could not be updated.'
+                    : ' Warrant registry photo updated.';
             }
         }
         $result = update_badge_examiner_profile($conn, $eid, $payload);
-        flash_set($result['ok'] ? 'success' : 'danger', $result['ok'] ? 'Contact details saved.' : ($result['error'] ?? 'Could not save examiner profile.'));
+        $savedMsg = 'Contact details saved.' . $photoNote;
+        flash_set($result['ok'] ? 'success' : 'danger', $result['ok'] ? $savedMsg : ($result['error'] ?? 'Could not save examiner profile.'));
         header('Location: BadgeExaminers.php?edit=' . $eid);
         exit();
     }
@@ -274,27 +293,33 @@ $showManual = (request_string('new', 20, 'GET') === '1' || !$available) && !$edi
     </div>
 
     <?php if ($fromLeader && !$editExaminer): ?>
-        <form method="post" class="ks-sheet" id="register-examiner" data-examiner-form style="margin-bottom:1rem;">
+        <form method="post" class="ks-sheet" id="register-examiner" data-examiner-form enctype="multipart/form-data" style="margin-bottom:1rem;">
             <?php echo csrf_field(); ?>
             <input type="hidden" name="register_leader_id" value="<?php echo (int) $fromLeader['leader_id']; ?>">
             <h3 style="margin-top:0;">Register leader as badge examiner</h3>
-            <div class="examiner-leader-preview">
-                <?php
-                $leaderPhotoUrl = !empty($fromLeader['photo_path']) ? wdb_media_url((string) $fromLeader['photo_path']) : '';
-                if ($leaderPhotoUrl !== ''):
-                ?>
-                    <img class="portrait-bust" src="<?php echo h($leaderPhotoUrl); ?>" alt="">
-                <?php else: ?>
-                    <span class="portrait-missing">No photo</span>
-                <?php endif; ?>
+            <?php
+            $leaderPhotoPath = trim((string) ($fromLeader['photo_path'] ?? ''));
+            if ($leaderPhotoPath === '') {
+                $leaderPhotoPath = fetch_wdb_leader_photo_path($conn_wdb, (int) $fromLeader['leader_id']);
+            }
+            $leaderPhotoUrl = wdb_leader_photo_url($leaderPhotoPath);
+            ?>
+            <div class="examiner-register-layout">
+                <div class="examiner-register-photo">
+                    <?php if ($leaderPhotoUrl !== ''): ?>
+                        <img class="portrait-bust" src="<?php echo h($leaderPhotoUrl); ?>" alt="">
+                        <p class="hint">Photo from the warrant registry.</p>
+                    <?php else: ?>
+                        <?php render_portrait_upload_field('examiner_photo', 'leaderExaminerPhoto', '', 'Passport photo', 'No warrant photo yet. Upload one and it is saved on the warrant registry as well.'); ?>
+                    <?php endif; ?>
+                </div>
                 <div>
                     <p class="hint" style="margin-top:0;">
-                        <strong><?php echo h($fromLeader['full_name']); ?></strong>
+                        <strong><?php echo h_upper($fromLeader['full_name']); ?></strong>
                         · <?php echo h($fromLeader['position_name']); ?>
                         <?php if (!empty($fromLeader['group_name'])): ?> · <?php echo h($fromLeader['group_name']); ?><?php endif; ?>
                         <?php if (!empty($fromLeader['warrant_no'])): ?> · Warrant <?php echo h($fromLeader['warrant_no']); ?><?php endif; ?>
                     </p>
-                    <p class="hint">Passport photo is linked from the leaders database (not uploaded here).</p>
                 </div>
             </div>
             <div class="row g-3">
@@ -321,57 +346,61 @@ $showManual = (request_string('new', 20, 'GET') === '1' || !$available) && !$edi
             <?php echo csrf_field(); ?>
             <input type="hidden" name="register_manual_examiner" value="1">
             <h3 style="margin-top:0;">Register badge examiner</h3>
-            <p class="hint">Use this when importing from Warrant DB is unavailable, or to add an examiner directly.</p>
-            <div class="row g-3">
-                <div class="col-md-6">
-                    <label class="form-label">Full name *</label>
-                    <input class="form-control" name="full_name" required maxlength="200" value="<?php echo h(request_string('full_name', 200, 'POST')); ?>">
+            <p class="hint">Use this when the leader is not in the warrant list, or to add an examiner directly.</p>
+            <div class="examiner-register-layout">
+                <div class="examiner-register-photo">
+                    <?php render_portrait_upload_field('examiner_photo', 'examinerPhotoPreview', '', 'Passport photo', 'Passport-size photo (JPG, PNG, WEBP, or GIF, up to 2 MB).'); ?>
                 </div>
-                <div class="col-md-6">
-                    <label class="form-label">Position *</label>
-                    <select class="form-select" name="position_name" required data-ks-select>
-                        <option value="">Select position</option>
-                        <?php foreach (examiner_allowed_positions() as $posName): ?>
-                            <option value="<?php echo h($posName); ?>"><?php echo h($posName); ?></option>
-                        <?php endforeach; ?>
-                    </select>
-                </div>
-                <div class="col-md-4">
-                    <label class="form-label">Warrant number</label>
-                    <input class="form-control" name="warrant_no" maxlength="80">
-                </div>
-                <div class="col-md-4">
-                    <label class="form-label">Group</label>
-                    <?php if ($wdbGroups): ?>
-                        <select class="form-select" name="group_name" data-ks-select>
-                            <option value="">Select group</option>
-                            <?php foreach ($wdbGroups as $g): ?>
-                                <option value="<?php echo h($g['name'] ?? ''); ?>"><?php echo h(wdb_group_option_label($g)); ?></option>
+                <div class="row g-3">
+                    <div class="col-md-6">
+                        <label class="form-label">Full name *</label>
+                        <input class="form-control ks-upper" name="full_name" required maxlength="200" value="<?php echo h_upper(request_string('full_name', 200, 'POST')); ?>">
+                    </div>
+                    <div class="col-md-6">
+                        <label class="form-label">Position *</label>
+                        <select class="form-select" name="position_name" required data-ks-select>
+                            <option value="">Select position</option>
+                            <?php foreach (examiner_allowed_positions() as $posName): ?>
+                                <option value="<?php echo h($posName); ?>"><?php echo h($posName); ?></option>
                             <?php endforeach; ?>
                         </select>
-                    <?php else: ?>
-                        <input class="form-control" name="group_name" maxlength="200">
-                    <?php endif; ?>
+                    </div>
+                    <div class="col-md-4">
+                        <label class="form-label">Warrant number</label>
+                        <input class="form-control" name="warrant_no" maxlength="80">
+                    </div>
+                    <div class="col-md-4">
+                        <label class="form-label">Group</label>
+                        <?php if ($wdbGroups): ?>
+                            <select class="form-select" name="group_name" data-ks-select>
+                                <option value="">Select group</option>
+                                <?php foreach ($wdbGroups as $g): ?>
+                                    <option value="<?php echo h($g['name'] ?? ''); ?>"><?php echo h(wdb_group_option_label($g)); ?></option>
+                                <?php endforeach; ?>
+                            </select>
+                        <?php else: ?>
+                            <input class="form-control" name="group_name" maxlength="200">
+                        <?php endif; ?>
+                    </div>
+                    <div class="col-md-4">
+                        <label class="form-label">School / institute</label>
+                        <input class="form-control" name="school_name" maxlength="200">
+                    </div>
+                    <div class="col-12">
+                        <label class="form-label">Address</label>
+                        <textarea class="form-control ks-upper" name="address" rows="2"></textarea>
+                    </div>
+                    <div class="col-md-6">
+                        <label class="form-label">Contact number</label>
+                        <input class="form-control" name="contact_number" maxlength="30">
+                    </div>
+                    <div class="col-md-6">
+                        <label class="form-label">Email</label>
+                        <input type="email" class="form-control" name="email_address" maxlength="150">
+                    </div>
                 </div>
-                <div class="col-md-4">
-                    <label class="form-label">School / institute</label>
-                    <input class="form-control" name="school_name" maxlength="200">
-                </div>
-                <div class="col-md-6">
-                    <label class="form-label">Address</label>
-                    <textarea class="form-control" name="address" rows="2"></textarea>
-                </div>
-                <div class="col-md-3">
-                    <label class="form-label">Contact number</label>
-                    <input class="form-control" name="contact_number" maxlength="30">
-                </div>
-                <div class="col-md-3">
-                    <label class="form-label">Email</label>
-                    <input type="email" class="form-control" name="email_address" maxlength="150">
-                </div>
-                <div class="col-md-6">
-                    <?php render_portrait_upload_field('examiner_photo', 'examinerPhotoPreview', '', 'Passport photo', 'Passport-size bust photo for non-leader examiners.'); ?>
-                </div>
+            </div>
+            <div class="row g-3">
                 <div class="col-md-6">
                     <label class="form-label">Awards eligible to pass as examiner</label>
                     <?php render_examiner_eligibility_checklist('award_ids', $awardCatalog, [], 'sca_Id', 'sca_Name', 'section_name', 'No awards in the catalogue yet.'); ?>
@@ -391,17 +420,19 @@ $showManual = (request_string('new', 20, 'GET') === '1' || !$available) && !$edi
     <?php endif; ?>
 
     <?php if ($editExaminer):
-        $editIsManual = (int) ($editExaminer['wdb_leader_id'] ?? 0) <= 0;
+        $editLeaderId = (int) ($editExaminer['wdb_leader_id'] ?? 0);
+        $editIsManual = $editLeaderId <= 0;
         $editPhotoUrl = examiner_photo_url($editExaminer, $conn_wdb);
-        $editLocalPhoto = str_starts_with((string) ($editExaminer['photo_path'] ?? ''), 'uploads/')
+        $editCanUpload = $editIsManual || $editPhotoUrl === '';
+        $editLocalPhoto = str_starts_with((string) ($editExaminer['photo_path'] ?? ''), 'uploads/examiners/')
             ? (string) $editExaminer['photo_path']
             : '';
     ?>
         <div class="ks-sheet" style="margin-bottom:1rem;">
-            <h3 style="margin-top:0;">Examiner profile · <?php echo h($editExaminer['full_name']); ?></h3>
+            <h3 style="margin-top:0;">Examiner profile · <?php echo h_upper($editExaminer['full_name']); ?></h3>
             <p class="hint"><?php echo h($editExaminer['position_name']); ?><?php echo !empty($editExaminer['group_name']) ? ' · ' . h($editExaminer['group_name']) : ''; ?></p>
 
-            <form method="post" data-examiner-form class="row g-3" style="margin-bottom:1.25rem;" <?php echo $editIsManual ? 'enctype="multipart/form-data"' : ''; ?>>
+            <form method="post" data-examiner-form class="row g-3" style="margin-bottom:1.25rem;" <?php echo $editCanUpload ? 'enctype="multipart/form-data"' : ''; ?>>
                 <?php echo csrf_field(); ?>
                 <input type="hidden" name="examiner_id" value="<?php echo (int) $editExaminer['id']; ?>">
                 <input type="hidden" name="save_examiner_profile" value="1">
@@ -415,15 +446,15 @@ $showManual = (request_string('new', 20, 'GET') === '1' || !$available) && !$edi
                             <span class="portrait-missing">No photo</span>
                         <?php endif; ?>
                     </div>
-                    <?php if (!$editIsManual): ?>
-                        <p class="hint">Linked from leaders database.</p>
+                    <?php if ($editPhotoUrl !== '' && !$editIsManual): ?>
+                        <p class="hint">Photo from the warrant registry.</p>
                     <?php endif; ?>
                 </div>
                 <div class="col-md-9">
                     <div class="row g-3">
-                        <div class="col-md-12">
+                        <div class="col-12">
                             <label class="form-label">Address</label>
-                            <textarea class="form-control" name="address" rows="2"><?php echo h($editExaminer['address'] ?? ''); ?></textarea>
+                            <textarea class="form-control ks-upper" name="address" rows="2"><?php echo h_upper($editExaminer['address'] ?? ''); ?></textarea>
                         </div>
                         <div class="col-md-6">
                             <label class="form-label">Contact number</label>
@@ -433,9 +464,14 @@ $showManual = (request_string('new', 20, 'GET') === '1' || !$available) && !$edi
                             <label class="form-label">Email address</label>
                             <input type="email" class="form-control" name="email_address" value="<?php echo h($editExaminer['email_address'] ?? ''); ?>">
                         </div>
-                        <?php if ($editIsManual): ?>
+                        <?php if ($editCanUpload): ?>
                             <div class="col-12">
-                                <?php render_portrait_upload_field('examiner_photo', 'examinerEditPhotoPreview', $editLocalPhoto, 'Replace passport photo', 'Upload a new passport-size bust photo to replace the current one.'); ?>
+                                <?php
+                                $uploadHint = $editLeaderId > 0
+                                    ? 'No warrant photo yet. Upload one and it is saved on the warrant registry as well.'
+                                    : 'Upload a passport-size photo. Leave empty to keep the current one.';
+                                render_portrait_upload_field('examiner_photo', 'examinerEditPhotoPreview', $editLocalPhoto, $editPhotoUrl === '' ? 'Passport photo' : 'Replace passport photo', $uploadHint);
+                                ?>
                             </div>
                         <?php endif; ?>
                     </div>
@@ -490,9 +526,10 @@ $showManual = (request_string('new', 20, 'GET') === '1' || !$available) && !$edi
                 <p class="text-muted mb-0">All eligible leaders are already registered.</p>
             <?php else: ?>
                 <div class="table-responsive">
-                    <table class="table table-striped mb-0" data-ks-table data-ks-search="1" data-export-title="Eligible examiners" data-page-length="10" data-order-col="1">
+                    <table class="table table-striped mb-0" data-ks-table data-ks-search="1" data-export-title="Eligible examiners" data-page-length="10" data-order-col="2">
                         <thead>
                         <tr>
+                            <th class="no-sort no-export">Photo</th>
                             <th>Name</th>
                             <th>Position</th>
                             <th>Group</th>
@@ -503,7 +540,17 @@ $showManual = (request_string('new', 20, 'GET') === '1' || !$available) && !$edi
                         <tbody>
                         <?php foreach ($available as $row): ?>
                             <tr>
-                                <td><?php echo h($row['full_name']); ?></td>
+                                <td class="thumb-cell no-export">
+                                    <?php
+                                    $candPhoto = wdb_leader_photo_url((string) ($row['photo_path'] ?? ''));
+                                    if ($candPhoto !== ''):
+                                    ?>
+                                        <img class="portrait-thumb-sm" src="<?php echo h($candPhoto); ?>" alt="">
+                                    <?php else: ?>
+                                        <span class="portrait-missing" style="width:40px;height:50px;font-size:0.65rem;">No photo</span>
+                                    <?php endif; ?>
+                                </td>
+                                <td><?php echo h_upper($row['full_name']); ?></td>
                                 <td><?php echo h($row['position_name']); ?></td>
                                 <td><?php echo h($row['group_name'] !== '' ? $row['group_name'] : ($row['school_name'] ?? '')); ?></td>
                                 <td><?php echo h($row['warrant_no']); ?></td>
@@ -546,7 +593,7 @@ $showManual = (request_string('new', 20, 'GET') === '1' || !$available) && !$edi
                                     <div class="examiner-list-name">
                                         <?php echo examiner_photo_html($row, $conn_wdb, (string) $row['full_name'], 'portrait-thumb-sm'); ?>
                                         <div>
-                                            <strong><?php echo h($row['full_name']); ?></strong>
+                                            <strong><?php echo h_upper($row['full_name']); ?></strong>
                                             <?php if (!empty($row['warrant_no'])): ?>
                                                 <div class="hint">Warrant <?php echo h($row['warrant_no']); ?></div>
                                             <?php endif; ?>

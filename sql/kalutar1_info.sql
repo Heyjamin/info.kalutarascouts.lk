@@ -633,6 +633,14 @@ WHERE s.`sc_RegNo` IS NOT NULL
     SELECT 1 FROM `scout_section_history` h WHERE h.`sc_RegNo` = s.`sc_RegNo`
   );
 
+-- Parent ids for section, award, and proficiency. Names stay on the row for display.
+CALL info_add_column_if_missing('scout', 'section_id', 'INT UNSIGNED NULL DEFAULT NULL COMMENT ''scoutsection.scsec_Id''');
+CALL info_add_column_if_missing('scout_section_history', 'section_id', 'INT UNSIGNED NULL DEFAULT NULL COMMENT ''scoutsection.scsec_Id''');
+CALL info_add_column_if_missing('sc_award', 'section_id', 'INT UNSIGNED NULL DEFAULT NULL COMMENT ''scoutsection.scsec_Id''');
+CALL info_add_column_if_missing('sc_profeciency', 'section_id', 'INT UNSIGNED NULL DEFAULT NULL COMMENT ''scoutsection.scsec_Id''');
+CALL info_add_column_if_missing('scoutaward', 'award_id', 'INT UNSIGNED NULL DEFAULT NULL COMMENT ''sc_award.sca_Id''');
+CALL info_add_column_if_missing('scoutprof', 'proficiency_id', 'INT UNSIGNED NULL DEFAULT NULL COMMENT ''sc_profeciency.scf_Id''');
+
 -- =============================================================================
 -- 7. Cleanup helpers
 -- =============================================================================

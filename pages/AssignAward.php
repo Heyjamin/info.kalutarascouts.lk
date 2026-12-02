@@ -80,7 +80,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $error = $check['error'];
             $scout = $check['scout'] ?: $scout;
         } else {
-            $name = (string) $check['item']['sca_Name'];
+            $name = upper_text($check['item']['sca_Name'] ?? '');
             $age = $check['age'];
             $years = $check['age_years'];
             $yearsSql = $years === null ? '' : number_format($years, 2, '.', '');
@@ -160,7 +160,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             <?php echo csrf_field(); ?>
             <input type="hidden" name="sc_RegNo" value="<?php echo h($scout['sc_RegNo']); ?>">
             <?php if ($error !== ''): render_assignment_error($error); endif; ?>
-            <p><strong><?php echo h(trim($scout['sc_firstName'] . ' ' . $scout['sc_lastName'])); ?></strong>
+            <p><strong><?php echo h_upper(trim($scout['sc_firstName'] . ' ' . $scout['sc_lastName'])); ?></strong>
                 · <?php echo h($scout['sc_RegNo']); ?>
                 · <span class="pill"><?php echo h($scout['sc_Section'] ?? ''); ?></span>
                 <?php $ageToday = format_completed_age($scout['sc_DOB'] ?? '', date('Y-m-d')); ?>

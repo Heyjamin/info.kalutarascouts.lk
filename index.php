@@ -3,7 +3,9 @@ require_once __DIR__ . '/includes/bootstrap.php';
 
 require_staff();
 
-$displayName = h(($_SESSION['full_name'] ?? '') !== '' ? $_SESSION['full_name'] : ($_SESSION['username'] ?? 'Staff'));
+$displayName = ($_SESSION['full_name'] ?? '') !== ''
+    ? h_upper($_SESSION['full_name'])
+    : h($_SESSION['username'] ?? 'Staff');
 $role = app_role();
 $canWrite = role_can_write($role);
 $year = (int) date('Y');
@@ -205,7 +207,7 @@ if ($r) {
         $calendarEvents[] = [
             'date' => $date,
             'type' => 'join',
-            'label' => trim(($row['sc_firstName'] ?? '') . ' ' . ($row['sc_lastName'] ?? '')),
+            'label' => upper_text(($row['sc_firstName'] ?? '') . ' ' . ($row['sc_lastName'] ?? '')),
             'meta' => trim(($row['sc_RegNo'] ?? '') . ' · ' . ($row['sc_Section'] ?? '') . ' · ' . ($row['sc_Group'] ?? ''), ' ·'),
         ];
     }
@@ -225,12 +227,12 @@ if ($r) {
         if ($date === null) {
             continue;
         }
-        $who = trim(($row['sc_firstName'] ?? '') . ' ' . ($row['sc_lastName'] ?? ''));
+        $who = upper_text(($row['sc_firstName'] ?? '') . ' ' . ($row['sc_lastName'] ?? ''));
         $calendarEvents[] = [
             'date' => $date,
             'type' => 'award',
-            'label' => (string) ($row['sca_Name'] ?? 'Award'),
-            'meta' => trim(($who !== '' ? $who . ' · ' : '') . ($row['sc_RegNo'] ?? '') . (!empty($row['examiner_name']) ? ' · ' . $row['examiner_name'] : ''), ' ·'),
+            'label' => upper_text($row['sca_Name'] ?? 'Award'),
+            'meta' => trim(($who !== '' ? $who . ' · ' : '') . ($row['sc_RegNo'] ?? '') . (!empty($row['examiner_name']) ? ' · ' . upper_text($row['examiner_name']) : ''), ' ·'),
         ];
     }
     $r->free();
@@ -249,12 +251,12 @@ if ($r) {
         if ($date === null) {
             continue;
         }
-        $who = trim(($row['sc_firstName'] ?? '') . ' ' . ($row['sc_lastName'] ?? ''));
+        $who = upper_text(($row['sc_firstName'] ?? '') . ' ' . ($row['sc_lastName'] ?? ''));
         $calendarEvents[] = [
             'date' => $date,
             'type' => 'prof',
-            'label' => (string) ($row['scpr_Name'] ?? 'Badge'),
-            'meta' => trim(($who !== '' ? $who . ' · ' : '') . ($row['sc_RegNo'] ?? '') . (!empty($row['examiner_name']) ? ' · ' . $row['examiner_name'] : ''), ' ·'),
+            'label' => upper_text($row['scpr_Name'] ?? 'Badge'),
+            'meta' => trim(($who !== '' ? $who . ' · ' : '') . ($row['sc_RegNo'] ?? '') . (!empty($row['examiner_name']) ? ' · ' . upper_text($row['examiner_name']) : ''), ' ·'),
         ];
     }
     $r->free();
@@ -591,7 +593,7 @@ $nowLabel = date('l, d M Y · H:i');
                         <?php foreach ($recentLogins as $row): ?>
                             <li>
                                 <div>
-                                    <strong><?php echo h(($row['full_name'] ?: $row['actor_name']) ?? ''); ?></strong>
+                                    <strong><?php echo h_upper(($row['full_name'] ?: $row['actor_name']) ?? ''); ?></strong>
                                     <span><?php echo h(ucfirst((string) ($row['auth_type'] ?? ''))); ?> · <?php echo h($row['actor_name'] ?? ''); ?></span>
                                 </div>
                                 <time><?php echo h(substr((string) ($row['created_at'] ?? ''), 0, 16)); ?></time>
@@ -616,7 +618,7 @@ $nowLabel = date('l, d M Y · H:i');
                         <?php foreach ($recent as $row): ?>
                             <li>
                                 <div>
-                                    <strong><?php echo h(trim($row['sc_firstName'] . ' ' . $row['sc_lastName'])); ?></strong>
+                                    <strong><?php echo h_upper(trim($row['sc_firstName'] . ' ' . $row['sc_lastName'])); ?></strong>
                                     <span><?php echo h($row['sc_RegNo']); ?> · <?php echo h($row['sc_Section'] ?? ''); ?></span>
                                 </div>
                                 <div class="dash-activity-side">
@@ -662,7 +664,7 @@ $nowLabel = date('l, d M Y · H:i');
                 <?php else: ?>
                     <ol class="dash-list mb-0">
                         <?php foreach ($topAwards as $row): ?>
-                            <li><span><?php echo h($row['n']); ?></span><strong><?php echo (int) $row['c']; ?></strong></li>
+                            <li><span><?php echo h_upper($row['n']); ?></span><strong><?php echo (int) $row['c']; ?></strong></li>
                         <?php endforeach; ?>
                     </ol>
                 <?php endif; ?>
@@ -680,7 +682,7 @@ $nowLabel = date('l, d M Y · H:i');
                 <?php else: ?>
                     <ol class="dash-list mb-0">
                         <?php foreach ($topProfs as $row): ?>
-                            <li><span><?php echo h($row['n']); ?></span><strong><?php echo (int) $row['c']; ?></strong></li>
+                            <li><span><?php echo h_upper($row['n']); ?></span><strong><?php echo (int) $row['c']; ?></strong></li>
                         <?php endforeach; ?>
                     </ol>
                 <?php endif; ?>

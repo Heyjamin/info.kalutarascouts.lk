@@ -167,6 +167,20 @@ function portal_scripts($base = '../')
     });
     wrap.appendChild(btn);
   });
+  document.querySelectorAll('input.ks-upper, textarea.ks-upper').forEach(function (el) {
+    function toUpper() {
+      var start = el.selectionStart;
+      var end = el.selectionEnd;
+      var next = (el.value || '').toLocaleUpperCase();
+      if (next === el.value) return;
+      el.value = next;
+      if (typeof start === 'number' && typeof el.setSelectionRange === 'function') {
+        el.setSelectionRange(start, end);
+      }
+    }
+    toUpper();
+    el.addEventListener('input', toUpper);
+  });
   document.querySelectorAll('[data-file-preview]').forEach(function (input) {
     var img = document.querySelector(input.getAttribute('data-file-preview'));
     if (!img) return;

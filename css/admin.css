@@ -24,7 +24,8 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .row.g-3 { gap: 0.9rem; }
 .row.align-items-end { align-items: end; }
 
-.col-12 { grid-column: span 12; }
+.col-12,
+.col-md-12 { grid-column: span 12; }
 .col-md-2, .col-md-3, .col-md-4, .col-md-5, .col-md-6, .col-md-8 { grid-column: span 12; }
 
 @media (min-width: 768px) {
@@ -34,6 +35,7 @@ button, input, select, textarea { font: inherit; color: inherit; }
   .col-md-5 { grid-column: span 5; }
   .col-md-6 { grid-column: span 6; }
   .col-md-8 { grid-column: span 8; }
+  .col-md-9 { grid-column: span 9; }
 }
 
 .mb-0 { margin-bottom: 0 !important; }
@@ -1326,6 +1328,24 @@ code {
 }
 .examiner-photo-box {
   margin-top: 0.25rem;
+}
+.examiner-register-layout {
+  display: grid;
+  grid-template-columns: 148px minmax(0, 1fr);
+  gap: 1rem 1.25rem;
+  align-items: start;
+  margin-bottom: 1rem;
+}
+.examiner-register-photo .portrait-bust,
+.examiner-register-photo .portrait-missing,
+.examiner-register-photo .portrait-preview {
+  width: 120px;
+  height: 150px;
+}
+@media (max-width: 767px) {
+  .examiner-register-layout {
+    grid-template-columns: 1fr;
+  }
 }
 .report-identity-main {
   min-width: 0;
