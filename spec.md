@@ -10,7 +10,7 @@
 This portal **manages Scout (student) profiles and programme records**.  
 Leader registration, warrants, and Scout Group master data are owned by the Warrant DB app (`adm.kalutarascouts.lk`) on the same server. This portal **reads** that schema (see `sql/Leaders_schema.sql`) for staff auth, group pickers, and badge-examiner import.
 
-**Doc version:** 1.2 · **Updated:** 3 December 2026
+**Doc version:** 1.3 · **Updated:** 3 December 2026
 
 ---
 
@@ -170,7 +170,7 @@ Implementation: `includes/examiners.php` (`fetch_wdb_examiner_candidates*`). Eli
 | Table / columns | Purpose |
 |-----------------|---------|
 | `sc_profilepic` | Current scout passport bust photo path (`uploads/scouts/…`) |
-| `badge_examiner` | Local registry of examiners (optional `wdb_leader_id`; `photo_path` is a local upload `uploads/examiners/…`, or a warrant file `storage/leader-photos/…` / `storage/profiles/…`, or `wdb:…` which is treated as a warrant file name) |
+| `badge_examiner` | Local registry of examiners. `examiner_type` is `internal` (Scout Leader / District Officer, optional `wdb_leader_id`) or `external` (outside professional person: own name, `nic`, address, contact number, email, photo; no warrant link; `position_name` = `External Examiner`). External examiners link to proficiency badges only. `photo_path` is a local upload `uploads/examiners/…`, or a warrant file `storage/leader-photos/…` / `storage/profiles/…`, or `wdb:…` which is treated as a warrant file name) |
 | `badge_examiner_award` | Many-to-many: which award catalogue ids an examiner may pass (one award ↔ many examiners, one examiner ↔ many awards) |
 | `badge_examiner_proficiency` | Many-to-many: which proficiency catalogue ids an examiner may assess (one badge ↔ many examiners, one examiner ↔ many badges) |
 | `sc_award.sort_order` / `min_service_months` / `is_active` | Award pathway step (0 = off pathway), Minimum Service Period in months, and active flag. Inactive awards keep their stored step but are ignored by pathway checks (§9.4) |
@@ -303,6 +303,7 @@ Research inputs: SLSA Youth Programme 2021 (sections + progressive awards), Scou
 | Guardians | Manage `scout_guardian` (primary + emergency) |
 | Scout passport photo | Upload on register/edit; stored in `sc_profilepic`; shown on Scout Profile Report / My profile |
 | Award / proficiency catalogs | `sc_award` / `sc_profeciency` |
+| External badge examiners | Sub-module of Badge examiners (**Register external examiner**). Records an outside professional person with name, NIC, address, contact number, email, and photo, and the proficiency badges they examine (many-to-many). Kept in `kalutar1_info` only; appear on Assign proficiency for their linked badges; never listed for awards. See §9.6 |
 | Badge examiners | Register from WDB leaders mapping or manual form; edit contacts; set award and proficiency eligibility separately (many-to-many junction tables); keyword search; portrait from the warrant folders (§4.1) or a manual upload |
 | Award pathway | Administrator sets each award’s pathway step per scout section (`sort_order`, 0 = off pathway) and its Minimum Service Period in months; see §9.4 |
 | System integrity | Administrator-only page that fills blank values from data the portal already holds; see §9.5 |
@@ -472,6 +473,17 @@ Junior/Senior labels are retired for new data (map historically into Scout/`SC` 
 - An inactive award (`is_active = 0`) is ignored by pathway checks. Its step number is kept but not used, so a new award can take that number when a new syllabus starts.
 - Reactivating an award is refused when its step is already used by another active award in the same section.
 
+### 9.6 External badge examiners
+
+- Proficiency badge examiners may be Scout Leaders (internal, unchanged) or external professional people. Both live in the same Badge examiners register and the same list; a **Type** column shows Internal or External.
+- **Register external examiner** requires full name, NIC, address, and contact number. Email and photo are optional. Names and addresses are saved in uppercase.
+- NIC is stored in capitals without spaces and must be 9 digits followed by V or X, or 12 digits. A NIC can belong to one examiner only.
+- Contact number accepts digits, spaces, `+`, `-`, and brackets (7 to 30 characters).
+- Examiner details let staff change the external examiner’s name, NIC, address, contact, email, and photo. There is no awards form for external examiners.
+- Examines (badges): the same tick list as for internal examiners, one examiner to many proficiency badges and one badge to many examiners (`badge_examiner_proficiency`). Award links are refused for external examiners in the examiner page, the award catalogue, and the sync functions.
+- The photo is stored in `uploads/examiners/` on this server. It is never written to `kalutar1_wdb` (the warrant photo write-back in §4.1 applies to warrant-linked leaders only).
+- On Assign proficiency, the examiner list for a badge contains the internal and external examiners linked to it. The scout record keeps the examiner name and position (`External Examiner`) with the pass, as for internal examiners. Deactivating an external examiner removes them from the lists and keeps old passes.
+
 ### 9.5 System integrity (administrator)
 
 - Only administrators can run **System integrity** (`pages/Integrity.php`, sidebar under Administration). The run uses CSRF and Turnstile action `system-integrity`, and writes an activity log entry `system.integrity`.
@@ -560,3 +572,4 @@ The Scout Data Portal is the **youth scout membership system**:
 | 1.0 | Initial | Dual-DB portal, staff auth against WDB, scout records, awards, proficiencies, report, PIN access |
 | 1.1 | 1 December 2026 | Keyword search; award pathway configuration and enforcement; Minimum Service Period; inactive awards; many-to-many examiner links; examiner form layout; warrant photo display and upload; System integrity build; parent id columns |
 | 1.2 | 3 December 2026 | Uppercase names and addresses (forms save uppercase, existing rows display uppercase); integrity default address `TO BE CONFIRMED`; warrant images served from `storage/leader-photos`, `storage/profiles`, `storage/groups` on this server; staff profile picture in the header; `pages/WdbPhoto.php`; Companion site references changed to `adm.kalutarascouts.lk`; Microsoft 365 staff profile picture by email through Microsoft Graph with an application certificate (`includes/msgraph.php`, `pages/AdminPhoto.php`) |
+| 1.3 | 3 December 2026 | External badge examiners as a sub-module of Badge examiners (name, NIC, address, contact number, email, photo, proficiency badges many-to-many); `badge_examiner.examiner_type` and `nic` columns; Type column on the examiner list |

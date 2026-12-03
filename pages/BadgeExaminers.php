@@ -8,6 +8,7 @@ $flash = flash_pull();
 $error = '';
 $awardCatalog = fetch_award_catalog($conn, false);
 $profCatalog = fetch_proficiency_catalog($conn);
+$externalFailed = false;
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $guardError = null;
@@ -117,6 +118,47 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         exit();
     }
 
+    if (isset($_POST['register_external_examiner'])) {
+        $profIds = request_id_list('proficiency_ids');
+        $photoPath = '';
+        $photoErr = null;
+        $photoUpload = !empty($_FILES['examiner_photo']) && (int) ($_FILES['examiner_photo']['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_NO_FILE;
+        if ($photoUpload) {
+            $saved = save_badge_image($_FILES['examiner_photo'], 'examiner', $photoErr);
+            if ($saved) {
+                $photoPath = $saved;
+            }
+        }
+        if ($photoErr) {
+            $error = $photoErr;
+            $externalFailed = true;
+        } else {
+            $result = register_external_badge_examiner($conn, [
+                'full_name' => request_string('full_name', 200),
+                'nic' => request_string('nic', 20),
+                'address' => request_string('address', 255),
+                'contact_number' => request_string('contact_number', 30),
+                'email_address' => request_string('email_address', 150),
+                'photo_path' => $photoPath,
+            ], current_username());
+            if ($result['ok']) {
+                $eid = (int) ($result['id'] ?? 0);
+                if ($eid > 0) {
+                    sync_examiner_proficiencies($conn, $eid, $profIds);
+                }
+                log_scout_activity($conn, null, 'examiner.register', 'Registered external badge examiner: ' . request_string('full_name', 200), [
+                    'type' => 'external',
+                    'proficiencies' => count($profIds),
+                ]);
+                flash_set('success', 'External badge examiner registered: ' . upper_text(request_string('full_name', 200)));
+                header('Location: BadgeExaminers.php' . ($eid > 0 ? '?edit=' . $eid : ''));
+                exit();
+            }
+            $error = $result['error'] ?? 'Could not register external examiner.';
+            $externalFailed = true;
+        }
+    }
+
     if (isset($_POST['toggle_examiner_id'])) {
         $eid = request_int('toggle_examiner_id', 0);
         $active = request_int('set_active', 0) === 1;
@@ -135,6 +177,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             'address' => request_string('address', 255),
             'contact_number' => request_string('contact_number', 30),
             'email_address' => request_string('email_address', 150),
+            // Used for external examiners only (name and NIC are theirs to keep).
+            'full_name' => request_string('full_name', 200),
+            'nic' => request_string('nic', 20),
         ];
         $exRow = null;
         foreach (fetch_registered_examiners($conn, false) as $row) {
@@ -173,7 +218,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $awardIds = request_id_list('award_ids');
         $exists = false;
         if ($eid > 0) {
-            $chk = $conn->prepare('SELECT id FROM badge_examiner WHERE id = ? LIMIT 1');
+            $chk = $conn->prepare("SELECT id FROM badge_examiner WHERE id = ? AND examiner_type <> 'external' LIMIT 1");
             if ($chk) {
                 $chk->bind_param('i', $eid);
                 $chk->execute();
@@ -220,8 +265,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         exit();
     }
 
-    header('Location: BadgeExaminers.php');
-    exit();
+    if (!$externalFailed) {
+        header('Location: BadgeExaminers.php');
+        exit();
+    }
 }
 
 $editId = request_int('edit', 0, 'GET');
@@ -260,7 +307,9 @@ if ($fromLeader && isset($registeredLeaderIds[(int) $fromLeader['leader_id']])) 
     $fromLeader = null;
 }
 $wdbGroups = function_exists('fetch_wdb_groups') ? fetch_wdb_groups($conn_wdb, true) : [];
-$showManual = (request_string('new', 20, 'GET') === '1' || !$available) && !$editExaminer && !$fromLeader;
+$showExternal = (request_string('external', 20, 'GET') === '1' || $externalFailed) && !$editExaminer && !$fromLeader;
+$showManual = (request_string('new', 20, 'GET') === '1' || !$available) && !$editExaminer && !$fromLeader && !$showExternal;
+$externalProfIds = $externalFailed ? request_id_list('proficiency_ids') : [];
 ?>
 <!DOCTYPE html>
 <html lang="en">
@@ -277,10 +326,11 @@ $showManual = (request_string('new', 20, 'GET') === '1' || !$available) && !$edi
     <div class="ks-page-head">
         <div>
             <h2>Badge examiners</h2>
-            <p class="lede">Register Scout Leaders and District Officers so every proficiency or award pass can name an examiner.</p>
+            <p class="lede">Register Scout Leaders and District Officers (internal examiners) and outside professional people (external examiners) so every proficiency or award pass can name an examiner.</p>
         </div>
         <div class="ks-auth-actions">
             <a class="btn btn-success" href="BadgeExaminers.php?new=1#register-examiner">Register examiner</a>
+            <a class="btn btn-outline-success" href="BadgeExaminers.php?external=1#register-external">Register external examiner</a>
             <a class="btn btn-secondary" href="AssignProficiency.php">Assign badge</a>
         </div>
     </div>
@@ -335,6 +385,53 @@ $showManual = (request_string('new', 20, 'GET') === '1' || !$available) && !$edi
                 </div>
                 <div class="col-12 ks-auth-actions">
                     <button class="btn btn-success" type="submit">Register examiner</button>
+                    <a class="btn btn-secondary" href="BadgeExaminers.php">Cancel</a>
+                </div>
+            </div>
+        </form>
+    <?php endif; ?>
+
+    <?php if ($showExternal): ?>
+        <form method="post" class="ks-sheet" id="register-external" data-examiner-form enctype="multipart/form-data" style="margin-bottom:1rem;">
+            <?php echo csrf_field(); ?>
+            <input type="hidden" name="register_external_examiner" value="1">
+            <h3 style="margin-top:0;">Register external badge examiner</h3>
+            <p class="hint">For an outside professional person who is not a Scout Leader. External examiners are kept in this portal only and can examine proficiency badges.</p>
+            <div class="examiner-register-layout">
+                <div class="examiner-register-photo">
+                    <?php render_portrait_upload_field('examiner_photo', 'externalExaminerPhoto', '', 'Photo', 'Passport-size photo (JPG, PNG, WEBP, or GIF, up to 2 MB).'); ?>
+                </div>
+                <div class="row g-3">
+                    <div class="col-md-6">
+                        <label class="form-label">Full name *</label>
+                        <input class="form-control ks-upper" name="full_name" required maxlength="200" value="<?php echo $externalFailed ? h_upper(request_string('full_name', 200, 'POST')) : ''; ?>">
+                    </div>
+                    <div class="col-md-6">
+                        <label class="form-label">NIC *</label>
+                        <input class="form-control ks-upper" name="nic" required maxlength="20" autocomplete="off" placeholder="123456789V or 200012345678" pattern="[0-9]{9}[VvXx]|[0-9]{12}" value="<?php echo $externalFailed ? h_upper(request_string('nic', 20, 'POST')) : ''; ?>">
+                    </div>
+                    <div class="col-12">
+                        <label class="form-label">Address *</label>
+                        <textarea class="form-control ks-upper" name="address" rows="2" required maxlength="255"><?php echo $externalFailed ? h_upper(request_string('address', 255, 'POST')) : ''; ?></textarea>
+                    </div>
+                    <div class="col-md-6">
+                        <label class="form-label">Contact number *</label>
+                        <input class="form-control" name="contact_number" required maxlength="30" value="<?php echo $externalFailed ? h(request_string('contact_number', 30, 'POST')) : ''; ?>">
+                    </div>
+                    <div class="col-md-6">
+                        <label class="form-label">Email address</label>
+                        <input type="email" class="form-control" name="email_address" maxlength="150" value="<?php echo $externalFailed ? h(request_string('email_address', 150, 'POST')) : ''; ?>">
+                    </div>
+                </div>
+            </div>
+            <div class="row g-3">
+                <div class="col-12">
+                    <label class="form-label">Examines proficiency badges</label>
+                    <?php render_examiner_eligibility_checklist('proficiency_ids', $profCatalog, $externalProfIds, 'scf_Id', 'scf_Name', 'Section', 'No proficiency badges in the catalogue yet.'); ?>
+                    <p class="hint">One examiner can examine many badges, and one badge can have many examiners. Can also be changed later from the examiner details.</p>
+                </div>
+                <div class="col-12 ks-auth-actions">
+                    <button class="btn btn-success" type="submit">Register external examiner</button>
                     <a class="btn btn-secondary" href="BadgeExaminers.php">Cancel</a>
                 </div>
             </div>
@@ -422,6 +519,7 @@ $showManual = (request_string('new', 20, 'GET') === '1' || !$available) && !$edi
     <?php if ($editExaminer):
         $editLeaderId = (int) ($editExaminer['wdb_leader_id'] ?? 0);
         $editIsManual = $editLeaderId <= 0;
+        $editIsExternal = examiner_is_external($editExaminer);
         $editPhotoUrl = examiner_photo_url($editExaminer, $conn_wdb);
         $editCanUpload = $editIsManual || $editPhotoUrl === '';
         $editLocalPhoto = str_starts_with((string) ($editExaminer['photo_path'] ?? ''), 'uploads/examiners/')
@@ -430,7 +528,13 @@ $showManual = (request_string('new', 20, 'GET') === '1' || !$available) && !$edi
     ?>
         <div class="ks-sheet" style="margin-bottom:1rem;">
             <h3 style="margin-top:0;">Examiner profile · <?php echo h_upper($editExaminer['full_name']); ?></h3>
-            <p class="hint"><?php echo h($editExaminer['position_name']); ?><?php echo !empty($editExaminer['group_name']) ? ' · ' . h($editExaminer['group_name']) : ''; ?></p>
+            <p class="hint">
+                <?php if ($editIsExternal): ?>
+                    External examiner (outside professional person)
+                <?php else: ?>
+                    <?php echo h($editExaminer['position_name']); ?><?php echo !empty($editExaminer['group_name']) ? ' · ' . h($editExaminer['group_name']) : ''; ?>
+                <?php endif; ?>
+            </p>
 
             <form method="post" data-examiner-form class="row g-3" style="margin-bottom:1.25rem;" <?php echo $editCanUpload ? 'enctype="multipart/form-data"' : ''; ?>>
                 <?php echo csrf_field(); ?>
@@ -452,6 +556,16 @@ $showManual = (request_string('new', 20, 'GET') === '1' || !$available) && !$edi
                 </div>
                 <div class="col-md-9">
                     <div class="row g-3">
+                        <?php if ($editIsExternal): ?>
+                            <div class="col-md-6">
+                                <label class="form-label">Full name *</label>
+                                <input class="form-control ks-upper" name="full_name" required maxlength="200" value="<?php echo h_upper($editExaminer['full_name'] ?? ''); ?>">
+                            </div>
+                            <div class="col-md-6">
+                                <label class="form-label">NIC *</label>
+                                <input class="form-control ks-upper" name="nic" required maxlength="20" autocomplete="off" pattern="[0-9]{9}[VvXx]|[0-9]{12}" value="<?php echo h_upper($editExaminer['nic'] ?? ''); ?>">
+                            </div>
+                        <?php endif; ?>
                         <div class="col-12">
                             <label class="form-label">Address</label>
                             <textarea class="form-control ks-upper" name="address" rows="2"><?php echo h_upper($editExaminer['address'] ?? ''); ?></textarea>
@@ -481,6 +595,7 @@ $showManual = (request_string('new', 20, 'GET') === '1' || !$available) && !$edi
                 </div>
             </form>
 
+            <?php if (!$editIsExternal): ?>
             <form method="post" id="examiner-awards" data-examiner-form class="row g-3" style="margin-bottom:1.25rem;">
                 <?php echo csrf_field(); ?>
                 <input type="hidden" name="examiner_id" value="<?php echo (int) $editExaminer['id']; ?>">
@@ -494,13 +609,14 @@ $showManual = (request_string('new', 20, 'GET') === '1' || !$available) && !$edi
                     <button class="btn btn-success" type="submit">Save awards</button>
                 </div>
             </form>
+            <?php endif; ?>
 
             <form method="post" id="examiner-proficiencies" data-examiner-form class="row g-3">
                 <?php echo csrf_field(); ?>
                 <input type="hidden" name="examiner_id" value="<?php echo (int) $editExaminer['id']; ?>">
                 <input type="hidden" name="save_examiner_proficiencies" value="1">
                 <div class="col-12">
-                    <h4 class="examiner-subhead">Proficiency badges this examiner may assess</h4>
+                    <h4 class="examiner-subhead"><?php echo $editIsExternal ? 'Proficiency badges this external examiner may examine' : 'Proficiency badges this examiner may assess'; ?></h4>
                     <p class="hint">Tick badges to add eligibility; untick to remove. One examiner can assess many badges, and one badge can be assessed by many examiners. Inactive badges stay listed so an old link can be removed.</p>
                     <?php render_examiner_eligibility_checklist('proficiency_ids', $profCatalog, $editProfIds, 'scf_Id', 'scf_Name', 'Section', 'No proficiency badges in the catalogue yet.'); ?>
                 </div>
@@ -577,6 +693,7 @@ $showManual = (request_string('new', 20, 'GET') === '1' || !$available) && !$edi
                         <tr>
                             <th>Name</th>
                             <th>Position</th>
+                            <th>Type</th>
                             <th>Group</th>
                             <th>Status</th>
                             <th class="no-export no-sort no-print"></th>
@@ -585,6 +702,7 @@ $showManual = (request_string('new', 20, 'GET') === '1' || !$available) && !$edi
                         <tbody>
                         <?php foreach ($registered as $row):
                             $active = (int) ($row['is_active'] ?? 0) === 1;
+                            $rowExternal = examiner_is_external($row);
                             $aidCount = count(fetch_examiner_award_ids($conn, (int) $row['id']));
                             $pidCount = count(fetch_examiner_proficiency_ids($conn, (int) $row['id']));
                         ?>
@@ -597,11 +715,12 @@ $showManual = (request_string('new', 20, 'GET') === '1' || !$available) && !$edi
                                             <?php if (!empty($row['warrant_no'])): ?>
                                                 <div class="hint">Warrant <?php echo h($row['warrant_no']); ?></div>
                                             <?php endif; ?>
-                                            <div class="hint"><?php echo (int) $aidCount; ?> awards · <?php echo (int) $pidCount; ?> proficiencies</div>
+                                            <div class="hint"><?php echo $rowExternal ? '' : (int) $aidCount . ' awards · '; ?><?php echo (int) $pidCount; ?> proficiencies</div>
                                         </div>
                                     </div>
                                 </td>
                                 <td><?php echo h($row['position_name']); ?></td>
+                                <td><?php echo $rowExternal ? 'External' : 'Internal'; ?></td>
                                 <td><?php echo h($row['group_name'] ?? ''); ?></td>
                                 <td><?php echo $active ? 'Active' : 'Inactive'; ?></td>
                                 <td class="no-export no-print text-nowrap">

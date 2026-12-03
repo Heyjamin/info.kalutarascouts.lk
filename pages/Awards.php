@@ -193,7 +193,7 @@ if ($res) {
     }
     $res->free();
 }
-$examiners = fetch_registered_examiners($conn, false);
+$examiners = fetch_registered_examiners($conn, false, 'internal');
 $examinerCounts = fetch_catalogue_examiner_counts($conn, 'award');
 $reqNames = [];
 $res = @$conn->query('SELECT r.award_id, p.scf_Name FROM award_required_badge r INNER JOIN sc_profeciency p ON p.scf_Id = r.proficiency_id ORDER BY p.scf_Name');

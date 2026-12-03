@@ -4,7 +4,7 @@
 **Host:** `info.kalutarascouts.lk`  
 **Organization:** Kalutara District Scout Association  
 **Document status:** Spec-ready (implementation current)  
-**Version:** 1.2  
+**Version:** 1.3  
 **Date:** 3 December 2026  
 
 This document describes what the Scout Data Portal must do. The companion build contract is `spec.md`. Schema updates for youth data are applied manually with `sql/kalutar1_info.sql`. The Warrant DB shape used for read-only binds is documented in `sql/Leaders_schema.sql` (reference copy of `kalutar1_wdb`). The live Scout Leaders / Warrant application on `adm.kalutarascouts.lk` (`kalutar1_wdb`, files in `public_html/adm.kalutarascouts.lk`) is a **read-only bind** for this product. The only exception is the warrant photo write-back in FR-47, which needs an owner decision (see §5.11).
@@ -163,6 +163,10 @@ Progressive awards remain in the local catalogue (Membership Badge, Scout Award,
 - **FR-25.** Highest award on the scout record can be updated manually or suggested from the progressive award list and earned awards.
 - **FR-25a.** Staff can register badge examiners into local `badge_examiner` by importing an eligible WDB leader (see §4.2 mapping) or by completing a manual registration form (Scout Leader / District Officer positions only). Manual rows may have `wdb_leader_id` null.
 - **FR-25b.** Staff can edit examiner contact details, activate/deactivate examiners, and set eligibility separately for awards and proficiency badges. Deactivated examiners do not appear on assign forms.
+- **FR-25d.** Badge examiners are internal (Scout Leaders and District Officers, registered as in FR-25a) or external (outside professional people). Both are in the same register and list, and the list shows a Type column. Internal examiner registration is unchanged.
+- **FR-25e.** An operator or administrator can register an external examiner with full name, NIC, address, and contact number (all required), and optionally email and photo. Names and addresses are stored in uppercase. The NIC must be 9 digits and V or X, or 12 digits, and no two examiners may share a NIC. An external examiner has no Warrant DB link and is kept in `kalutar1_info` only; the photo is never written to `kalutar1_wdb`.
+- **FR-25f.** An external examiner is linked to the proficiency badges they examine (one examiner to many badges, one badge to many examiners). External examiners cannot be linked to awards.
+- **FR-25g.** Staff can edit an external examiner’s name, NIC, address, contact number, email, and photo, and activate or deactivate them. External examiners linked to the selected proficiency badge are listed on the Assign proficiency form beside the internal ones. The examiner’s name and position (`External Examiner`) are stored with the pass.
 - **FR-25c.** Examiner eligibility is many-to-many. One examiner may be linked to many awards and proficiency badges, and one award or badge may be linked to many examiners (`badge_examiner_award`, `badge_examiner_proficiency`). Assign award/badge forms list only examiners linked to the selected catalogue item.
 
 ### 5.5 Events and attendance
@@ -247,7 +251,7 @@ The Warrant site is at `public_html/adm.kalutarascouts.lk`, a sibling of this po
 | `kalutar1_info.scout_event` / `scout_attendance` | Programme events |
 | `kalutar1_info.scout_activity_log` | Audit |
 | `kalutar1_info.portal_login_log` | Staff/scout sign-in history |
-| `kalutar1_info.badge_examiner` / `badge_examiner_award` / `badge_examiner_proficiency` | Local examiner registry; many-to-many links to awards and proficiency badges |
+| `kalutar1_info.badge_examiner` / `badge_examiner_award` / `badge_examiner_proficiency` | Local examiner registry (`examiner_type` internal or external, `nic` for external); many-to-many links to awards (internal only) and proficiency badges |
 | `kalutar1_info.sc_award.sort_order` / `min_service_months` / `is_active` | Award pathway step (0 = off pathway), Minimum Service Period, active flag |
 | `kalutar1_info` parent id columns | `section_id`, `wdb_group_id`, `award_id`, `proficiency_id` beside existing names (no foreign keys) |
 | `kalutar1_info.scout_import_batch` | Import runs |
@@ -296,7 +300,8 @@ Obsolete local tables (`users`, `sc_master`, `sc_grouplist`, leader qualificatio
 13. Names and addresses are typed and saved in uppercase; existing mixed-case values display uppercase (FR-15a). The empty address default is `TO BE CONFIRMED`.
 14. Staff header, examiner portraits, and group logos and scarves load from the Warrant folders through `pages/WdbPhoto.php` (FR-45–FR-50).
 15. System integrity runs once for an administrator, fills blanks only, deletes nothing, and reports its notes (FR-51–FR-54).
-16. The FR-47 photo write-back is either approved by the owner and verified, or disabled before release.
+16. An external examiner can be registered with name, NIC, address, contact, email, and photo, and linked to several proficiency badges. They appear on Assign proficiency for those badges only, never on Assign award, and the pass records their name and position (FR-25d–FR-25g). A duplicate or malformed NIC is refused.
+17. The FR-47 photo write-back is either approved by the owner and verified, or disabled before release.
 
 ## 11. Document map
 
@@ -321,3 +326,4 @@ The Scout Data Portal is the district **youth membership** system: staff manage 
 | 1.0 | Initial | Dual-database portal, WDB staff sign-in, youth register, awards, proficiencies, examiners, reports, PIN access |
 | 1.1 | 1 December 2026 | Keyword search; award pathway configuration and enforcement; Minimum Service Period; inactive awards; many-to-many examiner links; examiner form layout; warrant photo display; System integrity build |
 | 1.2 | 3 December 2026 | Uppercase names and addresses (FR-15a); warrant images from the Warrant site folders on this server (FR-45–FR-50); staff profile picture in the mast (FR-40a); integrity default address `TO BE CONFIRMED`; FR-47 photo write-back flagged as an owner decision; Warrant site references changed to `adm.kalutarascouts.lk`; Microsoft 365 staff picture by email via Microsoft Graph (FR-45a) |
+| 1.3 | 3 December 2026 | External badge examiners (FR-25d–FR-25g): name, NIC, address, contact, email, photo, proficiency badges many-to-many; Type column |

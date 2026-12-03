@@ -40,6 +40,9 @@ function ensure_examiner_schema(mysqli $conn): void
         ['badge_examiner', 'address', 'VARCHAR(255) NULL DEFAULT NULL'],
         ['badge_examiner', 'contact_number', 'VARCHAR(30) NULL DEFAULT NULL'],
         ['badge_examiner', 'email_address', 'VARCHAR(150) NULL DEFAULT NULL'],
+        // internal = Scout Leader / District Officer, external = outside professional person.
+        ['badge_examiner', 'examiner_type', "VARCHAR(10) NOT NULL DEFAULT 'internal'"],
+        ['badge_examiner', 'nic', 'VARCHAR(20) NULL DEFAULT NULL'],
     ] as [$table, $column, $definition]) {
         if (!column_exists($conn, $table, $column)) {
             if ($conn->query('ALTER TABLE `' . $table . '` ADD COLUMN `' . $column . '` ' . $definition)) {
@@ -697,14 +700,20 @@ function fetch_wdb_examiner_candidates(mysqli $conn_wdb): array
 }
 
 /** @return list<array<string,mixed>> */
-function fetch_registered_examiners(mysqli $conn, bool $activeOnly = true): array
+function fetch_registered_examiners(mysqli $conn, bool $activeOnly = true, string $type = ''): array
 {
     ensure_examiner_schema($conn);
     $rows = [];
-    $sql = 'SELECT * FROM badge_examiner';
+    $where = [];
     if ($activeOnly) {
-        $sql .= ' WHERE is_active = 1';
+        $where[] = 'is_active = 1';
     }
+    if ($type === 'external') {
+        $where[] = "examiner_type = 'external'";
+    } elseif ($type === 'internal') {
+        $where[] = "examiner_type <> 'external'";
+    }
+    $sql = 'SELECT * FROM badge_examiner' . ($where ? ' WHERE ' . implode(' AND ', $where) : '');
     $sql .= ' ORDER BY full_name';
     $res = @$conn->query($sql);
     if ($res) {
@@ -752,6 +761,92 @@ function examiner_allowed_positions(): array
         'Assistant District Commissioner',
         'District Commissioner',
     ];
+}
+
+const EXAMINER_EXTERNAL_POSITION = 'External Examiner';
+
+function examiner_is_external(array $examiner): bool
+{
+    return strtolower(trim((string) ($examiner['examiner_type'] ?? ''))) === 'external';
+}
+
+/** NIC in capitals without spaces; '' when it is not a valid Sri Lankan NIC (9 digits + V/X, or 12 digits). */
+function examiner_normalize_nic(string $nic): string
+{
+    $nic = strtoupper(preg_replace('/\s+/', '', trim($nic)) ?? '');
+    return preg_match('/^(?:\d{9}[VX]|\d{12})$/', $nic) ? $nic : '';
+}
+
+function examiner_contact_valid(string $contact): bool
+{
+    return (bool) preg_match('/^[0-9+()\-\s]{7,30}$/', trim($contact));
+}
+
+/** Id of another examiner already holding this NIC (0 when free). */
+function examiner_nic_owner(mysqli $conn, string $nic, int $exceptId = 0): int
+{
+    $stmt = $conn->prepare('SELECT id FROM badge_examiner WHERE nic = ? AND id <> ? LIMIT 1');
+    if (!$stmt) {
+        return 0;
+    }
+    $stmt->bind_param('si', $nic, $exceptId);
+    $stmt->execute();
+    $row = $stmt->get_result()->fetch_assoc();
+    $stmt->close();
+    return (int) ($row['id'] ?? 0);
+}
+
+/**
+ * Register an external badge examiner (an outside professional person, not a Scout Leader).
+ * External examiners have no warrant leader id, are kept only in kalutar1_info, and are linked
+ * to proficiency badges only.
+ *
+ * @param array{full_name:string,nic:string,address:string,contact_number:string,email_address?:string,photo_path?:string} $data
+ * @return array{ok:bool,id?:int,error:?string}
+ */
+function register_external_badge_examiner(mysqli $conn, array $data, string $by): array
+{
+    ensure_examiner_schema($conn);
+    $name = substr(upper_text((string) ($data['full_name'] ?? '')), 0, 200);
+    $nic = examiner_normalize_nic((string) ($data['nic'] ?? ''));
+    $address = substr(upper_text((string) ($data['address'] ?? '')), 0, 255);
+    $phone = substr(trim((string) ($data['contact_number'] ?? '')), 0, 30);
+    $email = substr(trim((string) ($data['email_address'] ?? '')), 0, 150);
+    $photo = substr(trim((string) ($data['photo_path'] ?? '')), 0, 200);
+
+    if ($name === '') {
+        return ['ok' => false, 'error' => 'Examiner name is required.'];
+    }
+    if ($nic === '') {
+        return ['ok' => false, 'error' => 'Enter a valid NIC (9 digits and V or X, or 12 digits).'];
+    }
+    if ($address === '') {
+        return ['ok' => false, 'error' => 'Address is required.'];
+    }
+    if (!examiner_contact_valid($phone)) {
+        return ['ok' => false, 'error' => 'Enter a valid contact number.'];
+    }
+    if ($email !== '' && !filter_var($email, FILTER_VALIDATE_EMAIL)) {
+        return ['ok' => false, 'error' => 'Email address is invalid.'];
+    }
+    if (examiner_nic_owner($conn, $nic) > 0) {
+        return ['ok' => false, 'error' => 'An examiner with this NIC is already registered.'];
+    }
+
+    $pos = EXAMINER_EXTERNAL_POSITION;
+    $stmt = $conn->prepare("INSERT INTO badge_examiner
+        (wdb_leader_id, warrant_no, full_name, position_name, address, contact_number, email_address, photo_path, examiner_type, nic, is_active, registered_by)
+        VALUES (NULL, NULL, ?, ?, ?, ?, ?, ?, 'external', ?, 1, ?)");
+    if (!$stmt) {
+        return ['ok' => false, 'error' => 'Could not prepare examiner registration.'];
+    }
+    $stmt->bind_param('ssssssss', $name, $pos, $address, $phone, $email, $photo, $nic, $by);
+    $ok = $stmt->execute();
+    $id = (int) $conn->insert_id;
+    $stmt->close();
+    return $ok
+        ? ['ok' => true, 'id' => $id, 'error' => null]
+        : ['ok' => false, 'error' => 'Could not register examiner.'];
 }
 
 function register_badge_examiner(mysqli $conn, array $candidate, string $by): array
@@ -906,19 +1001,58 @@ function update_badge_examiner_profile(mysqli $conn, int $id, array $data): arra
         return ['ok' => false, 'error' => 'Email address is invalid.'];
     }
     $photo = array_key_exists('photo_path', $data) ? substr(trim((string) $data['photo_path']), 0, 200) : null;
+
+    $sets = ['address=?', 'contact_number=?', 'email_address=?'];
+    $types = 'sss';
+    $values = [$address, $phone, $email];
     if ($photo !== null && $photo !== '') {
-        $stmt = $conn->prepare('UPDATE badge_examiner SET address=?, contact_number=?, email_address=?, photo_path=? WHERE id=?');
-        if (!$stmt) {
-            return ['ok' => false, 'error' => 'Could not update examiner.'];
-        }
-        $stmt->bind_param('ssssi', $address, $phone, $email, $photo, $id);
-    } else {
-        $stmt = $conn->prepare('UPDATE badge_examiner SET address=?, contact_number=?, email_address=? WHERE id=?');
-        if (!$stmt) {
-            return ['ok' => false, 'error' => 'Could not update examiner.'];
-        }
-        $stmt->bind_param('sssi', $address, $phone, $email, $id);
+        $sets[] = 'photo_path=?';
+        $types .= 's';
+        $values[] = $photo;
     }
+
+    // External examiners also keep their own name and NIC here (internal ones come from the warrant registry).
+    $typeStmt = $conn->prepare('SELECT examiner_type FROM badge_examiner WHERE id = ? LIMIT 1');
+    $isExternal = false;
+    if ($typeStmt) {
+        $typeStmt->bind_param('i', $id);
+        $typeStmt->execute();
+        $typeRow = $typeStmt->get_result()->fetch_assoc();
+        $typeStmt->close();
+        $isExternal = $typeRow !== null && examiner_is_external($typeRow);
+    }
+    if ($isExternal) {
+        $name = substr(upper_text((string) ($data['full_name'] ?? '')), 0, 200);
+        $nic = examiner_normalize_nic((string) ($data['nic'] ?? ''));
+        if ($name === '') {
+            return ['ok' => false, 'error' => 'Examiner name is required.'];
+        }
+        if ($nic === '') {
+            return ['ok' => false, 'error' => 'Enter a valid NIC (9 digits and V or X, or 12 digits).'];
+        }
+        if (examiner_nic_owner($conn, $nic, $id) > 0) {
+            return ['ok' => false, 'error' => 'Another examiner already has this NIC.'];
+        }
+        if (!examiner_contact_valid((string) ($data['contact_number'] ?? ''))) {
+            return ['ok' => false, 'error' => 'Enter a valid contact number.'];
+        }
+        if (trim((string) ($data['address'] ?? '')) === '') {
+            return ['ok' => false, 'error' => 'Address is required.'];
+        }
+        $sets[] = 'full_name=?';
+        $sets[] = 'nic=?';
+        $types .= 'ss';
+        $values[] = $name;
+        $values[] = $nic;
+    }
+
+    $types .= 'i';
+    $values[] = $id;
+    $stmt = $conn->prepare('UPDATE badge_examiner SET ' . implode(', ', $sets) . ' WHERE id=?');
+    if (!$stmt) {
+        return ['ok' => false, 'error' => 'Could not update examiner.'];
+    }
+    $stmt->bind_param($types, ...$values);
     $ok = $stmt->execute();
     $stmt->close();
     return $ok ? ['ok' => true, 'error' => null] : ['ok' => false, 'error' => 'Update failed.'];
@@ -1602,7 +1736,9 @@ function sync_catalogue_examiners(mysqli $conn, string $kind, int $itemId, array
     if ($clean) {
         $in = implode(',', $clean);
         $found = [];
-        $res = @$conn->query('SELECT id FROM badge_examiner WHERE id IN (' . $in . ')');
+        // External examiners can be linked to proficiency badges only, never to awards.
+        $typeFilter = $kind === 'award' ? " AND examiner_type <> 'external'" : '';
+        $res = @$conn->query('SELECT id FROM badge_examiner WHERE id IN (' . $in . ')' . $typeFilter);
         if ($res) {
             while ($row = $res->fetch_assoc()) {
                 $found[] = (int) $row['id'];
@@ -1662,6 +1798,17 @@ function sync_examiner_awards(mysqli $conn, int $examinerId, array $awardIds): b
     ensure_examiner_schema($conn);
     if ($examinerId <= 0) {
         return false;
+    }
+    // External examiners assess proficiency badges only.
+    $own = $conn->prepare('SELECT examiner_type FROM badge_examiner WHERE id = ? LIMIT 1');
+    if ($own) {
+        $own->bind_param('i', $examinerId);
+        $own->execute();
+        $ownRow = $own->get_result()->fetch_assoc();
+        $own->close();
+        if ($ownRow && examiner_is_external($ownRow)) {
+            return false;
+        }
     }
     $conn->query('DELETE FROM badge_examiner_award WHERE examiner_id = ' . (int) $examinerId);
     $stmt = $conn->prepare('INSERT INTO badge_examiner_award (examiner_id, award_id) VALUES (?,?)');

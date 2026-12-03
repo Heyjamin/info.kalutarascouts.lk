@@ -509,6 +509,11 @@ CREATE TABLE IF NOT EXISTS `badge_examiner_award` (
   KEY `idx_exam_award_badge` (`award_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+-- Internal examiners are Scout Leaders / District Officers; external examiners are outside professional people
+-- (own name, NIC, address, contact, email, photo; linked to proficiency badges only).
+CALL info_add_column_if_missing('badge_examiner', 'examiner_type', 'VARCHAR(10) NOT NULL DEFAULT ''internal''');
+CALL info_add_column_if_missing('badge_examiner', 'nic', 'VARCHAR(20) NULL DEFAULT NULL');
+
 -- Many examiners per award, and many awards per examiner.
 -- Many examiners per proficiency badge, and many badges per examiner.
 CALL info_add_index_if_missing('badge_examiner_proficiency', 'idx_exam_prof_examiner', 'INDEX `idx_exam_prof_examiner` (`examiner_id`)');
