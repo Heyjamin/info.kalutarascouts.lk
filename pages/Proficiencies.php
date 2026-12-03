@@ -107,7 +107,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['save_prof'])) {
                 if ($stmt) {
                     $stmt->close();
                 }
-                if ($savedId > 0 && sync_catalogue_examiners($conn, 'proficiency', $savedId, $selectedExaminers)) {
+                if ($savedId > 0 && sync_catalogue_examiners($conn, 'proficiency', $savedId, examiner_links_merge_locked(fetch_catalogue_examiner_ids($conn, 'proficiency', $savedId), $selectedExaminers))) {
                     flash_set('success', $form['scf_Id'] > 0 ? 'Proficiency badge updated.' : 'Proficiency badge added.');
                     header('Location: Proficiencies.php');
                     exit();
@@ -199,7 +199,7 @@ $examinerCounts = fetch_catalogue_examiner_counts($conn, 'proficiency');
             </div>
             <div class="col-12">
                 <label class="form-label">Examiners who may assess this badge</label>
-                <p class="hint">Tick every examiner allowed to assess it. One badge can have many examiners, and one examiner can assess many badges.</p>
+                <p class="hint">Search and add every examiner allowed to assess it. One badge can have many examiners, and one examiner can assess many badges. Only an administrator can remove an examiner who is already allowed.</p>
                 <?php render_examiner_eligibility_checklist('examiner_ids', $examiners, $selectedExaminers, 'id', 'full_name', 'position_name', 'Register badge examiners before linking them to this badge.'); ?>
             </div>
             <div class="col-12">

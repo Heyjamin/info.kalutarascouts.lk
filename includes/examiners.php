@@ -1890,7 +1890,35 @@ function examiner_is_eligible_for_proficiency(mysqli $conn, int $examinerId, int
     return in_array($proficiencyId, fetch_examiner_proficiency_ids($conn, $examinerId), true);
 }
 
-/** Render multi-select checklist for examiner eligibility. */
+/**
+ * Ids to keep when a non-administrator saves an examiner / catalogue link list.
+ * Only administrators may take a badge or award away from an examiner, so for everyone else the
+ * submitted list can only add to what is already stored.
+ *
+ * @param list<int> $existing
+ * @param list<int> $submitted
+ * @return list<int>
+ */
+function examiner_links_merge_locked(array $existing, array $submitted): array
+{
+    $submitted = array_values(array_unique(array_filter(array_map('intval', $submitted), static fn ($v) => $v > 0)));
+    if (function_exists('access_can_remove_examiner_link') && access_can_remove_examiner_link()) {
+        return $submitted;
+    }
+    $existing = array_values(array_unique(array_filter(array_map('intval', $existing), static fn ($v) => $v > 0)));
+    return array_values(array_unique(array_merge($existing, $submitted)));
+}
+
+/**
+ * Search-and-select list for examiner eligibility (replaces the old checkbox container).
+ *
+ * Shows the items currently allowed, a search box that adds more, and a Remove button on each
+ * allowed item. Only administrators can remove an item that was already saved; everyone else sees
+ * saved items as locked (the server enforces this too, see examiner_links_merge_locked()).
+ * The form still posts `{$fieldName}[]` ids, so the handlers are unchanged.
+ *
+ * @param list<int> $selectedIds
+ */
 function render_examiner_eligibility_checklist(
     string $fieldName,
     array $catalog,
@@ -1898,34 +1926,89 @@ function render_examiner_eligibility_checklist(
     string $idKey,
     string $labelKey,
     string $metaKey = '',
-    string $emptyText = 'No catalogue items found.'
+    string $emptyText = 'No catalogue items found.',
+    ?bool $canRemove = null
 ): void {
-    if (!$catalog) {
-        echo '<p class="text-muted mb-0">' . h($emptyText) . '</p>';
-        return;
+    static $seq = 0;
+    $seq++;
+    $uid = 'ks-picker-' . $seq;
+    if ($canRemove === null) {
+        $canRemove = function_exists('access_can_remove_examiner_link') ? access_can_remove_examiner_link() : false;
     }
-    echo '<div class="req-list examiner-elig-list">';
+    $selectedIds = array_values(array_unique(array_filter(array_map('intval', $selectedIds), static fn ($v) => $v > 0)));
+
+    $items = [];
     foreach ($catalog as $row) {
         $id = (int) ($row[$idKey] ?? 0);
         if ($id <= 0) {
             continue;
         }
-        $label = upper_text((string) ($row[$labelKey] ?? ''));
-        $meta = $metaKey !== '' ? trim((string) ($row[$metaKey] ?? '')) : '';
-        if (array_key_exists('is_active', $row) && (int) $row['is_active'] !== 1) {
-            $label .= ' (inactive)';
-        }
-        $checked = in_array($id, $selectedIds, true);
-        echo '<label class="form-check">';
-        echo '<input class="form-check-input" type="checkbox" name="' . h($fieldName) . '[]" value="' . $id . '"'
-            . ($checked ? ' checked' : '') . '>';
-        echo '<span class="form-check-label">' . h($label);
-        if ($meta !== '') {
-            echo ' · ' . h($meta);
-        }
-        echo '</span></label>';
+        $inactive = array_key_exists('is_active', $row) && (int) $row['is_active'] !== 1;
+        $items[$id] = [
+            'id' => $id,
+            'label' => upper_text((string) ($row[$labelKey] ?? '')) . ($inactive ? ' (inactive)' : ''),
+            'meta' => $metaKey !== '' ? trim((string) ($row[$metaKey] ?? '')) : '',
+            'inactive' => $inactive,
+        ];
     }
-    echo '</div>';
+    // Saved links whose item is not in the list shown (for example an inactive examiner) stay in the form.
+    foreach ($selectedIds as $sid) {
+        if (!isset($items[$sid])) {
+            $items[$sid] = ['id' => $sid, 'label' => 'Item #' . $sid, 'meta' => '', 'inactive' => true];
+        }
+    }
+    if (!$items) {
+        echo '<p class="text-muted mb-0">' . h($emptyText) . '</p>';
+        return;
+    }
+
+    echo '<div class="ks-picker" data-ks-picker data-can-remove="' . ($canRemove ? '1' : '0') . '" data-field="' . h($fieldName) . '[]">';
+    echo '<label class="form-label" for="' . h($uid) . '">Search and add</label>';
+    echo '<div class="ks-picker-search">';
+    echo '<input type="search" id="' . h($uid) . '" class="form-control" data-picker-search autocomplete="off" '
+        . 'placeholder="Type a name to search, then choose to add…" aria-controls="' . h($uid) . '-menu">';
+    echo '<ul class="ks-picker-menu" id="' . h($uid) . '-menu" data-picker-menu role="listbox" hidden>';
+    foreach ($items as $it) {
+        if ($it['inactive']) {
+            continue; // inactive items cannot be newly added
+        }
+        $hidden = in_array($it['id'], $selectedIds, true) ? ' hidden' : '';
+        $search = strtolower($it['label'] . ' ' . $it['meta']);
+        echo '<li role="option"' . $hidden . ' data-id="' . (int) $it['id'] . '" data-label="' . h($it['label']) . '" data-meta="' . h($it['meta']) . '" data-search="' . h($search) . '">';
+        echo '<button type="button" class="ks-picker-opt" data-picker-add="' . (int) $it['id'] . '">';
+        echo '<span>' . h($it['label']) . '</span>';
+        if ($it['meta'] !== '') {
+            echo '<small>' . h($it['meta']) . '</small>';
+        }
+        echo '</button></li>';
+    }
+    echo '<li class="ks-picker-none" data-picker-none hidden>No matches</li>';
+    echo '</ul></div>';
+
+    echo '<div class="ks-picker-current">';
+    echo '<div class="ks-picker-current-head"><strong>Currently allowed</strong> <span class="ks-picker-count" data-picker-count>' . count($selectedIds) . '</span></div>';
+    echo '<ul class="ks-picker-list" data-picker-list>';
+    foreach ($selectedIds as $sid) {
+        $it = $items[$sid];
+        echo '<li class="ks-picker-item" data-id="' . (int) $sid . '"' . ($canRemove ? '' : ' data-locked="1"') . '>';
+        echo '<span class="ks-picker-name">' . h($it['label']) . '</span>';
+        if ($it['meta'] !== '') {
+            echo '<small class="ks-picker-meta">' . h($it['meta']) . '</small>';
+        }
+        echo '<input type="hidden" name="' . h($fieldName) . '[]" value="' . (int) $sid . '">';
+        if ($canRemove) {
+            echo '<button type="button" class="btn btn-sm btn-outline-danger" data-picker-remove>Remove</button>';
+        } else {
+            echo '<span class="ks-picker-lock" title="Only an administrator can remove this">Locked</span>';
+        }
+        echo '</li>';
+    }
+    echo '</ul>';
+    echo '<p class="ks-picker-empty" data-picker-empty' . ($selectedIds ? ' hidden' : '') . '>Nothing allowed yet. Search above to add.</p>';
+    if (!$canRemove) {
+        echo '<p class="hint ks-picker-note">Only an administrator can remove an item that is already allowed.</p>';
+    }
+    echo '</div></div>';
 }
 
 /**

@@ -1263,9 +1263,9 @@ function fetch_scout_award_records(mysqli $conn, string $reg): array
     $rows = [];
     $hasExam = column_exists($conn, 'scoutaward', 'examiner_name');
     $sql = $hasExam
-        ? 'SELECT a.sca_Name, a.CompleteDate, a.age, a.examiner_name, a.examiner_position, c.sc_AwardPic AS pic, c.section_name
+        ? 'SELECT a.scaw_Id AS rid, a.sca_Name, a.CompleteDate, a.age, a.examiner_name, a.examiner_position, c.sc_AwardPic AS pic, c.section_name
            FROM scoutaward a LEFT JOIN sc_award c ON c.sca_Name = a.sca_Name WHERE a.sc_RegNo = ? ORDER BY a.CompleteDate, a.sca_Name'
-        : 'SELECT a.sca_Name, a.CompleteDate, a.age, c.sc_AwardPic AS pic, c.section_name
+        : 'SELECT a.scaw_Id AS rid, a.sca_Name, a.CompleteDate, a.age, c.sc_AwardPic AS pic, c.section_name
            FROM scoutaward a LEFT JOIN sc_award c ON c.sca_Name = a.sca_Name WHERE a.sc_RegNo = ? ORDER BY a.CompleteDate, a.sca_Name';
     $stmt = $conn->prepare($sql);
     if (!$stmt) {
@@ -1276,6 +1276,7 @@ function fetch_scout_award_records(mysqli $conn, string $reg): array
     $res = $stmt->get_result();
     while ($row = $res->fetch_assoc()) {
         $rows[] = [
+            'rid' => (int) ($row['rid'] ?? 0),
             'name' => upper_text($row['sca_Name'] ?? ''),
             'CompleteDate' => (string) $row['CompleteDate'],
             'age' => (string) ($row['age'] ?? ''),
@@ -1295,9 +1296,9 @@ function fetch_scout_proficiency_records(mysqli $conn, string $reg): array
     $rows = [];
     $hasExam = column_exists($conn, 'scoutprof', 'examiner_name');
     $sql = $hasExam
-        ? 'SELECT a.scpr_Name, a.CompleteDate, a.age, a.examiner_name, a.examiner_position, c.ProficiencyPic AS pic, c.Section AS section_name
+        ? 'SELECT a.scpr_Id AS rid, a.scpr_Name, a.CompleteDate, a.age, a.examiner_name, a.examiner_position, c.ProficiencyPic AS pic, c.Section AS section_name
            FROM scoutprof a LEFT JOIN sc_profeciency c ON c.scf_Name = a.scpr_Name WHERE a.sc_RegNo = ? ORDER BY a.CompleteDate, a.scpr_Name'
-        : 'SELECT a.scpr_Name, a.CompleteDate, a.age, c.ProficiencyPic AS pic, c.Section AS section_name
+        : 'SELECT a.scpr_Id AS rid, a.scpr_Name, a.CompleteDate, a.age, c.ProficiencyPic AS pic, c.Section AS section_name
            FROM scoutprof a LEFT JOIN sc_profeciency c ON c.scf_Name = a.scpr_Name WHERE a.sc_RegNo = ? ORDER BY a.CompleteDate, a.scpr_Name';
     $stmt = $conn->prepare($sql);
     if (!$stmt) {
@@ -1308,6 +1309,7 @@ function fetch_scout_proficiency_records(mysqli $conn, string $reg): array
     $res = $stmt->get_result();
     while ($row = $res->fetch_assoc()) {
         $rows[] = [
+            'rid' => (int) ($row['rid'] ?? 0),
             'name' => upper_text($row['scpr_Name'] ?? ''),
             'CompleteDate' => (string) $row['CompleteDate'],
             'age' => (string) ($row['age'] ?? ''),
@@ -1321,7 +1323,11 @@ function fetch_scout_proficiency_records(mysqli $conn, string $reg): array
     return $rows;
 }
 
-function render_programme_section(string $title, array $rows, string $dob, string $empty, string $extraClass = ''): void
+/**
+ * @param ?callable(array,string):string $editLink returns an edit URL for a row (staff who may edit progress); null hides the column
+ * @param string $kind 'award' or 'proficiency', passed to $editLink
+ */
+function render_programme_section(string $title, array $rows, string $dob, string $empty, string $extraClass = '', ?callable $editLink = null, string $kind = 'award'): void
 {
     $class = trim('report-section ' . $extraClass);
     echo '<section class="' . h($class) . '">';
@@ -1332,7 +1338,8 @@ function render_programme_section(string $title, array $rows, string $dob, strin
         return;
     }
     echo '<div class="report-table-wrap"><table class="table table-sm report-table">';
-    echo '<thead><tr><th>Badge</th><th>Name</th><th>Passed</th><th>Age on that date</th><th>Examiner</th></tr></thead><tbody>';
+    echo '<thead><tr><th>Badge</th><th>Name</th><th>Passed</th><th>Age on that date</th><th>Examiner</th>'
+        . ($editLink ? '<th class="no-print"></th>' : '') . '</tr></thead><tbody>';
     foreach ($rows as $row) {
         $age = $row['age'] !== '' ? $row['age'] : age_at_date($dob, $row['CompleteDate']);
         $exam = trim((string) ($row['examiner'] ?? ''));
@@ -1343,7 +1350,12 @@ function render_programme_section(string $title, array $rows, string $dob, strin
         echo '<td>' . h($row['name']) . '</td>';
         echo '<td>' . h(fmt_date($row['CompleteDate'])) . '</td>';
         echo '<td>' . h($age) . '</td>';
-        echo '<td>' . h($exam !== '' ? $exam : '—') . '</td></tr>';
+        echo '<td>' . h($exam !== '' ? $exam : '—') . '</td>';
+        if ($editLink) {
+            $href = (int) ($row['rid'] ?? 0) > 0 ? (string) $editLink($row, $kind) : '';
+            echo '<td class="no-print">' . ($href !== '' ? '<a class="btn btn-sm btn-secondary" href="' . h($href) . '">Edit</a>' : '') . '</td>';
+        }
+        echo '</tr>';
     }
     echo '</tbody></table></div>';
     echo '</section>';

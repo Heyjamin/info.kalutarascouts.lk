@@ -215,7 +215,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
     if (isset($_POST['save_examiner_awards'])) {
         $eid = request_int('examiner_id', 0);
-        $awardIds = request_id_list('award_ids');
+        // Only administrators may take an award away from an examiner; others can only add.
+        $awardIds = examiner_links_merge_locked($eid > 0 ? fetch_examiner_award_ids($conn, $eid) : [], request_id_list('award_ids'));
         $exists = false;
         if ($eid > 0) {
             $chk = $conn->prepare("SELECT id FROM badge_examiner WHERE id = ? AND examiner_type <> 'external' LIMIT 1");
@@ -241,7 +242,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
     if (isset($_POST['save_examiner_proficiencies'])) {
         $eid = request_int('examiner_id', 0);
-        $profIds = request_id_list('proficiency_ids');
+        // Only administrators may take a badge away from an examiner; others can only add.
+        $profIds = examiner_links_merge_locked($eid > 0 ? fetch_examiner_proficiency_ids($conn, $eid) : [], request_id_list('proficiency_ids'));
         $exists = false;
         if ($eid > 0) {
             $chk = $conn->prepare('SELECT id FROM badge_examiner WHERE id = ? LIMIT 1');
@@ -602,7 +604,7 @@ $externalProfIds = $externalFailed ? request_id_list('proficiency_ids') : [];
                 <input type="hidden" name="save_examiner_awards" value="1">
                 <div class="col-12">
                     <h4 class="examiner-subhead">Awards this examiner may pass</h4>
-                    <p class="hint">Tick awards to add eligibility; untick to remove. One examiner can pass many awards, and one award can be passed by many examiners. Inactive awards stay listed so an old link can be removed.</p>
+                    <p class="hint">Search and add awards this examiner may pass. Administrators can remove an award that is no longer allowed. One examiner can pass many awards, and one award can be passed by many examiners. Inactive awards stay in the list so an old link can be removed.</p>
                     <?php render_examiner_eligibility_checklist('award_ids', $awardCatalog, $editAwardIds, 'sca_Id', 'sca_Name', 'section_name', 'No awards in the catalogue yet.'); ?>
                 </div>
                 <div class="col-12 ks-auth-actions">
@@ -617,7 +619,7 @@ $externalProfIds = $externalFailed ? request_id_list('proficiency_ids') : [];
                 <input type="hidden" name="save_examiner_proficiencies" value="1">
                 <div class="col-12">
                     <h4 class="examiner-subhead"><?php echo $editIsExternal ? 'Proficiency badges this external examiner may examine' : 'Proficiency badges this examiner may assess'; ?></h4>
-                    <p class="hint">Tick badges to add eligibility; untick to remove. One examiner can assess many badges, and one badge can be assessed by many examiners. Inactive badges stay listed so an old link can be removed.</p>
+                    <p class="hint">Search and add badges this examiner may assess. Administrators can remove a badge that is no longer allowed. One examiner can assess many badges, and one badge can be assessed by many examiners. Inactive badges stay in the list so an old link can be removed.</p>
                     <?php render_examiner_eligibility_checklist('proficiency_ids', $profCatalog, $editProfIds, 'scf_Id', 'scf_Name', 'Section', 'No proficiency badges in the catalogue yet.'); ?>
                 </div>
                 <div class="col-12 ks-auth-actions">

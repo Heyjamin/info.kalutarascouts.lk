@@ -36,8 +36,12 @@ $wdbGroup = $groupId > 0 ? fetch_wdb_group($conn_wdb, $groupId) : null;
 <div class="container my-4">
     <div class="ks-page-head no-print">
         <h2>My profile</h2>
-        <button class="btn btn-secondary" onclick="window.print()">Print</button>
+        <div class="ks-auth-actions">
+            <a class="btn btn-primary" href="MyDetails.php">Update my details</a>
+            <button class="btn btn-secondary" onclick="window.print()">Print</button>
+        </div>
     </div>
+    <?php $flash = flash_pull(); render_flash($flash); ?>
     <article class="scout-report" id="scout-profile-report">
         <?php
         render_scout_report_brand_header([

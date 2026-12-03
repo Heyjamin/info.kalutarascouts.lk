@@ -1,7 +1,7 @@
 <?php
 require_once __DIR__ . '/../includes/bootstrap.php';
 
-require_writer($conn);
+require_progress_editor();
 ensure_programme_schema($conn);
 
 $flash = flash_pull();

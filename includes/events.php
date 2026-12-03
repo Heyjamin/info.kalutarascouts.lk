@@ -161,14 +161,16 @@ function upsert_event(mysqli $conn, array $data, string $by): array
 }
 
 /** @return list<array<string,mixed>> */
-function fetch_event_attendance(mysqli $conn, int $eventId): array
+function fetch_event_attendance(mysqli $conn, int $eventId, string $scopeSql = ''): array
 {
     ensure_events_schema($conn);
     $rows = [];
+    // $scopeSql comes from access_scout_scope_sql('s'): a server-built, escaped condition on alias s.
+    $scope = $scopeSql !== '' ? ' AND ' . $scopeSql : '';
     $stmt = $conn->prepare('SELECT a.*, s.sc_firstName, s.sc_lastName, s.sc_Section, s.sc_Group
         FROM scout_attendance a
         LEFT JOIN scout s ON s.sc_RegNo = a.sc_RegNo
-        WHERE a.event_id = ?
+        WHERE a.event_id = ?' . $scope . '
         ORDER BY s.sc_firstName, s.sc_lastName');
     if (!$stmt) {
         return $rows;
@@ -517,13 +519,15 @@ function delete_event_attendance(mysqli $conn, int $eventId, string $reg): bool
  * Active scouts for attendance / event pickers.
  * @return list<array{sc_RegNo:string,label:string,sc_Section:string,sc_Group:string}>
  */
-function fetch_active_scout_options(mysqli $conn, int $limit = 2000): array
+function fetch_active_scout_options(mysqli $conn, int $limit = 2000, string $scopeSql = ''): array
 {
     $rows = [];
     $limit = max(1, min(5000, $limit));
+    // $scopeSql comes from access_scout_scope_sql(): a server-built, escaped condition on `scout`.
+    $scope = $scopeSql !== '' ? ' AND ' . $scopeSql : '';
     $sql = "SELECT sc_RegNo, sc_firstName, sc_lastName, sc_Section, sc_Group
             FROM scout
-            WHERE COALESCE(membership_status,'active') = 'active' AND sc_status = 1
+            WHERE COALESCE(membership_status,'active') = 'active' AND sc_status = 1{$scope}
             ORDER BY sc_firstName, sc_lastName
             LIMIT {$limit}";
     $res = @$conn->query($sql);

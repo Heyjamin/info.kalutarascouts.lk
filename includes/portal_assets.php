@@ -212,6 +212,7 @@ function portal_scripts($base = '../')
 </script>
 <script src="https://cdn.jsdelivr.net/npm/tom-select@2.4.3/dist/js/tom-select.complete.min.js"></script>
 <script src="<?php echo htmlspecialchars(portal_url('js/portal-selects.js') . '?v=' . rawurlencode(portal_asset_version('/js/portal-selects.js')), ENT_QUOTES, 'UTF-8'); ?>"></script>
+<script src="<?php echo htmlspecialchars(portal_url('js/portal-picker.js') . '?v=' . rawurlencode(portal_asset_version('/js/portal-picker.js')), ENT_QUOTES, 'UTF-8'); ?>"></script>
     <?php
     if (function_exists('turnstile_script_tag')) {
         turnstile_script_tag();

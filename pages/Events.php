@@ -1,8 +1,9 @@
 <?php
 require_once __DIR__ . '/../includes/bootstrap.php';
 
-require_writer($conn);
+require_attendance_marker();
 ensure_events_schema($conn);
+$canManageEvents = access_can_manage();
 
 $flash = flash_pull();
 $editId = request_int('edit', 0, 'GET');
@@ -18,7 +19,7 @@ $form = [
     'event_type' => 'camp',
 ];
 
-if ($editId > 0 && $_SERVER['REQUEST_METHOD'] !== 'POST') {
+if ($canManageEvents && $editId > 0 && $_SERVER['REQUEST_METHOD'] !== 'POST') {
     $row = get_event($conn, $editId);
     if ($row) {
         $form = [
@@ -35,7 +36,7 @@ if ($editId > 0 && $_SERVER['REQUEST_METHOD'] !== 'POST') {
     }
 }
 
-if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['save_event'])) {
+if ($canManageEvents && $_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['save_event'])) {
     $guardError = null;
     if (!form_guard('events', $guardError)) {
         flash_set('danger', $guardError ?? 'Security check failed.');
@@ -80,11 +81,12 @@ $events = fetch_events($conn);
     <div class="ks-page-head">
         <div>
             <h2>District events</h2>
-            <p class="lede">Create camps and activities, then open Attendance to add scouts. Participation appears on each scout’s profile.</p>
+            <p class="lede"><?php echo $canManageEvents ? 'Create camps and activities, then open Attendance to add scouts. Participation appears on each scout’s profile.' : 'Open an event and mark attendance for the scouts of your own group and section.'; ?></p>
         </div>
     </div>
     <?php render_flash($flash); ?>
 
+    <?php if ($canManageEvents): ?>
     <form method="post" class="ks-sheet">
         <?php echo csrf_field(); ?>
         <input type="hidden" name="id" value="<?php echo (int) $form['id']; ?>">
@@ -138,6 +140,7 @@ $events = fetch_events($conn);
             </div>
         </div>
     </form>
+    <?php endif; ?>
 
     <div class="table-responsive ks-sheet p-0">
         <table class="table table-striped mb-0" data-ks-table data-ks-search="1" data-export-title="Events" data-page-length="10" data-order-col="3" data-order-dir="desc">
@@ -160,7 +163,7 @@ $events = fetch_events($conn);
                     <td data-order="<?php echo h($row['ends_on'] ?? ''); ?>"><?php echo h(fmt_date($row['ends_on'] ?? '')); ?></td>
                     <td><?php echo (int) ($row['is_night_stay'] ?? 0) === 1 ? (int) ($row['nights_count'] ?? 0) : '—'; ?></td>
                     <td class="no-export no-print text-nowrap">
-                        <a class="btn btn-sm btn-secondary" href="Events.php?edit=<?php echo (int) $row['id']; ?>">Edit</a>
+                        <?php if ($canManageEvents): ?><a class="btn btn-sm btn-secondary" href="Events.php?edit=<?php echo (int) $row['id']; ?>">Edit</a><?php endif; ?>
                         <a class="btn btn-sm btn-primary" href="EventAttendance.php?id=<?php echo (int) $row['id']; ?>">Attendance</a>
                     </td>
                 </tr>

@@ -1,7 +1,7 @@
 <?php
 require_once __DIR__ . '/../includes/bootstrap.php';
 
-require_staff();
+require_scout_viewer();
 
 $reg = request_string('reg', 80, 'GET');
 if ($reg === '') {
@@ -13,13 +13,17 @@ $profs = [];
 $error = '';
 
 $flash = flash_pull();
-$canWrite = role_can_write(app_role());
+// Awards and proficiencies: Badge Secretary / district writers only. Attendance: leaders (own scouts) and district writers.
+$canAssign = access_can_edit_progress();
+$canMark = access_can_mark_attendance();
 $eventsList = [];
 
-if ($canWrite && $_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['add_scout_event'])) {
+if ($canMark && $_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['add_scout_event'])) {
     $guardError = null;
     if (!form_guard('scout-event', $guardError)) {
         flash_set('danger', $guardError ?? 'Security check failed.');
+    } elseif (!access_reg_in_scope($conn, request_string('sc_RegNo', 80))) {
+        flash_set('danger', 'You can only mark attendance for scouts of your own group and section.');
     } else {
         $postReg = request_string('sc_RegNo', 80);
         $eventId = request_int('event_id', 0);
@@ -48,6 +52,9 @@ if ($reg !== '') {
     $stmt->execute();
     $scout = $stmt->get_result()->fetch_assoc();
     $stmt->close();
+    if ($scout && !access_reg_in_scope($conn, $reg)) {
+        $scout = null; // outside this person's group/section: behave as if it does not exist
+    }
     if (!$scout) {
         $error = 'No scout found for that registration number.';
     } else {
@@ -59,7 +66,7 @@ if ($reg !== '') {
         $scoutPhotoPath = fetch_scout_photo_path($conn, $reg);
         $groupId = (int) ($scout['wdb_group_id'] ?? 0);
         $wdbGroup = $groupId > 0 ? fetch_wdb_group($conn_wdb, $groupId) : null;
-        if ($canWrite) {
+        if ($canMark) {
             $eventsList = fetch_events($conn, 300);
         }
     }
@@ -91,9 +98,11 @@ foreach ($scoutEvents as $se) {
             <p class="lede">Membership record, events, awards, and proficiency badges.</p>
         </div>
         <div class="ks-auth-actions">
-            <?php if ($scout && $canWrite): ?>
+            <?php if ($scout && $canAssign): ?>
                 <a class="btn btn-primary" href="AssignAward.php?reg=<?php echo urlencode($scout['sc_RegNo']); ?>">Assign award</a>
                 <a class="btn btn-secondary" href="AssignProficiency.php?reg=<?php echo urlencode($scout['sc_RegNo']); ?>">Assign badge</a>
+            <?php endif; ?>
+            <?php if ($scout && $canMark): ?>
                 <a class="btn btn-secondary" href="Events.php">Events</a>
             <?php endif; ?>
             <?php if ($scout): ?><button class="btn btn-secondary" onclick="window.print()">Print report</button><?php endif; ?>
@@ -109,7 +118,7 @@ foreach ($scoutEvents as $se) {
     </form>
     <?php if ($error): ?><div class="alert alert-danger"><?php echo h($error); ?></div><?php endif; ?>
     <?php if ($scout): ?>
-        <?php if ($canWrite): ?>
+        <?php if ($canMark): ?>
             <form method="post" class="ks-sheet no-print" data-scout-event-form>
                 <?php echo csrf_field(); ?>
                 <input type="hidden" name="add_scout_event" value="1">
@@ -230,8 +239,11 @@ foreach ($scoutEvents as $se) {
             </section>
 
             <?php
-            render_programme_section('Awards', $awards, (string) ($scout['sc_DOB'] ?? ''), 'No awards recorded.');
-            render_programme_section('Proficiency badges', $profs, (string) ($scout['sc_DOB'] ?? ''), 'No proficiency badges recorded.');
+            $editLink = $canAssign
+                ? static fn (array $row, string $kind): string => 'EditProgress.php?type=' . $kind . '&id=' . (int) ($row['rid'] ?? 0)
+                : null;
+            render_programme_section('Awards', $awards, (string) ($scout['sc_DOB'] ?? ''), 'No awards recorded.', '', $editLink, 'award');
+            render_programme_section('Proficiency badges', $profs, (string) ($scout['sc_DOB'] ?? ''), 'No proficiency badges recorded.', '', $editLink, 'proficiency');
             render_scout_events_section($scoutEvents, (int) $totalNights, true);
             ?>
 

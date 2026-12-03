@@ -1,8 +1,9 @@
 <?php
 require_once __DIR__ . '/../includes/bootstrap.php';
 
-require_writer($conn);
+require_attendance_marker();
 ensure_events_schema($conn);
+$canManageEvents = access_can_manage();
 
 $eventId = request_int('id', 0, 'GET');
 if ($eventId <= 0) {
@@ -21,6 +22,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $guardError = null;
     if (!form_guard('event-attendance', $guardError)) {
         flash_set('danger', $guardError ?? 'Security check failed.');
+    } elseif (isset($_POST['remove_reg']) && !access_reg_in_scope($conn, request_string('remove_reg', 80))) {
+        flash_set('danger', 'You can only change attendance for scouts of your own group and section.');
     } elseif (isset($_POST['remove_reg'])) {
         $reg = request_string('remove_reg', 80);
         if (delete_event_attendance($conn, $eventId, $reg)) {
@@ -31,6 +34,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         } else {
             flash_set('danger', 'Could not remove attendance.');
         }
+    } elseif (!access_reg_in_scope($conn, request_string('sc_RegNo', 80))) {
+        flash_set('danger', 'You can only mark attendance for scouts of your own group and section.');
     } else {
         $reg = request_string('sc_RegNo', 80);
         $status = request_enum('status', ['registered', 'attended', 'absent', 'excused'], 'attended');
@@ -51,8 +56,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     exit();
 }
 
-$attendance = fetch_event_attendance($conn, $eventId);
-$scoutOptions = fetch_active_scout_options($conn);
+$attendance = fetch_event_attendance($conn, $eventId, access_scout_scope_sql('s'));
+$scoutOptions = fetch_active_scout_options($conn, 2000, access_scout_scope_sql());
 $already = [];
 foreach ($attendance as $row) {
     $already[(string) $row['sc_RegNo']] = true;
@@ -82,7 +87,7 @@ $defaultNights = ((int) ($event['is_night_stay'] ?? 0) === 1) ? (int) ($event['n
                 <?php if ((int) ($event['is_night_stay'] ?? 0) === 1): ?> · <?php echo (int) $event['nights_count']; ?> night(s)<?php endif; ?>
             </p>
         </div>
-        <a class="btn btn-secondary" href="Events.php?edit=<?php echo (int) $eventId; ?>">Back to event</a>
+        <a class="btn btn-secondary" href="Events.php<?php echo $canManageEvents ? '?edit=' . (int) $eventId : ''; ?>">Back to event<?php echo $canManageEvents ? '' : 's'; ?></a>
     </div>
     <?php render_flash($flash); ?>
 

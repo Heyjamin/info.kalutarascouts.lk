@@ -116,6 +116,10 @@ function staff_attempt(mysqli $conn_wdb, string $username, string $password): bo
         : '';
     csrf_token();
     global $conn;
+    unset($_SESSION['staff_access']);
+    if (function_exists('staff_access_refresh')) {
+        staff_access_refresh();
+    }
     if (isset($conn) && $conn instanceof mysqli && function_exists('log_portal_login')) {
         log_portal_login($conn, 'staff', (string) $_SESSION['username'], (int) $id, (string) $fullName);
     }
@@ -175,9 +179,13 @@ function require_roles($conn, array $allowedAppRoles)
     return $role;
 }
 
+/**
+ * Register scouts, issue PINs, catalogue, examiners, events: district level (administrators and
+ * district officials) with a write role. See includes/access.php for the other access levels.
+ */
 function require_writer($conn = null)
 {
-    return require_roles($conn, ['administrator', 'operator']);
+    return require_district_writer($conn);
 }
 
 function require_admin($conn = null)

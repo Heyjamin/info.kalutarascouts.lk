@@ -1,10 +1,11 @@
 <?php
 require_once __DIR__ . '/../includes/bootstrap.php';
 
-require_staff();
+require_scout_viewer();
 $role = app_role();
-$canEdit = role_can_write($role);
+$canEdit = access_can_manage();
 $isAdmin = role_is_admin($role);
+$scopeNote = access_sees_all_scouts() ? '' : access_scope_description();
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['archive_scout_id']) && $canEdit) {
     $guardError = null;
@@ -38,6 +39,14 @@ $statusFilter = request_enum('status', ['active', 'all', 'inactive', 'transferre
 $sectionOptions = scout_section_filter_options();
 $sectionFilter = request_enum('section', array_keys($sectionOptions), 'all', 'GET');
 $groups = fetch_wdb_groups($conn_wdb, false);
+if (!access_sees_all_scouts()) {
+    // Leaders only see (and can filter by) their own scout group.
+    $ownGroupIds = array_map('intval', staff_access()['group_ids'] ?? []);
+    $ownGroupNames = array_map('strtolower', staff_access()['group_names'] ?? []);
+    $groups = array_values(array_filter($groups, static function ($g) use ($ownGroupIds, $ownGroupNames) {
+        return in_array((int) $g['id'], $ownGroupIds, true) || in_array(strtolower((string) ($g['name'] ?? '')), $ownGroupNames, true);
+    }));
+}
 $groupIds = ['all'];
 foreach ($groups as $g) {
     $groupIds[] = (string) (int) $g['id'];
@@ -49,7 +58,7 @@ $scouts = [];
 $loadError = '';
 $sql = "SELECT sc_Id, sc_RegNo, sc_firstName, sc_lastName, sc_DOB, sc_Gender, sc_Telephone, sc_Email,
                sc_Section, sc_Group, COALESCE(membership_status,'active') AS membership_status, sc_status
-        FROM scout WHERE 1=1";
+        FROM scout WHERE " . access_scout_scope_sql();
 $types = '';
 $params = [];
 
@@ -145,6 +154,7 @@ if ($stmt) {
         <?php endif; ?>
     </div>
     <?php render_flash($flash); ?>
+    <?php if ($scopeNote !== ''): ?><div class="alert alert-info">Showing only your own scouts: <?php echo h($scopeNote); ?>.</div><?php endif; ?>
     <?php if ($loadError): ?><div class="alert alert-danger"><?php echo h($loadError); ?></div><?php endif; ?>
 
     <form class="ks-sheet row g-2 align-items-end" method="get">

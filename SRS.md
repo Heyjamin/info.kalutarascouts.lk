@@ -4,7 +4,7 @@
 **Host:** `info.kalutarascouts.lk`  
 **Organization:** Kalutara District Scout Association  
 **Document status:** Spec-ready (implementation current)  
-**Version:** 1.3  
+**Version:** 1.4  
 **Date:** 3 December 2026  
 
 This document describes what the Scout Data Portal must do. The companion build contract is `spec.md`. Schema updates for youth data are applied manually with `sql/kalutar1_info.sql`. The Warrant DB shape used for read-only binds is documented in `sql/Leaders_schema.sql` (reference copy of `kalutar1_wdb`). The live Scout Leaders / Warrant application on `adm.kalutarascouts.lk` (`kalutar1_wdb`, files in `public_html/adm.kalutarascouts.lk`) is a **read-only bind** for this product. The only exception is the warrant photo write-back in FR-47, which needs an owner decision (see §5.11).
@@ -32,6 +32,10 @@ Leader warrants, adult training, Scout Group master data, and district staff acc
 - System integrity: an administrator-only run that fills blank values from data the portal already holds (FR-51–FR-54).
 - Warrant images (leader and examiner portraits, staff and people profile pictures, group logos and scarves) read from the Warrant site folders on the same server (FR-45–FR-50).
 - Uppercase entry and display of personal names and postal addresses (FR-15a).
+- Staff access levels: district officials and administrators see everything; the Badge Secretary sees and edits all scout progress; a scout leader sees only their own scout group and section, marks attendance for those scouts, and cannot edit awards or proficiencies (FR-55–FR-64).
+- Scout self-service after PIN sign-in: personal details, guardian details, and profile picture, without any PIN reset (FR-12a–FR-12d).
+- Search-and-select list for examiner eligibility with an administrator-only Remove (FR-25h–FR-25j).
+- Mobile-first sign-in screens (FR-65–FR-66).
 - Scout report / profile (staff lookup and print; scout self-view after PIN login), including camping nights and examiner names where recorded.
 - Scout access by registration number + admin-issued PIN (own profile only).
 - Guardians / household contacts; emergency contact; photo and data-share consent flags.
@@ -57,10 +61,12 @@ Leader warrants, adult training, Scout Group master data, and district staff acc
 
 | Actor | Signs in | What they do |
 | --- | --- | --- |
-| Administrator | Yes (WDB account) | Full youth CRUD, catalogues, badge examiners, PIN issue/reset, events, import, audit log, settings. Can do everything an operator can do. |
-| Operator | Yes (WDB account) | Register and correct scouts, register badge examiners, assign awards/proficiencies (with examiner), manage guardians, record attendance, view/print reports. Cannot change portal settings or retire catalogue entries if restricted to administrators. |
-| Viewer | Yes (WDB account) | Read scout lists, profiles, reports, and dashboard figures on screen. Cannot record or export restricted files if policy reserves export for operator+. |
-| Scout (youth) | Yes (reg. no + PIN) | View and print **own** profile/report (details, awards, proficiencies, section history, own attendance). No staff menus. |
+| Administrator | Yes (WDB account) | Full youth CRUD, catalogues, badge examiners (and removing an examiner’s badge or award), PIN issue/reset, events, import, audit log, settings, Staff access. Always district level. |
+| District official | Yes (WDB account) | Sees all scouts and the full dashboard. What they can change follows their WDB role (operator: register and correct scouts, register badge examiners, assign awards/proficiencies, events; viewer: read only). |
+| Badge Secretary | Yes (WDB account) | Sees every scout’s progress, proficiency, and award details and may record, correct, and remove them. No other editing. |
+| Scout leader | Yes (WDB account) | Sees full details of the scouts of their own scout group and section only; a dashboard for their own group; marks event attendance for those scouts. Cannot edit awards or proficiencies. |
+| Operator / Viewer | Yes (WDB account) | The WDB role sets write ability for district-level staff (see FR-7). Scope of data follows the access level above. |
+| Scout (youth) | Yes (reg. no + PIN) | View and print **own** profile/report, and update own personal details, guardian details, and profile picture. Cannot reset or change the PIN. No staff menus. |
 | Public visitor | No | Sees branded landing / entry only. Cannot browse the youth roster without a PIN or staff account. |
 
 ## 4. Source data the portal must keep
@@ -125,13 +131,19 @@ Progressive awards remain in the local catalogue (Membership Badge, Scout Award,
 | `operator` | Register/edit scouts, badge examiners, awards/proficiencies, guardians, attendance, reports |
 | `viewer` | Read-only lists, profiles, dashboard, and on-screen reports |
 
+The WDB role sets whether district-level staff can write. What a person can see, and the extra rights of the Badge Secretary and scout leaders, are set by the access level in §5.13. Badge Secretary and leader rights do not depend on the WDB role.
+
 ### 5.2 Scout (youth) access
 
-- **FR-8.** A scout signs in with registration number (`sc_RegNo`) and an access PIN issued by staff. The UI does not advertise PIN length. A scout without a PIN is told to contact their Group Leader or ADC Admin.
+- **FR-8.** A scout signs in with registration number (`sc_RegNo`) and an access PIN issued by staff. The UI does not advertise PIN length. A scout who has no PIN or has forgotten it is told to ask their scout leader to contact ADC Admin; a scout cannot reset a PIN.
 - **FR-9.** The PIN is stored hashed (or encrypted with a documented scheme). Plain PIN is shown to staff **once** at issue/reset time.
 - **FR-10.** After scout sign-in, the session may open only that scout’s profile/report (and own attendance). Staff routes are blocked.
 - **FR-11.** Failed PIN attempts are rate-limited by IP and registration number.
 - **FR-12.** Scout sign-out clears scout session keys.
+- **FR-12a.** A signed-in scout can open **Update my details** and change their preferred name, telephone, email, address, school, grade, and emergency contact. Name, date of birth, gender, section, Scout group, registration number, membership status, and staff notes are shown or kept read-only; corrections go through the scout leader.
+- **FR-12b.** A signed-in scout can add, edit, and remove their guardians (same fields and rules as FR-19). At least one guardian must remain when the scout already has one.
+- **FR-12c.** A signed-in scout can upload a profile picture (the passport photo of FR-24a). Uploading needs the photo-consent box ticked. The page is protected by CSRF and Turnstile, writes only to `kalutar1_info`, and every change is logged with actor type `scout`.
+- **FR-12d.** There is no PIN change or reset for a scout, anywhere. Pages say that a PIN reset is requested through the scout leader, who contacts ADC Admin. PIN issue/reset stays with district-level staff (FR-34).
 
 ### 5.3 Scout membership register
 
@@ -152,7 +164,7 @@ Progressive awards remain in the local catalogue (Membership Badge, Scout Award,
 - **FR-22.** An administrator maintains award and proficiency catalogues (name, description, image path, section, sort order, active flag). Catalogue entries are retired (inactive), not physically deleted, when still referenced.
 - **FR-22a.** The Award catalogue, Proficiencies, Badge examiners, and Events tables offer an opt-in keyword search box. Matching is done in the browser on the rows shown on that page.
 - **FR-22b.** The Badge examiners card does not show a “sourced from” note.
-- **FR-23.** An operator or administrator assigns an award or proficiency to a scout with completion date and a **registered badge examiner**; age-at-completion is computed from date of birth as `Y Years M Months D Days` (correct spelling of Months). Examiner id/name/position/warrant are stored on the earned row when schema columns exist.
+- **FR-23.** The Badge Secretary, or an operator or administrator at district level, assigns an award or proficiency to a scout with completion date and a **registered badge examiner**. Scouts and scout leaders can never assign or edit them; awards and proficiencies reach a scout only through an examiner linked to that badge (FR-25c). age-at-completion is computed from date of birth as `Y Years M Months D Days` (correct spelling of Months). Examiner id/name/position/warrant are stored on the earned row when schema columns exist.
 - **FR-24.** Scout report shows awards and proficiencies in date order in tables only (badge image, name, passed date, age, examiner). No award/proficiency summary cards. The scout passport bust photo (when stored) appears in the identity header on screen and in print/PDF.
 - **FR-23a.** Each award in a section has a pathway step (`sort_order`). Step 0 means the award is off the pathway and has no sequence check. Administrators set the step and the Minimum Service Period (months) on the award catalogue.
 - **FR-23b.** For a scout on the pathway, the next pathway award may be assigned only when every earlier active step in that section is already held, in order. Steps cannot be skipped.
@@ -167,18 +179,24 @@ Progressive awards remain in the local catalogue (Membership Badge, Scout Award,
 - **FR-25e.** An operator or administrator can register an external examiner with full name, NIC, address, and contact number (all required), and optionally email and photo. Names and addresses are stored in uppercase. The NIC must be 9 digits and V or X, or 12 digits, and no two examiners may share a NIC. An external examiner has no Warrant DB link and is kept in `kalutar1_info` only; the photo is never written to `kalutar1_wdb`.
 - **FR-25f.** An external examiner is linked to the proficiency badges they examine (one examiner to many badges, one badge to many examiners). External examiners cannot be linked to awards.
 - **FR-25g.** Staff can edit an external examiner’s name, NIC, address, contact number, email, and photo, and activate or deactivate them. External examiners linked to the selected proficiency badge are listed on the Assign proficiency form beside the internal ones. The examiner’s name and position (`External Examiner`) are stored with the pass.
+- **FR-25h.** Where an examiner is linked to awards or proficiency badges (Badge examiners, Award catalogue, Proficiencies), the form shows a **search box** to add an item and a **Currently allowed** list. There is no multi-select checkbox container. Typing filters the catalogue; choosing an item adds it to the allowed list; items already allowed are not offered again. Inactive items cannot be newly added but stay in the allowed list so they can be removed.
+- **FR-25i.** Each item in the allowed list has a **Remove** button for administrators, to take away a badge or award the examiner may no longer pass. Other staff see saved items as locked; they may add items and may undo an item they added before saving.
+- **FR-25j.** The server enforces FR-25i: when a non-administrator saves, the stored links are kept and the submitted items are only added, so a crafted request cannot remove a link.
+- **FR-25k.** The Badge Secretary and district-level writers can correct a recorded award or proficiency (passed date and examiner from those allowed for the badge) or remove it from the scout record, from **Edit** on the scout report. The age is recomputed, the highest award is refreshed on removal, and each change is logged.
 - **FR-25c.** Examiner eligibility is many-to-many. One examiner may be linked to many awards and proficiency badges, and one award or badge may be linked to many examiners (`badge_examiner_award`, `badge_examiner_proficiency`). Assign award/badge forms list only examiners linked to the selected catalogue item.
 
 ### 5.5 Events and attendance
 
 - **FR-26.** Staff can create district or group-scoped events (title, type, location, dates, optional notes).
 - **FR-27.** Staff can record attendance per scout per event: registered, attended, absent, or excused, with optional camping nights for award support.
+- **FR-27a.** A scout leader can open Events and mark attendance for the scouts of their own scout group and section only. The scout picker, the participant list, and the server check on every save and removal are limited to those scouts. A leader cannot create or edit events.
 - **FR-28.** A signed-in scout may view their own attendance rows only.
 
 ### 5.6 Reports, dashboard, and import/export
 
 - **FR-29.** Staff can open a printable individual scout report by registration number. On screen the report uses the full main content width; print/PDF targets **A4 portrait** with an official district brand header and footer, Scout group logo and scarf thumbnails from WDB `scout_groups` when available, and navigation/actions hidden. Print unlocks the staff app shell (`overflow`/`height`) so the full report paginates across as many A4 pages as needed; page breaks occur only when length exceeds the page (section titles stay with following content; table rows are not split mid-row). Award/proficiency images appear in the report tables only.
 - **FR-30.** The staff dashboard shows section KPI cards (each with a single **Progress** action linking to the filtered active scout roster for that section), membership/programme KPIs, Chart.js analytics (joins trend, status, sections, gender, groups, programme volume), recent activity/logins/registrations, and a membership calendar.
+- **FR-30b.** The dashboard is shown to district-level staff (all data) and scout leaders. A leader’s dashboard, KPIs, charts, recent lists, notifications, and calendar cover their own scout group only (all its sections). It omits the district group count and the recent sign-in list. The Badge Secretary goes to the scout records instead of the dashboard.
 - **FR-30a.** The membership calendar normalizes event dates to `YYYY-MM-DD`, supports month/year pickers, and flags days with **Joins** (scout join dates), **Awards** (`scoutaward.CompleteDate`), and **Badges** (`scoutprof.CompleteDate`) using distinct legend colours.
 - **FR-31.** Operator or administrator can export a roster CSV of filtered scouts (and table exports where the UI offers CSV/PDF).
 - **FR-32.** Administrator (or operator if permitted) can import a CSV roster; each run is recorded in `scout_import_batch` with success/error counts.
@@ -198,7 +216,7 @@ Progressive awards remain in the local catalogue (Membership Badge, Scout Award,
 ### 5.9 Appearance and navigation
 
 - **FR-39.** UI uses Kalutara District branding from `img/favicon` (purple/gold emblem): staff mast + sidebar shell, branded auth cards, and report letterheads.
-- **FR-40.** Staff navigation includes: Dashboard, Scout records, Register scout, Award catalogue, Proficiencies, Assign award/badge, Badge examiners, Events, Scout report, System integrity (administrators only), and an external link to the Leaders app. Scout navigation is Profile/Report and Sign out only.
+- **FR-40.** Staff navigation follows the access level: district level shows Dashboard, Scout records, Register scout, Award catalogue, Proficiencies, Assign award/badge, Badge examiners, Events, Scout report, and for administrators System integrity and Staff access, plus an external link to the Leaders app. A scout leader sees Dashboard, Scout records, Event attendance, and Scout report. The Badge Secretary sees Scout records, Assign award/badge, and Scout report. Scout navigation is My profile, Update my details, and Sign out.
 - **FR-40a.** The staff mast shows the signed-in user’s name in uppercase and the profile picture from FR-45, or the first letter of the name when there is no picture.
 - **FR-41.** Legacy screenshot flows under `Scout Data Portal/` define field content for student screens; they do not define final colours.
 
@@ -227,6 +245,24 @@ The Warrant site is at `public_html/adm.kalutarascouts.lk`, a sibling of this po
 - **FR-53.** When a guardian or contact phone is blank, the default is `000000000`. When an address is blank, the default is `TO BE CONFIRMED`. Names and addresses written by the run are uppercase (FR-15a). Ambiguous matches are reported and not guessed.
 - **FR-54.** The page reports the number of rows changed, and lists the notes per step. At most 25 notes are shown per step, and the full total is stated.
 
+### 5.13 Staff access levels
+
+- **FR-55.** Every signed-in staff member has one access level: `district`, `badge_secretary`, `leader`, or `none`. The level is worked out at sign-in and refreshed at least every 5 minutes.
+- **FR-56.** The level is read from `kalutar1_wdb` by matching the staff email to `people.email`: a WDB administrator is always `district`; a current district appointment, or an active warrant in a district post, makes `district`; a district or warrant post named “Badge Secretary” makes `badge_secretary`; any other active leader is `leader`, with the Scout group of the leader record and active warrants and the section of the leader record. A staff member with no leader record is `none`.
+- **FR-57.** An administrator can override the level per staff account (Staff access page, administrators only). For a leader the override names the Scout group and optionally the section. Overrides are stored in `kalutar1_info.portal_staff_access`, never in `kalutar1_wdb`. An override cannot lower an administrator.
+- **FR-58.** A scout leader sees only scouts in their own Scout group and section. A scout belongs to the group by `wdb_group_id`, or by group name when the id is blank. The section matches by section code (Junior Scout and Senior Scout both match the Scout section). A leader record with no group sees no scouts.
+- **FR-59.** The scope in FR-58 applies to the scout list and its group filter, the scout report, event attendance (picker, list, and every save), the dashboard, and the header notifications. A scout outside the scope is answered as “not found”.
+- **FR-60.** A scout leader is read-only except for event attendance (FR-27a). A leader cannot register, edit, archive, or issue a PIN to a scout, cannot assign or edit awards or proficiencies, and cannot open the catalogues, examiners, or integrity pages.
+- **FR-61.** The Badge Secretary sees all scouts and their progress, proficiency, and award details, and can assign, correct, and remove awards and proficiencies (FR-23, FR-25k). The Badge Secretary has no other write access.
+- **FR-62.** District-level staff see all data, including the full dashboard. Their write access follows the WDB role (FR-7).
+- **FR-63.** Staff at level `none` can sign in but see a message that the account is not linked to a leader or district post, and no scout data.
+- **FR-64.** Setting or clearing an override is written to the activity log.
+
+### 5.14 Sign-in screens on phones
+
+- **FR-65.** On screens up to 860 px wide the staff and scout sign-in pages show a short artwork strip, then a sheet with the brand (logo beside the name), the form, and the footer. Inputs are at least 3 rem high and 16 px in size so phones do not zoom. The sign-in button is full width with the alternative sign-in underneath. The Cloudflare check is centred and scaled on very narrow screens. In short landscape the artwork strip is dropped so the form stays reachable.
+- **FR-66.** Sign-in fields set the right keyboard and correction hints (username without capitals or autocorrect; registration number in capitals; PIN with the numeric keypad), and safe-area padding is respected on notched phones.
+
 ## 6. Non-functional requirements
 
 - **NFR-1.** PHP 8.3+ with mysqli (or PDO), `utf8mb4`, prepared statements for all SQL with user input.
@@ -251,6 +287,7 @@ The Warrant site is at `public_html/adm.kalutarascouts.lk`, a sibling of this po
 | `kalutar1_info.scout_event` / `scout_attendance` | Programme events |
 | `kalutar1_info.scout_activity_log` | Audit |
 | `kalutar1_info.portal_login_log` | Staff/scout sign-in history |
+| `kalutar1_info.portal_staff_access` | Per-staff access-level override (`wdb_user_id`, `access_level`, optional `wdb_group_id` and `section_name`, note); created by the portal on first use (FR-57) |
 | `kalutar1_info.badge_examiner` / `badge_examiner_award` / `badge_examiner_proficiency` | Local examiner registry (`examiner_type` internal or external, `nic` for external); many-to-many links to awards (internal only) and proficiency badges |
 | `kalutar1_info.sc_award.sort_order` / `min_service_months` / `is_active` | Award pathway step (0 = off pathway), Minimum Service Period, active flag |
 | `kalutar1_info` parent id columns | `section_id`, `wdb_group_id`, `award_id`, `proficiency_id` beside existing names (no foreign keys) |
@@ -278,6 +315,7 @@ Obsolete local tables (`users`, `sc_master`, `sc_grouplist`, leader qualificatio
 - User `kalutar1_scdata` can connect to both databases.
 - Warrant DB remains the live leaders application; its schema and data are not owned by this portal.
 - District staff already have WDB accounts with appropriate roles.
+- A leader’s staff account email matches their `people.email` in the Warrant DB. Staff whose email is not linked, or whose district post is not named “Badge Secretary”, need a Staff access override (FR-56–FR-57).
 - Programme award catalogue may include both current and legacy award titles already present in historical data.  
 - Legacy scout registration numbers (pre-format) remain readable; new registrations use the District/Group/Serial/Year/Section/Gender format.
 - The Warrant site folder `public_html/adm.kalutarascouts.lk` sits beside `public_html/info.kalutarascouts.lk` on the same server, or `WDB_UPLOAD_ROOT` points to it (FR-50).
@@ -302,6 +340,11 @@ Obsolete local tables (`users`, `sc_master`, `sc_grouplist`, leader qualificatio
 15. System integrity runs once for an administrator, fills blanks only, deletes nothing, and reports its notes (FR-51–FR-54).
 16. An external examiner can be registered with name, NIC, address, contact, email, and photo, and linked to several proficiency badges. They appear on Assign proficiency for those badges only, never on Assign award, and the pass records their name and position (FR-25d–FR-25g). A duplicate or malformed NIC is refused.
 17. The FR-47 photo write-back is either approved by the owner and verified, or disabled before release.
+18. A scout leader signs in and sees only their own group’s scouts, their own section on the list and report, and a dashboard for that group; a report for another group’s scout answers “not found” (FR-58–FR-59). The leader can mark attendance for those scouts and for no one else (FR-27a), and cannot assign or edit awards or proficiencies (FR-60).
+19. The Badge Secretary sees every scout and can assign, correct, and remove awards and proficiencies; a district official sees the full dashboard; a staff member with no leader link sees no scout data (FR-61–FR-63).
+20. A scout signs in with a PIN, updates personal details, guardians, and picture, and finds no PIN reset (FR-12a–FR-12d).
+21. Adding examiners to an award or badge uses search-and-select, shows the allowed list, and only an administrator can remove an item; a non-administrator’s save never removes a stored link (FR-25h–FR-25j).
+22. The sign-in pages are usable on a 360 px wide phone without sideways scrolling or input zoom (FR-65–FR-66).
 
 ## 11. Document map
 
@@ -327,3 +370,4 @@ The Scout Data Portal is the district **youth membership** system: staff manage 
 | 1.1 | 1 December 2026 | Keyword search; award pathway configuration and enforcement; Minimum Service Period; inactive awards; many-to-many examiner links; examiner form layout; warrant photo display; System integrity build |
 | 1.2 | 3 December 2026 | Uppercase names and addresses (FR-15a); warrant images from the Warrant site folders on this server (FR-45–FR-50); staff profile picture in the mast (FR-40a); integrity default address `TO BE CONFIRMED`; FR-47 photo write-back flagged as an owner decision; Warrant site references changed to `adm.kalutarascouts.lk`; Microsoft 365 staff picture by email via Microsoft Graph (FR-45a) |
 | 1.3 | 3 December 2026 | External badge examiners (FR-25d–FR-25g): name, NIC, address, contact, email, photo, proficiency badges many-to-many; Type column |
+| 1.4 | 3 December 2026 | Staff access levels (district, Badge Secretary, scout leader) with data scoped to the leader’s group and section (FR-55–FR-64); leader attendance (FR-27a); leader dashboard (FR-30b); Badge Secretary editing of awards and proficiencies (FR-23, FR-25k); scout self-service without PIN reset (FR-12a–FR-12d); search-and-select examiner eligibility with administrator-only removal (FR-25h–FR-25j); mobile sign-in screens (FR-65–FR-66) |

@@ -557,6 +557,9 @@ function ensure_portal_schema(mysqli $conn)
     if (function_exists('ensure_integrity_schema')) {
         ensure_integrity_schema($conn);
     }
+    if (function_exists('ensure_access_schema')) {
+        ensure_access_schema($conn);
+    }
 }
 
 function portal_shell_start(string $title, string $base = '../', array $extraCss = [])
@@ -581,3 +584,4 @@ require_once __DIR__ . '/examiners.php';
 require_once __DIR__ . '/msgraph.php';
 require_once __DIR__ . '/events.php';
 require_once __DIR__ . '/integrity.php';
+require_once __DIR__ . '/access.php';

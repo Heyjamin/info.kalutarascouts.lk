@@ -1,13 +1,24 @@
 <?php
 require_once __DIR__ . '/includes/bootstrap.php';
 
-require_staff();
+require_scout_viewer();
 
 $displayName = ($_SESSION['full_name'] ?? '') !== ''
     ? h_upper($_SESSION['full_name'])
     : h($_SESSION['username'] ?? 'Staff');
 $role = app_role();
-$canWrite = role_can_write($role);
+$canWrite = access_can_manage();
+$seesAll = access_sees_all_scouts();
+// Badge Secretary works from the scout records; the dashboard is for district officials and leaders.
+if (access_is_badge_secretary()) {
+    header('Location: pages/Scout.php');
+    exit();
+}
+// Leaders see their own scout group only (all sections of the group). District level sees everything.
+$sc = access_scout_scope_sql('', false);
+$scIn = $seesAll ? '1=1' : "sc_RegNo IN (SELECT sc_RegNo FROM scout WHERE {$sc})";
+$scInA = $seesAll ? '1=1' : "a.sc_RegNo IN (SELECT sc_RegNo FROM scout WHERE {$sc})";
+$scopeLabel = access_scope_description();
 $year = (int) date('Y');
 
 $stats = [
@@ -26,24 +37,24 @@ $stats = [
     'prof_types' => 0,
 ];
 
-$r = @$conn->query('SELECT COUNT(*) c FROM scout');
+$r = @$conn->query("SELECT COUNT(*) c FROM scout WHERE {$sc}");
 if ($r) { $stats['total'] = (int) $r->fetch_assoc()['c']; $r->free(); }
 
-$r = @$conn->query("SELECT COUNT(*) c FROM scout WHERE COALESCE(membership_status,'active') = 'active' AND sc_status = 1");
+$r = @$conn->query("SELECT COUNT(*) c FROM scout WHERE COALESCE(membership_status,'active') = 'active' AND sc_status = 1 AND {$sc}");
 if ($r) { $stats['active'] = (int) $r->fetch_assoc()['c']; $r->free(); }
 
 $stats['inactive'] = max(0, $stats['total'] - $stats['active']);
 
-$r = @$conn->query("SELECT COUNT(*) c FROM scout WHERE COALESCE(membership_status,'active') = 'active' AND sc_status = 1 AND sc_Gender = 'Male'");
+$r = @$conn->query("SELECT COUNT(*) c FROM scout WHERE COALESCE(membership_status,'active') = 'active' AND sc_status = 1 AND sc_Gender = 'Male' AND {$sc}");
 if ($r) { $stats['male'] = (int) $r->fetch_assoc()['c']; $r->free(); }
 
-$r = @$conn->query("SELECT COUNT(*) c FROM scout WHERE COALESCE(membership_status,'active') = 'active' AND sc_status = 1 AND sc_Gender = 'Female'");
+$r = @$conn->query("SELECT COUNT(*) c FROM scout WHERE COALESCE(membership_status,'active') = 'active' AND sc_status = 1 AND sc_Gender = 'Female' AND {$sc}");
 if ($r) { $stats['female'] = (int) $r->fetch_assoc()['c']; $r->free(); }
 
-$r = @$conn->query('SELECT COUNT(*) c FROM scoutaward');
+$r = @$conn->query("SELECT COUNT(*) c FROM scoutaward WHERE {$scIn}");
 if ($r) { $stats['awards'] = (int) $r->fetch_assoc()['c']; $r->free(); }
 
-$r = @$conn->query('SELECT COUNT(*) c FROM scoutprof');
+$r = @$conn->query("SELECT COUNT(*) c FROM scoutprof WHERE {$scIn}");
 if ($r) { $stats['profs'] = (int) $r->fetch_assoc()['c']; $r->free(); }
 
 $r = @$conn->query('SELECT COUNT(*) c FROM sc_award');
@@ -52,13 +63,13 @@ if ($r) { $stats['award_types'] = (int) $r->fetch_assoc()['c']; $r->free(); }
 $r = @$conn->query('SELECT COUNT(*) c FROM sc_profeciency');
 if ($r) { $stats['prof_types'] = (int) $r->fetch_assoc()['c']; $r->free(); }
 
-$r = @$conn->query("SELECT COUNT(*) c FROM scout WHERE access_pin IS NOT NULL AND access_pin <> ''");
+$r = @$conn->query("SELECT COUNT(*) c FROM scout WHERE access_pin IS NOT NULL AND access_pin <> '' AND {$sc}");
 if ($r) { $stats['with_pin'] = (int) $r->fetch_assoc()['c']; $r->free(); }
 
-$r = @$conn->query("SELECT COUNT(*) c FROM scout WHERE COALESCE(membership_status,'active') = 'active' AND sc_status = 1 AND (access_pin IS NULL OR access_pin = '')");
+$r = @$conn->query("SELECT COUNT(*) c FROM scout WHERE COALESCE(membership_status,'active') = 'active' AND sc_status = 1 AND (access_pin IS NULL OR access_pin = '') AND {$sc}");
 if ($r) { $stats['no_pin'] = (int) $r->fetch_assoc()['c']; $r->free(); }
 
-$r = @$conn->query("SELECT COUNT(*) c FROM scout WHERE YEAR(sc_JoinDate) = {$year}");
+$r = @$conn->query("SELECT COUNT(*) c FROM scout WHERE YEAR(sc_JoinDate) = {$year} AND {$sc}");
 if ($r) { $stats['joined_year'] = (int) $r->fetch_assoc()['c']; $r->free(); }
 
 $r = @$conn_wdb->query('SELECT COUNT(*) c FROM scout_groups WHERE is_active = 1');
@@ -69,7 +80,7 @@ $activeShare = $stats['total'] > 0 ? (int) round(($stats['active'] / $stats['tot
 $bySection = [];
 $r = @$conn->query("SELECT COALESCE(NULLIF(TRIM(sc_Section),''),'(unset)') s, COUNT(*) c
                     FROM scout
-                    WHERE COALESCE(membership_status,'active') = 'active' AND sc_status = 1
+                    WHERE COALESCE(membership_status,'active') = 'active' AND sc_status = 1 AND {$sc}
                     GROUP BY s ORDER BY c DESC");
 if ($r) {
     while ($row = $r->fetch_assoc()) {
@@ -79,7 +90,7 @@ if ($r) {
 }
 
 $byStatus = [];
-$r = @$conn->query("SELECT COALESCE(membership_status,'active') s, COUNT(*) c FROM scout GROUP BY s ORDER BY c DESC");
+$r = @$conn->query("SELECT COALESCE(membership_status,'active') s, COUNT(*) c FROM scout WHERE {$sc} GROUP BY s ORDER BY c DESC");
 if ($r) {
     while ($row = $r->fetch_assoc()) {
         $byStatus[] = $row;
@@ -90,7 +101,7 @@ if ($r) {
 $byGroup = [];
 $r = @$conn->query("SELECT COALESCE(NULLIF(TRIM(sc_Group),''),'(unset)') g, COUNT(*) c
                     FROM scout
-                    WHERE COALESCE(membership_status,'active') = 'active' AND sc_status = 1
+                    WHERE COALESCE(membership_status,'active') = 'active' AND sc_status = 1 AND {$sc}
                     GROUP BY g ORDER BY c DESC LIMIT 8");
 if ($r) {
     while ($row = $r->fetch_assoc()) {
@@ -105,6 +116,7 @@ $r = @$conn->query("SELECT DATE_FORMAT(sc_JoinDate, '%Y-%m') ym, COUNT(*) c
                     WHERE sc_JoinDate IS NOT NULL
                       AND sc_JoinDate > '0000-00-00'
                       AND sc_JoinDate >= DATE_FORMAT(DATE_SUB(CURDATE(), INTERVAL 11 MONTH), '%Y-%m-01')
+                      AND {$sc}
                     GROUP BY ym
                     ORDER BY ym");
 if ($r) {
@@ -129,7 +141,7 @@ for ($i = 11; $i >= 0; $i--) {
 }
 
 $topAwards = [];
-$r = @$conn->query("SELECT sca_Name n, COUNT(*) c FROM scoutaward GROUP BY sca_Name ORDER BY c DESC LIMIT 6");
+$r = @$conn->query("SELECT sca_Name n, COUNT(*) c FROM scoutaward WHERE {$scIn} GROUP BY sca_Name ORDER BY c DESC LIMIT 6");
 if ($r) {
     while ($row = $r->fetch_assoc()) {
         $topAwards[] = $row;
@@ -138,7 +150,7 @@ if ($r) {
 }
 
 $topProfs = [];
-$r = @$conn->query("SELECT scpr_Name n, COUNT(*) c FROM scoutprof GROUP BY scpr_Name ORDER BY c DESC LIMIT 6");
+$r = @$conn->query("SELECT scpr_Name n, COUNT(*) c FROM scoutprof WHERE {$scIn} GROUP BY scpr_Name ORDER BY c DESC LIMIT 6");
 if ($r) {
     while ($row = $r->fetch_assoc()) {
         $topProfs[] = $row;
@@ -149,6 +161,7 @@ if ($r) {
 $recent = [];
 $r = @$conn->query("SELECT sc_RegNo, sc_firstName, sc_lastName, sc_Section, sc_Group, sc_JoinDate
                     FROM scout
+                    WHERE {$sc}
                     ORDER BY COALESCE(sc_JoinDate, '1900-01-01') DESC, sc_Id DESC
                     LIMIT 8");
 if ($r) {
@@ -161,8 +174,10 @@ if ($r) {
 ensure_examiner_schema($conn);
 
 $recentLogins = [];
+$seesAllSql = $seesAll ? '1=1' : '1=0'; // staff / scout sign-in history is district-level information
 $r = @$conn->query("SELECT auth_type, actor_name, full_name, created_at
                     FROM portal_login_log
+                    WHERE {$seesAllSql}
                     ORDER BY created_at DESC
                     LIMIT 8");
 if ($r) {
@@ -175,6 +190,7 @@ if ($r) {
 $recentActivities = [];
 $r = @$conn->query("SELECT sc_RegNo, actor_type, actor_name, action, summary, created_at
                     FROM scout_activity_log
+                    WHERE {$scIn}
                     ORDER BY created_at DESC
                     LIMIT 10");
 if ($r) {
@@ -195,7 +211,7 @@ $calendarDate = static function ($value): ?string {
 $calendarEvents = [];
 $r = @$conn->query("SELECT sc_RegNo, sc_firstName, sc_lastName, sc_JoinDate, sc_Section, sc_Group
                     FROM scout
-                    WHERE sc_JoinDate IS NOT NULL AND sc_JoinDate > '0000-00-00'
+                    WHERE sc_JoinDate IS NOT NULL AND sc_JoinDate > '0000-00-00' AND {$sc}
                     ORDER BY sc_JoinDate DESC
                     LIMIT 2500");
 if ($r) {
@@ -218,7 +234,7 @@ $r = @$conn->query("SELECT a.sc_RegNo, a.sca_Name, a.CompleteDate{$awardExamCol}
                            s.sc_firstName, s.sc_lastName
                     FROM scoutaward a
                     LEFT JOIN scout s ON s.sc_RegNo = a.sc_RegNo
-                    WHERE a.CompleteDate IS NOT NULL AND a.CompleteDate > '0000-00-00'
+                    WHERE a.CompleteDate IS NOT NULL AND a.CompleteDate > '0000-00-00' AND {$scInA}
                     ORDER BY a.CompleteDate DESC
                     LIMIT 2500");
 if ($r) {
@@ -242,7 +258,7 @@ $r = @$conn->query("SELECT a.sc_RegNo, a.scpr_Name, a.CompleteDate{$profExamCol}
                            s.sc_firstName, s.sc_lastName
                     FROM scoutprof a
                     LEFT JOIN scout s ON s.sc_RegNo = a.sc_RegNo
-                    WHERE a.CompleteDate IS NOT NULL AND a.CompleteDate > '0000-00-00'
+                    WHERE a.CompleteDate IS NOT NULL AND a.CompleteDate > '0000-00-00' AND {$scInA}
                     ORDER BY a.CompleteDate DESC
                     LIMIT 2500");
 if ($r) {
@@ -354,8 +370,8 @@ $nowLabel = date('l, d M Y · H:i');
     <header class="dc-banner">
         <div>
             <p class="dc-kicker">Kalutara District Scout Association</p>
-            <h1>District analytics</h1>
-            <p class="lede">Welcome, <?php echo $displayName; ?>. Live membership, programme progress, and operational signals for Kalutara.</p>
+            <h1><?php echo $seesAll ? 'District analytics' : 'Group analytics'; ?></h1>
+            <p class="lede">Welcome, <?php echo $displayName; ?>. <?php echo $seesAll ? 'Live membership, programme progress, and operational signals for Kalutara.' : 'Live membership and programme progress for ' . h($scopeLabel) . '.'; ?></p>
         </div>
         <div class="dc-banner-side">
             <span class="dc-clock"><?php echo h($nowLabel); ?> · Asia/Colombo</span>
@@ -413,11 +429,19 @@ $nowLabel = date('l, d M Y · H:i');
                 <span class="dash-kpi-meta"><?php echo $activeShare; ?>% of <?php echo $stats['total']; ?> total</span>
                 <div class="dash-kpi-meter"><span style="width:<?php echo $activeShare; ?>%;"></span></div>
             </article>
+            <?php if ($seesAll): ?>
             <article class="dash-kpi">
                 <span class="dash-kpi-label">Scout groups</span>
                 <strong class="dash-kpi-value"><?php echo $stats['groups']; ?></strong>
                 <span class="dash-kpi-meta">Active in Warrant DB</span>
             </article>
+            <?php else: ?>
+            <article class="dash-kpi">
+                <span class="dash-kpi-label">Your scout group</span>
+                <strong class="dash-kpi-value" style="font-size:1.05rem;line-height:1.25;"><?php echo h_upper(implode(', ', staff_access()['group_names'] ?: ['—'])); ?></strong>
+                <span class="dash-kpi-meta">Statistics for this group only</span>
+            </article>
+            <?php endif; ?>
             <article class="dash-kpi">
                 <span class="dash-kpi-label">Joined <?php echo $year; ?></span>
                 <strong class="dash-kpi-value"><?php echo $stats['joined_year']; ?></strong>
@@ -579,6 +603,7 @@ $nowLabel = date('l, d M Y · H:i');
                 <?php endif; ?>
             </section>
 
+            <?php if ($seesAll): ?>
             <section class="ks-sheet dash-panel dash-span-4 dash-panel-scroll">
                 <div class="dash-panel-head">
                     <div>
@@ -602,6 +627,7 @@ $nowLabel = date('l, d M Y · H:i');
                     </ul>
                 <?php endif; ?>
             </section>
+            <?php endif; ?>
 
             <section class="ks-sheet dash-panel dash-span-4 dash-panel-scroll">
                 <div class="dash-panel-head">
@@ -700,7 +726,9 @@ $nowLabel = date('l, d M Y · H:i');
                         <a href="pages/CreateScout.php">Register scout</a>
                         <a href="pages/AssignAward.php">Assign award</a>
                         <a href="pages/AssignProficiency.php">Assign badge</a>
-                        <a href="pages/Events.php">Events</a>
+                    <?php endif; ?>
+                    <?php if (access_can_mark_attendance()): ?>
+                        <a href="pages/Events.php"><?php echo $canWrite ? 'Events' : 'Mark attendance'; ?></a>
                     <?php endif; ?>
                     <a href="pages/Scout.php">Scout records</a>
                     <a href="pages/ScoutReport.php">Print report</a>

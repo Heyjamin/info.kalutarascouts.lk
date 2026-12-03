@@ -146,7 +146,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['save_award'])) {
                     if ($reqErr !== null) {
                         $error = $reqErr;
                         $form['sca_Id'] = $awardId;
-                    } elseif (!sync_catalogue_examiners($conn, 'award', $awardId, $selectedExaminers)) {
+                    } elseif (!sync_catalogue_examiners($conn, 'award', $awardId, examiner_links_merge_locked(fetch_catalogue_examiner_ids($conn, 'award', $awardId), $selectedExaminers))) {
                         $error = 'The award was saved, but the examiner list could not be updated.';
                         $form['sca_Id'] = $awardId;
                     } else {
@@ -312,7 +312,7 @@ if ($res) {
                 </div>
                 <div class="col-12">
                     <label class="form-label">Examiners who may pass this award</label>
-                    <p class="hint">Tick every examiner allowed to pass it. One award can have many examiners, and one examiner can pass many awards.</p>
+                    <p class="hint">Search and add every examiner allowed to pass it. One award can have many examiners, and one examiner can pass many awards. Only an administrator can remove an examiner who is already allowed.</p>
                     <?php render_examiner_eligibility_checklist('examiner_ids', $examiners, $selectedExaminers, 'id', 'full_name', 'position_name', 'Register badge examiners before linking them to this award.'); ?>
                 </div>
             </div>

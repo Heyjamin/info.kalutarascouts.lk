@@ -4,7 +4,11 @@ if (!function_exists('brand_logo_url')) {
 }
 $role = normalize_user_role($_SESSION['user_role'] ?? '');
 $isStaff = ($_SESSION['auth_type'] ?? '') === 'staff';
-$canWrite = role_can_write($role);
+$canWrite = $isStaff && access_can_manage();
+$accessLevel = $isStaff ? access_level() : '';
+$canEditProgress = $isStaff && access_can_edit_progress();
+$canMarkAttendance = $isStaff && access_can_mark_attendance();
+$accessShort = ['district' => 'District', 'badge_secretary' => 'Badge Secretary', 'leader' => 'Scout leader', 'none' => 'No scout access'][$accessLevel] ?? '';
 $path = parse_url($_SERVER['REQUEST_URI'] ?? '/', PHP_URL_PATH) ?: '/';
 $active = static function (string $href) use ($path): bool {
     if ($href === '/') {
@@ -56,16 +60,21 @@ $pageTitles = [
     '/pages/Events.php' => 'Events',
     '/pages/EventAttendance.php' => 'Event attendance',
     '/pages/ScoutReport.php' => 'Scout report',
+    '/pages/EditProgress.php' => 'Edit award / badge record',
+    '/pages/StaffAccess.php' => 'Staff access',
     '/pages/Integrity.php' => 'System integrity',
     '/pages/MyProfile.php' => 'My profile',
+    '/pages/MyDetails.php' => 'My details',
 ];
 $mastPageTitle = $pageTitles[$path] ?? brand_product_name();
 
 /** Lightweight notifications for mast (youth data only) */
 $mastNotices = [];
-if ($isStaff && isset($conn) && $conn instanceof mysqli) {
+if ($isStaff && isset($conn) && $conn instanceof mysqli && $accessLevel !== 'none') {
+    // Counts only cover the scouts this person may see (leaders: own group).
+    $noticeScope = access_scout_scope_sql('', false);
     // Use $noticeRes — never $q (pages like Scout.php keep search text in $q)
-    $noticeRes = @$conn->query("SELECT COUNT(*) c FROM scout WHERE COALESCE(membership_status,'active')='active' AND sc_status=1 AND (access_pin IS NULL OR access_pin='')");
+    $noticeRes = @$conn->query("SELECT COUNT(*) c FROM scout WHERE {$noticeScope} AND COALESCE(membership_status,'active')='active' AND sc_status=1 AND (access_pin IS NULL OR access_pin='')");
     if ($noticeRes) {
         $n = (int) $noticeRes->fetch_assoc()['c'];
         $noticeRes->free();
@@ -77,7 +86,7 @@ if ($isStaff && isset($conn) && $conn instanceof mysqli) {
             ];
         }
     }
-    $noticeRes = @$conn->query("SELECT COUNT(*) c FROM scout WHERE membership_status IN ('left','aged_out','inactive') OR sc_status=0");
+    $noticeRes = @$conn->query("SELECT COUNT(*) c FROM scout WHERE {$noticeScope} AND (membership_status IN ('left','aged_out','inactive') OR sc_status=0)");
     if ($noticeRes) {
         $n = (int) $noticeRes->fetch_assoc()['c'];
         $noticeRes->free();
@@ -90,7 +99,7 @@ if ($isStaff && isset($conn) && $conn instanceof mysqli) {
         }
     }
     // Near section age limits (optional soft alert)
-    $noticeRes = @$conn->query("SELECT COUNT(*) c FROM scout WHERE COALESCE(membership_status,'active')='active' AND sc_status=1 AND sc_DOB IS NOT NULL AND sc_DOB > '0000-00-00' AND TIMESTAMPDIFF(YEAR, sc_DOB, CURDATE()) >= 17 AND sc_Section IN ('Scout','Cub','Singithi','Supipi')");
+    $noticeRes = @$conn->query("SELECT COUNT(*) c FROM scout WHERE {$noticeScope} AND COALESCE(membership_status,'active')='active' AND sc_status=1 AND sc_DOB IS NOT NULL AND sc_DOB > '0000-00-00' AND TIMESTAMPDIFF(YEAR, sc_DOB, CURDATE()) >= 17 AND sc_Section IN ('Scout','Cub','Singithi','Supipi')");
     if ($noticeRes) {
         $n = (int) $noticeRes->fetch_assoc()['c'];
         $noticeRes->free();
@@ -102,7 +111,7 @@ if ($isStaff && isset($conn) && $conn instanceof mysqli) {
             ];
         }
     }
-    unset($noticeRes, $n);
+    unset($noticeRes, $n, $noticeScope);
 }
 $noticeCount = count($mastNotices);
 ?>
@@ -136,8 +145,20 @@ $noticeCount = count($mastNotices);
             };
             ?>
             <div class="sidebar-label">Overview</div>
+            <?php if ($accessLevel === 'district' || $accessLevel === 'leader'): ?>
             <a class="<?php echo $active('/') ? 'is-active' : ''; ?>" href="/"><?php echo $navIco('dashboard'); ?> Dashboard</a>
+            <?php endif; ?>
+            <?php if ($accessLevel !== 'none'): ?>
             <a class="<?php echo $active('/pages/Scout.php') || $active('/pages/UpdateScout.php') || $active('/pages/IssuePin.php') ? 'is-active' : ''; ?>" href="/pages/Scout.php"><?php echo $navIco('scouts'); ?> Scout records</a>
+            <?php endif; ?>
+            <?php if (!$canWrite && $canEditProgress): ?>
+                <div class="sidebar-label">Programme</div>
+                <a class="<?php echo $active('/pages/AssignAward.php') || $active('/pages/AssignProficiency.php') || $active('/pages/EditProgress.php') ? 'is-active' : ''; ?>" href="/pages/AssignAward.php"><?php echo $navIco('assign'); ?> Assign award / badge</a>
+            <?php endif; ?>
+            <?php if (!$canWrite && $canMarkAttendance): ?>
+                <div class="sidebar-label">Programme</div>
+                <a class="<?php echo $active('/pages/Events.php') || $active('/pages/EventAttendance.php') ? 'is-active' : ''; ?>" href="/pages/Events.php"><?php echo $navIco('events'); ?> Event attendance</a>
+            <?php endif; ?>
             <?php if ($canWrite): ?>
                 <div class="sidebar-label">Membership</div>
                 <a class="<?php echo $active('/pages/CreateScout.php') ? 'is-active' : ''; ?>" href="/pages/CreateScout.php"><?php echo $navIco('register'); ?> Register scout</a>
@@ -148,10 +169,13 @@ $noticeCount = count($mastNotices);
                 <a class="<?php echo $active('/pages/BadgeExaminers.php') ? 'is-active' : ''; ?>" href="/pages/BadgeExaminers.php"><?php echo $navIco('examiner'); ?> Badge examiners</a>
                 <a class="<?php echo $active('/pages/Events.php') || $active('/pages/EventAttendance.php') ? 'is-active' : ''; ?>" href="/pages/Events.php"><?php echo $navIco('events'); ?> Events</a>
             <?php endif; ?>
+            <?php if ($accessLevel !== 'none'): ?>
             <div class="sidebar-label">Reports</div>
             <a class="<?php echo $active('/pages/ScoutReport.php') ? 'is-active' : ''; ?>" href="/pages/ScoutReport.php"><?php echo $navIco('report'); ?> Scout report</a>
+            <?php endif; ?>
             <?php if (role_is_admin($role)): ?>
                 <div class="sidebar-label">Administration</div>
+                <a class="<?php echo $active('/pages/StaffAccess.php') ? 'is-active' : ''; ?>" href="/pages/StaffAccess.php"><?php echo $navIco('examiner'); ?> Staff access</a>
                 <a class="<?php echo $active('/pages/Integrity.php') ? 'is-active' : ''; ?>" href="/pages/Integrity.php"><?php echo $navIco('integrity'); ?> System integrity</a>
             <?php endif; ?>
             <div class="sidebar-label">District</div>
@@ -192,14 +216,14 @@ $noticeCount = count($mastNotices);
                     <span class="mast-avatar"><?php if ($staffPhotoUrl !== ''): ?><img src="<?php echo htmlspecialchars($staffPhotoUrl, ENT_QUOTES, 'UTF-8'); ?>" alt=""><?php else: ?><?php echo htmlspecialchars($userInitial, ENT_QUOTES, 'UTF-8'); ?><?php endif; ?></span>
                     <span class="mast-profile-meta">
                         <strong><?php echo htmlspecialchars($userLabel, ENT_QUOTES, 'UTF-8'); ?></strong>
-                        <small><?php echo htmlspecialchars($role, ENT_QUOTES, 'UTF-8'); ?></small>
+                        <small><?php echo htmlspecialchars($accessShort !== '' ? $accessShort : $role, ENT_QUOTES, 'UTF-8'); ?></small>
                     </span>
                 </button>
                 <div class="mast-dropdown mast-dropdown-right" hidden>
                     <div class="mast-dropdown-head">Signed in</div>
                     <div class="mast-dropdown-meta">
                         <strong><?php echo htmlspecialchars($userLabel, ENT_QUOTES, 'UTF-8'); ?></strong>
-                        <span><?php echo htmlspecialchars($role, ENT_QUOTES, 'UTF-8'); ?></span>
+                        <span><?php echo htmlspecialchars($role . ($accessShort !== '' ? ' · ' . $accessShort : ''), ENT_QUOTES, 'UTF-8'); ?></span>
                     </div>
                     <a class="mast-dropdown-item" href="<?php echo htmlspecialchars(WDB_STAFF_ACCOUNT_URL, ENT_QUOTES, 'UTF-8'); ?>" target="_blank" rel="noopener">Manage staff account ↗</a>
                     <a class="mast-dropdown-item is-danger" href="/pages/Logout.php">Sign out</a>
@@ -233,6 +257,7 @@ $noticeCount = count($mastNotices);
                 </button>
                 <div class="mast-dropdown mast-dropdown-right" hidden>
                     <a class="mast-dropdown-item" href="/pages/MyProfile.php">My profile</a>
+                    <a class="mast-dropdown-item" href="/pages/MyDetails.php">Update my details</a>
                     <a class="mast-dropdown-item is-danger" href="/pages/Logout.php">Sign out</a>
                 </div>
             </div>
@@ -251,4 +276,4 @@ $noticeCount = count($mastNotices);
     </a>
 </header>
 <?php endif; ?>
-<?php unset($role, $isStaff, $canWrite, $path, $active, $userLabel, $userInitial, $staffPhotoUrl, $pageTitles, $mastPageTitle, $mastNotices, $noticeCount); ?>
+<?php unset($role, $isStaff, $canWrite, $accessLevel, $canEditProgress, $canMarkAttendance, $accessShort, $path, $active, $userLabel, $userInitial, $staffPhotoUrl, $pageTitles, $mastPageTitle, $mastNotices, $noticeCount); ?>
