@@ -221,30 +221,22 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
   var examSel = document.getElementById('assign_examiner_id');
   var emptyHint = document.getElementById('assign_examiner_empty');
   if (!awardSel || !examSel) return;
-  var map = <?php echo json_encode($examinerMap, JSON_UNESCAPED_UNICODE); ?>;
+  var map = <?php echo json_encode($examinerMap, JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE | JSON_HEX_TAG | JSON_HEX_AMP) ?: '{}'; ?>;
   function refresh() {
     var awardId = parseInt(awardSel.value || '0', 10);
     var current = examSel.value;
-    var matched = 0;
-    examSel.innerHTML = '';
-    var blank = document.createElement('option');
-    blank.value = '';
-    blank.textContent = awardId > 0 ? 'Select eligible examiner…' : 'Select an award first…';
-    examSel.appendChild(blank);
+    var items = [{ value: '', label: awardId > 0 ? 'Select eligible examiner…' : 'Select an award first…' }];
     if (awardId > 0) {
       Object.keys(map).forEach(function (id) {
         var row = map[id];
-        var awards = row.awards || [];
+        var awards = (row.awards || []).map(Number);
         if (awards.indexOf(awardId) === -1) return;
-        matched += 1;
-        var opt = document.createElement('option');
-        opt.value = id;
-        opt.textContent = row.label;
-        if (String(current) === String(id)) opt.selected = true;
-        examSel.appendChild(opt);
+        items.push({ value: id, label: row.label });
       });
     }
-    if (emptyHint) emptyHint.style.display = (awardId > 0 && matched === 0) ? '' : 'none';
+    // Goes through Tom Select when the list is enhanced, otherwise edits the native options.
+    window.ksSetSelectOptions(examSel, items, current);
+    if (emptyHint) emptyHint.style.display = (awardId > 0 && items.length === 1) ? '' : 'none';
   }
   awardSel.addEventListener('change', refresh);
   refresh();

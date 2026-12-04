@@ -10,7 +10,7 @@
 This portal **manages Scout (student) profiles and programme records**.  
 Leader registration, warrants, and Scout Group master data are owned by the Warrant DB app (`adm.kalutarascouts.lk`) on the same server. This portal **reads** that schema (see `sql/Leaders_schema.sql`) for staff auth, group pickers, and badge-examiner import.
 
-**Doc version:** 1.4 · **Updated:** 3 December 2026
+**Doc version:** 1.5 · **Updated:** 4 December 2026
 
 ---
 
@@ -256,6 +256,20 @@ The WDB role decides whether district-level staff can write. What a staff member
 
 **Do not** maintain a separate staff password table in `kalutar1_info`. One district staff account signs into WDB and into this portal with the same credentials.
 
+### 5.2a Warranted leader sign-in (NIC + PIN)
+
+Code: `includes/leader_auth.php`, tab **Scout leader** on `pages/Login.php` (`?mode=leader`, Turnstile action `leader-login`).
+
+| Rule | Detail |
+|------|--------|
+| Identifier | NIC, normalised to `^\d{9}[VX]$` or `^\d{12}$`, matched to `kalutar1_wdb.people.nic` (read only) |
+| Secret | `people.pin`: `enc1:` + base64(nonce 12 ‖ tag 16 ‖ ciphertext), AES-256-GCM, AAD `person:{id}` (older: `warrant:{id}`); plain text also accepted, as in the Leaders app. Key: `PIN_ENCRYPTION_KEY` in `.env`, base64 of 32 bytes, **identical** to the Leaders app key. Without it, sealed PINs cannot be checked and sign-in fails (error logged) |
+| Eligibility | `leaders.is_active = 1` and a `warrants` row with `status='active'` and `valid_until >= CURDATE()`; PIN is checked first, so the "warrant not active" message only reaches someone who knows the PIN |
+| Rate limit | Table `portal_login_attempts` in `kalutar1_info`: 8 failures per IP / 15 min and 8 per NIC / 60 min; cleared for the NIC on success; rows older than 1 day purged |
+| Session | `auth_type=staff`, `login_via=nic`, `user_id = -people.id` (cannot clash with `users.id`), `person_id`, `leader_id`, `user_role=viewer`, `username = name + [last 4 of NIC]` (fits `actor_name` VARCHAR(60)), `staff_leader_photo` for the header picture |
+| Access level | `staff_access_refresh()` looks the person up by `people.id` (`access_lookup_leader($conn_wdb, '', $personId)`), and applies a `portal_staff_access` override of the staff account with the same email. Never administrator |
+| Nav | No "Manage staff account" link; "Leaders & warrants" link only at district level |
+
 ### 5.3 Staff access levels
 
 Code: `includes/access.php`. The level is computed at sign-in from `kalutar1_wdb` (read only), cached in `$_SESSION['staff_access']` for 5 minutes, and can be overridden per account by an administrator.
@@ -340,6 +354,8 @@ Research inputs: SLSA Youth Programme 2021 (sections + progressive awards), Scou
 | Keyword search | Opt-in search box on Award catalogue, Proficiencies, Badge examiners, and Events tables (`data-ks-search="1"`) |
 | Assign award / proficiency | Insert earned rows with required examiner eligible for that badge only; age string `Y Years M Months D Days` |
 | Examiner eligibility picker | Replaces the checkbox container on Badge examiners, Award catalogue and Proficiencies. `render_examiner_eligibility_checklist()` outputs a search box, a hidden candidate list, and a “Currently allowed” list (`js/portal-picker.js`, CSS `.ks-picker*` in `css/admin.css`). The form still posts `award_ids[]`, `proficiency_ids[]` or `examiner_ids[]`. Administrators get **Remove**; others see saved items locked, and `examiner_links_merge_locked()` keeps stored links on the server when a non-administrator saves |
+| Progress log | `pages/ProgressLog.php` (Badge Secretary and district level): award and proficiency add / edit / remove entries from `scout_activity_log` with scout, details (previous passed date and examiner on a change), actor and `meta_json.acting_as`. `log_scout_activity()` adds `acting_as` (access level) and `sign_in` (`account` or `nic`) to every staff entry |
+| Staff access page | Point-form description of each role, per-account table and override form (`pages/StaffAccess.php`); no explanatory paragraph |
 | Edit / remove earned progress | `pages/EditProgress.php` (Badge Secretary and district writers): change passed date and examiner (only those allowed for the badge) or remove the record; age recomputed, highest award refreshed, logged. Linked from the **Edit** column of the staff scout report |
 | Scout report | By reg no; full-width web view; A4 print/PDF with official district brand header/footer, group logo + scarf from WDB, multi-page flow (natural breaks only), examiner + camping nights. Awards/proficiencies shown in tables only |
 | Issue / reset scout PIN | Admin/operator; show once |
@@ -604,5 +620,6 @@ The Scout Data Portal is the **youth scout membership system**:
 | 1.0 | Initial | Dual-DB portal, staff auth against WDB, scout records, awards, proficiencies, report, PIN access |
 | 1.1 | 1 December 2026 | Keyword search; award pathway configuration and enforcement; Minimum Service Period; inactive awards; many-to-many examiner links; examiner form layout; warrant photo display and upload; System integrity build; parent id columns |
 | 1.2 | 3 December 2026 | Uppercase names and addresses (forms save uppercase, existing rows display uppercase); integrity default address `TO BE CONFIRMED`; warrant images served from `storage/leader-photos`, `storage/profiles`, `storage/groups` on this server; staff profile picture in the header; `pages/WdbPhoto.php`; Companion site references changed to `adm.kalutarascouts.lk`; Microsoft 365 staff profile picture by email through Microsoft Graph with an application certificate (`includes/msgraph.php`, `pages/AdminPhoto.php`) |
+| 1.5 | 4 December 2026 | Warranted leader sign-in with NIC + warrant PIN (`includes/leader_auth.php`, `portal_login_attempts`, `PIN_ENCRYPTION_KEY`); Progress log page and richer audit meta; Staff access role guide as a point list; leader navigation trimmed |
 | 1.4 | 3 December 2026 | Staff access levels (district, Badge Secretary, scout leader) in `includes/access.php`, override table `portal_staff_access` and `pages/StaffAccess.php`; leader scope by group and section for list, report, attendance, dashboard and notifications; leader attendance; Badge Secretary progress editing and `pages/EditProgress.php`; scout self-service `pages/MyDetails.php` (no PIN reset); examiner eligibility search-and-select (`js/portal-picker.js`) with administrator-only removal and server-side lock; mobile sign-in layout |
 | 1.3 | 3 December 2026 | External badge examiners as a sub-module of Badge examiners (name, NIC, address, contact number, email, photo, proficiency badges many-to-many); `badge_examiner.examiner_type` and `nic` columns; Type column on the examiner list |

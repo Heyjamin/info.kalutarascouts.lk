@@ -163,11 +163,14 @@ function access_classify_leader_rows(array $rows): array
     return $out;
 }
 
-/** Look the staff member up in the Warrant/Leaders database (read only). */
-function access_lookup_leader(mysqli $conn_wdb, string $email): array
+/**
+ * Look the staff member up in the Warrant/Leaders database (read only), by email address or,
+ * for a NIC + PIN sign-in, by people.id.
+ */
+function access_lookup_leader(mysqli $conn_wdb, string $email, int $personId = 0): array
 {
     $email = trim($email);
-    if ($email === '') {
+    if ($email === '' && $personId <= 0) {
         return access_classify_leader_rows([]);
     }
     $sql = "SELECT l.id AS leader_id, l.scout_group_id, g.name AS group_name,
@@ -183,13 +186,17 @@ function access_lookup_leader(mysqli $conn_wdb, string $email): array
             LEFT JOIN appointment_posts ap ON ap.id = w.appointment_post_id
             LEFT JOIN leader_district_appointments lda ON lda.leader_id = l.id AND lda.retired_on IS NULL
             LEFT JOIN district_posts dp ON dp.id = lda.district_post_id
-            WHERE LOWER(p.email) = LOWER(?)";
+            WHERE " . ($personId > 0 ? 'p.id = ?' : 'LOWER(p.email) = LOWER(?)');
     $stmt = @$conn_wdb->prepare($sql);
     if (!$stmt) {
         error_log('access_lookup_leader: ' . $conn_wdb->error);
         return access_classify_leader_rows([]);
     }
-    $stmt->bind_param('s', $email);
+    if ($personId > 0) {
+        $stmt->bind_param('i', $personId);
+    } else {
+        $stmt->bind_param('s', $email);
+    }
     $stmt->execute();
     $rows = [];
     $res = $stmt->get_result();
@@ -220,9 +227,9 @@ function access_fetch_override(mysqli $conn, int $userId): ?array
  *
  * @return array{level:string,source:string,leader_id:int,group_ids:list<int>,group_names:list<string>,section_code:string,section_name:string,posts:list<string>,computed_at:int}
  */
-function resolve_staff_access(mysqli $conn, mysqli $conn_wdb, int $userId, string $role, string $email): array
+function resolve_staff_access(mysqli $conn, mysqli $conn_wdb, int $userId, string $role, string $email, int $personId = 0): array
 {
-    $found = access_lookup_leader($conn_wdb, $email);
+    $found = access_lookup_leader($conn_wdb, $email, $personId);
     $result = $found + ['source' => 'wdb', 'computed_at' => time()];
 
     if (role_is_admin($role)) {
@@ -262,9 +269,32 @@ function staff_access_refresh(): array
     global $conn, $conn_wdb;
     $role = normalize_user_role($_SESSION['user_role'] ?? '');
     $userId = (int) ($_SESSION['user_id'] ?? 0);
-    if (!($conn instanceof mysqli) || !($conn_wdb instanceof mysqli) || $userId <= 0) {
+    $nicLogin = ($_SESSION['login_via'] ?? '') === 'nic' && (int) ($_SESSION['person_id'] ?? 0) > 0;
+    if (!($conn instanceof mysqli) || !($conn_wdb instanceof mysqli) || ($userId <= 0 && !$nicLogin)) {
         return ['level' => ACCESS_NONE, 'source' => 'none', 'leader_id' => 0, 'group_ids' => [], 'group_names' => [],
             'section_code' => '', 'section_name' => '', 'posts' => [], 'computed_at' => time()];
+    }
+    if ($nicLogin) {
+        // NIC + PIN sign-in: the person is known, never an administrator. An override saved for the
+        // staff account with the same email address still applies.
+        $personId = (int) $_SESSION['person_id'];
+        $email = trim((string) ($_SESSION['staff_email'] ?? ''));
+        $overrideUser = 0;
+        if ($email !== '') {
+            $ustmt = @$conn_wdb->prepare('SELECT id FROM users WHERE LOWER(email) = LOWER(?) ORDER BY is_active DESC LIMIT 1');
+            if ($ustmt) {
+                $ustmt->bind_param('s', $email);
+                $ustmt->execute();
+                $ustmt->bind_result($uid);
+                if ($ustmt->fetch()) {
+                    $overrideUser = (int) $uid;
+                }
+                $ustmt->close();
+            }
+        }
+        $access = resolve_staff_access($conn, $conn_wdb, $overrideUser, 'viewer', $email, $personId);
+        $_SESSION['staff_access'] = $access;
+        return $access;
     }
     $email = trim((string) ($_SESSION['staff_email'] ?? ''));
     if ($email === '' && function_exists('fetch_staff_email')) {

@@ -107,8 +107,41 @@ foreach ($users as $uid => $u) {
     <div class="ks-page-head">
         <div>
             <h2>Staff access</h2>
-            <p class="lede">What each staff account can see. By default it follows the Warrant database (matched by email): district officials see everything, scout leaders see only their own group and section, the Badge Secretary sees all scouts' progress. Use an override when the warrant record does not say it clearly. Administrators always see everything.</p>
         </div>
+    </div>
+    <div class="ks-sheet ks-role-guide">
+        <ul class="ks-role-list">
+            <li>
+                <strong>Administrator and district official</strong>
+                <ul>
+                    <li>Sees all scouts and the full dashboard.</li>
+                    <li>Can register and edit scouts, issue PINs, and manage catalogues, examiners and events (administrator or operator account).</li>
+                    <li>Only an administrator can remove a badge or award from an examiner.</li>
+                </ul>
+            </li>
+            <li>
+                <strong>Badge Secretary</strong>
+                <ul>
+                    <li>Sees every scout's progress, proficiency badges and awards.</li>
+                    <li>Can assign, edit and remove awards and proficiency badges for any scout. Each change is logged.</li>
+                    <li>No other editing.</li>
+                </ul>
+            </li>
+            <li>
+                <strong>Scout leader</strong>
+                <ul>
+                    <li>Sees the dashboard and scout records of their own scout group and section only.</li>
+                    <li>Can mark event attendance for those scouts.</li>
+                    <li>Cannot edit scouts, awards or proficiency badges.</li>
+                </ul>
+            </li>
+            <li>
+                <strong>No scout access</strong>
+                <ul>
+                    <li>Signed in, but not linked to a leader or district post. Sees no scout data.</li>
+                </ul>
+            </li>
+        </ul>
     </div>
     <?php render_flash($flash); ?>
     <?php if ($error !== ''): ?><div class="alert alert-danger"><?php echo h($error); ?></div><?php endif; ?>

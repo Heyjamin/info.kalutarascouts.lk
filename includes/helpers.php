@@ -489,6 +489,12 @@ function log_scout_activity(mysqli $conn, ?string $regNo, string $action, string
         ? (string) ($_SESSION['scout_reg_no'] ?? '')
         : current_username();
     $ip = substr((string) ($_SERVER['REMOTE_ADDR'] ?? ''), 0, 45);
+    // Staff actions also record the access level they acted under (e.g. badge_secretary) and how they signed in.
+    if ($actorType === 'staff' && ($meta === null || is_array($meta)) && function_exists('access_level')) {
+        $meta = (array) $meta;
+        $meta['acting_as'] = access_level();
+        $meta['sign_in'] = ($_SESSION['login_via'] ?? '') === 'nic' ? 'nic' : 'account';
+    }
     $metaJson = $meta === null ? null : json_encode($meta);
 
     $sql = 'INSERT INTO scout_activity_log (sc_RegNo, actor_type, actor_name, action, summary, meta_json, ip_address)
@@ -585,3 +591,4 @@ require_once __DIR__ . '/msgraph.php';
 require_once __DIR__ . '/events.php';
 require_once __DIR__ . '/integrity.php';
 require_once __DIR__ . '/access.php';
+require_once __DIR__ . '/leader_auth.php';

@@ -2021,3 +2021,40 @@ select.ts-hidden-accessible {
   .dataTables_paginate,
   .ks-select-col { display: none !important; }
 }
+
+/* Staff access: role guide */
+.ks-role-guide { margin-bottom: 1rem; }
+.ks-role-list { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(15rem, 1fr)); gap: 1rem 1.5rem; }
+.ks-role-list > li > strong { display: block; margin-bottom: 0.25rem; color: var(--purple); }
+.ks-role-list ul { margin: 0; padding-left: 1.1rem; font-size: 0.86rem; color: var(--muted); }
+.ks-role-list ul li { margin-bottom: 0.2rem; }
+
+/* Staff access: role guide */
+.ks-role-guide { margin-bottom: 1rem; }
+.ks-role-list { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(15rem, 1fr)); gap: 1rem 1.5rem; }
+.ks-role-list > li > strong { display: block; margin-bottom: 0.25rem; color: var(--purple); }
+.ks-role-list ul { margin: 0; padding-left: 1.1rem; font-size: 0.86rem; color: var(--muted); }
+.ks-role-list ul li { margin-bottom: 0.2rem; }
+
+/* Filter bar: two fields per row, actions on their own line below */
+.ks-filterbar {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1rem 1.25rem;
+  align-items: start;
+}
+.ks-filterbar .ks-filter-field { min-width: 0; }
+.ks-filterbar .ks-filter-field .form-label { display: block; }
+.ks-filterbar .ks-filter-field .form-control,
+.ks-filterbar .ks-filter-field .form-select { width: 100%; }
+.ks-filterbar .ks-filter-actions {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+  margin-top: 0.9rem;
+}
+@media (max-width: 575.98px) {
+  .ks-filterbar { grid-template-columns: 1fr; }
+  .ks-filterbar .ks-filter-actions .btn { flex: 1 1 0; min-height: 2.75rem; }
+}

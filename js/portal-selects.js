@@ -44,6 +44,43 @@
     });
   }
 
+  /**
+   * Replace the options of a <select> that may already be enhanced by Tom Select.
+   * Writing to the native <option> list alone leaves the visible Tom Select list stale, so
+   * enhanced selects are updated through the Tom Select API.
+   *
+   * @param {HTMLSelectElement} sel
+   * @param {Array<{value:string,label:string}>} items first item is normally the blank prompt (value '')
+   * @param {string} current value to keep selected when it is still offered
+   */
+  function setOptions(sel, items, current) {
+    if (!sel) return;
+    var keep = '';
+    items.forEach(function (it) {
+      if (it.value !== '' && String(it.value) === String(current)) keep = String(it.value);
+    });
+    var ts = sel.tomselect;
+    if (ts) {
+      ts.clear(true);
+      ts.clearOptions();
+      items.forEach(function (it) {
+        ts.addOption({ value: String(it.value), text: it.label });
+      });
+      ts.refreshOptions(false);
+      ts.setValue(keep, true);
+      return;
+    }
+    sel.innerHTML = '';
+    items.forEach(function (it) {
+      var opt = document.createElement('option');
+      opt.value = String(it.value);
+      opt.textContent = it.label;
+      if (keep !== '' && String(it.value) === keep) opt.selected = true;
+      sel.appendChild(opt);
+    });
+  }
+
+  window.ksSetSelectOptions = setOptions;
   window.ksInitSelects = initAll;
   window.ksInitSelect = initOne;
 

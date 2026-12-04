@@ -4,7 +4,7 @@
 **Host:** `info.kalutarascouts.lk`  
 **Organization:** Kalutara District Scout Association  
 **Document status:** Spec-ready (implementation current)  
-**Version:** 1.4  
+**Version:** 1.5  
 **Date:** 3 December 2026  
 
 This document describes what the Scout Data Portal must do. The companion build contract is `spec.md`. Schema updates for youth data are applied manually with `sql/kalutar1_info.sql`. The Warrant DB shape used for read-only binds is documented in `sql/Leaders_schema.sql` (reference copy of `kalutar1_wdb`). The live Scout Leaders / Warrant application on `adm.kalutarascouts.lk` (`kalutar1_wdb`, files in `public_html/adm.kalutarascouts.lk`) is a **read-only bind** for this product. The only exception is the warrant photo write-back in FR-47, which needs an owner decision (see §5.11).
@@ -36,6 +36,8 @@ Leader warrants, adult training, Scout Group master data, and district staff acc
 - Scout self-service after PIN sign-in: personal details, guardian details, and profile picture, without any PIN reset (FR-12a–FR-12d).
 - Search-and-select list for examiner eligibility with an administrator-only Remove (FR-25h–FR-25j).
 - Mobile-first sign-in screens (FR-65–FR-66).
+- Warranted scout leaders sign in with NIC and warrant PIN (FR-67–FR-71).
+- Progress log of every award and proficiency assigned, changed, or removed (FR-72).
 - Scout report / profile (staff lookup and print; scout self-view after PIN login), including camping nights and examiner names where recorded.
 - Scout access by registration number + admin-issued PIN (own profile only).
 - Guardians / household contacts; emergency contact; photo and data-share consent flags.
@@ -255,6 +257,7 @@ The Warrant site is at `public_html/adm.kalutarascouts.lk`, a sibling of this po
 - **FR-60.** A scout leader is read-only except for event attendance (FR-27a). A leader cannot register, edit, archive, or issue a PIN to a scout, cannot assign or edit awards or proficiencies, and cannot open the catalogues, examiners, or integrity pages.
 - **FR-61.** The Badge Secretary sees all scouts and their progress, proficiency, and award details, and can assign, correct, and remove awards and proficiencies (FR-23, FR-25k). The Badge Secretary has no other write access.
 - **FR-62.** District-level staff see all data, including the full dashboard. Their write access follows the WDB role (FR-7).
+- **FR-63a.** The Staff access page (administrators only) lists each role with its access in point form, then the per-account table and override form. It has no explanatory paragraph.
 - **FR-63.** Staff at level `none` can sign in but see a message that the account is not linked to a leader or district post, and no scout data.
 - **FR-64.** Setting or clearing an override is written to the activity log.
 
@@ -262,6 +265,18 @@ The Warrant site is at `public_html/adm.kalutarascouts.lk`, a sibling of this po
 
 - **FR-65.** On screens up to 860 px wide the staff and scout sign-in pages show a short artwork strip, then a sheet with the brand (logo beside the name), the form, and the footer. Inputs are at least 3 rem high and 16 px in size so phones do not zoom. The sign-in button is full width with the alternative sign-in underneath. The Cloudflare check is centred and scaled on very narrow screens. In short landscape the artwork strip is dropped so the form stays reachable.
 - **FR-66.** Sign-in fields set the right keyboard and correction hints (username without capitals or autocorrect; registration number in capitals; PIN with the numeric keypad), and safe-area padding is respected on notched phones.
+
+### 5.15 Warranted scout leader sign-in (NIC + PIN)
+
+- **FR-67.** The staff sign-in page has two tabs: **Staff account** (username and password, FR-1) and **Scout leader** (NIC as the user name, warrant PIN as the password). The scout-leader form is protected by CSRF and Turnstile like every sign-in form.
+- **FR-68.** The NIC is normalised (9 digits plus V or X, or 12 digits) and matched to `kalutar1_wdb.people.nic`. The PIN is the one stored in `people.pin` (4 digits, or the older 8-character form). It is read only, never written, and checked with the same encryption (AES-256-GCM, `enc1:`) and key as the Leaders app; `PIN_ENCRYPTION_KEY` in `.env` must be the same key.
+- **FR-69.** Only a leader with an active leader record and a current warrant (active, not expired) can sign in. A correct PIN with no current warrant is refused with a message to contact ADC Admin.
+- **FR-70.** A NIC sign-in starts a staff session with the read-only `viewer` role and no WDB user account. Its access level (scout leader, Badge Secretary, or district) is worked out from the person’s warrant record as in FR-56. An override saved for the staff account with the same email applies. It never gives administrator rights and cannot change data a leader may not change under FR-60.
+- **FR-71.** Failed attempts are counted in `kalutar1_info` (8 per IP in 15 minutes, 8 per NIC in 1 hour), so clearing cookies does not reset them. Messages do not say whether the NIC exists. Successful and failed outcomes are logged: sign-ins in the login log, with the name and the last four characters of the NIC.
+
+### 5.16 Progress log
+
+- **FR-72.** Every award or proficiency assigned, changed, or removed is written to the activity log with the scout, the badge, the passed date and examiner (and the previous values on a change), the person who did it, and the access level they acted under. The **Progress log** page (Badge Secretary and district level) lists the latest 300 entries and filters by award, proficiency, and registration number.
 
 ## 6. Non-functional requirements
 
@@ -287,6 +302,7 @@ The Warrant site is at `public_html/adm.kalutarascouts.lk`, a sibling of this po
 | `kalutar1_info.scout_event` / `scout_attendance` | Programme events |
 | `kalutar1_info.scout_activity_log` | Audit |
 | `kalutar1_info.portal_login_log` | Staff/scout sign-in history |
+| `kalutar1_info.portal_login_attempts` | Failed NIC + PIN attempts per IP and NIC (`bucket` hash, time); created on first use, rows older than a day are deleted (FR-71) |
 | `kalutar1_info.portal_staff_access` | Per-staff access-level override (`wdb_user_id`, `access_level`, optional `wdb_group_id` and `section_name`, note); created by the portal on first use (FR-57) |
 | `kalutar1_info.badge_examiner` / `badge_examiner_award` / `badge_examiner_proficiency` | Local examiner registry (`examiner_type` internal or external, `nic` for external); many-to-many links to awards (internal only) and proficiency badges |
 | `kalutar1_info.sc_award.sort_order` / `min_service_months` / `is_active` | Award pathway step (0 = off pathway), Minimum Service Period, active flag |
@@ -345,6 +361,8 @@ Obsolete local tables (`users`, `sc_master`, `sc_grouplist`, leader qualificatio
 20. A scout signs in with a PIN, updates personal details, guardians, and picture, and finds no PIN reset (FR-12a–FR-12d).
 21. Adding examiners to an award or badge uses search-and-select, shows the allowed list, and only an administrator can remove an item; a non-administrator’s save never removes a stored link (FR-25h–FR-25j).
 22. The sign-in pages are usable on a 360 px wide phone without sideways scrolling or input zoom (FR-65–FR-66).
+23. A warranted leader signs in with NIC and PIN and reaches only their own group’s dashboard and scout records; a leader with an expired warrant, a wrong PIN, or too many failed attempts is refused (FR-67–FR-71).
+24. After the Badge Secretary assigns, changes, or removes an award or proficiency, the Progress log shows who did it, when, and the previous values (FR-72).
 
 ## 11. Document map
 
@@ -370,4 +388,5 @@ The Scout Data Portal is the district **youth membership** system: staff manage 
 | 1.1 | 1 December 2026 | Keyword search; award pathway configuration and enforcement; Minimum Service Period; inactive awards; many-to-many examiner links; examiner form layout; warrant photo display; System integrity build |
 | 1.2 | 3 December 2026 | Uppercase names and addresses (FR-15a); warrant images from the Warrant site folders on this server (FR-45–FR-50); staff profile picture in the mast (FR-40a); integrity default address `TO BE CONFIRMED`; FR-47 photo write-back flagged as an owner decision; Warrant site references changed to `adm.kalutarascouts.lk`; Microsoft 365 staff picture by email via Microsoft Graph (FR-45a) |
 | 1.3 | 3 December 2026 | External badge examiners (FR-25d–FR-25g): name, NIC, address, contact, email, photo, proficiency badges many-to-many; Type column |
+| 1.5 | 4 December 2026 | Warranted scout leader sign-in with NIC and warrant PIN (FR-67–FR-71); Progress log and richer award/proficiency audit entries (FR-72); Staff access page shows roles as a point list (FR-63a); leader navigation limited to dashboard, scout records, attendance, and report |
 | 1.4 | 3 December 2026 | Staff access levels (district, Badge Secretary, scout leader) with data scoped to the leader’s group and section (FR-55–FR-64); leader attendance (FR-27a); leader dashboard (FR-30b); Badge Secretary editing of awards and proficiencies (FR-23, FR-25k); scout self-service without PIN reset (FR-12a–FR-12d); search-and-select examiner eligibility with administrator-only removal (FR-25h–FR-25j); mobile sign-in screens (FR-65–FR-66) |

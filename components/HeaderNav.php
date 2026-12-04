@@ -26,7 +26,11 @@ if ($isStaff && function_exists('wdb_profile_media_url')) {
         $_SESSION['staff_photo_folder'] = 'profiles';
     }
     $staffPhotoUrl = wdb_profile_media_url((string) ($_SESSION['staff_photo'] ?? ''));
+    if ($staffPhotoUrl === '' && ($_SESSION['login_via'] ?? '') === 'nic' && function_exists('wdb_leader_photo_url')) {
+        $staffPhotoUrl = wdb_leader_photo_url((string) ($_SESSION['staff_leader_photo'] ?? ''));
+    }
 }
+$viaNic = ($_SESSION['login_via'] ?? '') === 'nic';
 // Microsoft 365 picture by staff email (Graph, app certificate). Checked once per session.
 if ($isStaff && function_exists('graph_enabled') && graph_enabled()) {
     if (!isset($_SESSION['staff_email']) && isset($conn_wdb) && $conn_wdb instanceof mysqli && function_exists('fetch_staff_email')) {
@@ -61,6 +65,7 @@ $pageTitles = [
     '/pages/EventAttendance.php' => 'Event attendance',
     '/pages/ScoutReport.php' => 'Scout report',
     '/pages/EditProgress.php' => 'Edit award / badge record',
+    '/pages/ProgressLog.php' => 'Progress log',
     '/pages/StaffAccess.php' => 'Staff access',
     '/pages/Integrity.php' => 'System integrity',
     '/pages/MyProfile.php' => 'My profile',
@@ -169,6 +174,10 @@ $noticeCount = count($mastNotices);
                 <a class="<?php echo $active('/pages/BadgeExaminers.php') ? 'is-active' : ''; ?>" href="/pages/BadgeExaminers.php"><?php echo $navIco('examiner'); ?> Badge examiners</a>
                 <a class="<?php echo $active('/pages/Events.php') || $active('/pages/EventAttendance.php') ? 'is-active' : ''; ?>" href="/pages/Events.php"><?php echo $navIco('events'); ?> Events</a>
             <?php endif; ?>
+            <?php if ($accessLevel === 'district' || $accessLevel === 'badge_secretary'): ?>
+                <div class="sidebar-label">Audit</div>
+                <a class="<?php echo $active('/pages/ProgressLog.php') ? 'is-active' : ''; ?>" href="/pages/ProgressLog.php"><?php echo $navIco('report'); ?> Progress log</a>
+            <?php endif; ?>
             <?php if ($accessLevel !== 'none'): ?>
             <div class="sidebar-label">Reports</div>
             <a class="<?php echo $active('/pages/ScoutReport.php') ? 'is-active' : ''; ?>" href="/pages/ScoutReport.php"><?php echo $navIco('report'); ?> Scout report</a>
@@ -178,8 +187,10 @@ $noticeCount = count($mastNotices);
                 <a class="<?php echo $active('/pages/StaffAccess.php') ? 'is-active' : ''; ?>" href="/pages/StaffAccess.php"><?php echo $navIco('examiner'); ?> Staff access</a>
                 <a class="<?php echo $active('/pages/Integrity.php') ? 'is-active' : ''; ?>" href="/pages/Integrity.php"><?php echo $navIco('integrity'); ?> System integrity</a>
             <?php endif; ?>
+            <?php if ($accessLevel === 'district'): ?>
             <div class="sidebar-label">District</div>
             <a href="<?php echo htmlspecialchars(WDB_LEADERS_URL, ENT_QUOTES, 'UTF-8'); ?>" target="_blank" rel="noopener"><?php echo $navIco('external'); ?> Leaders &amp; warrants</a>
+            <?php endif; ?>
         </nav>
     </aside>
 
@@ -216,16 +227,18 @@ $noticeCount = count($mastNotices);
                     <span class="mast-avatar"><?php if ($staffPhotoUrl !== ''): ?><img src="<?php echo htmlspecialchars($staffPhotoUrl, ENT_QUOTES, 'UTF-8'); ?>" alt=""><?php else: ?><?php echo htmlspecialchars($userInitial, ENT_QUOTES, 'UTF-8'); ?><?php endif; ?></span>
                     <span class="mast-profile-meta">
                         <strong><?php echo htmlspecialchars($userLabel, ENT_QUOTES, 'UTF-8'); ?></strong>
-                        <small><?php echo htmlspecialchars($accessShort !== '' ? $accessShort : $role, ENT_QUOTES, 'UTF-8'); ?></small>
+                        <small><?php echo htmlspecialchars($accessShort !== '' ? $accessShort : ($viaNic ? 'Warranted leader' : $role), ENT_QUOTES, 'UTF-8'); ?></small>
                     </span>
                 </button>
                 <div class="mast-dropdown mast-dropdown-right" hidden>
                     <div class="mast-dropdown-head">Signed in</div>
                     <div class="mast-dropdown-meta">
                         <strong><?php echo htmlspecialchars($userLabel, ENT_QUOTES, 'UTF-8'); ?></strong>
-                        <span><?php echo htmlspecialchars($role . ($accessShort !== '' ? ' · ' . $accessShort : ''), ENT_QUOTES, 'UTF-8'); ?></span>
+                        <span><?php echo htmlspecialchars($viaNic ? ('NIC sign-in' . ($accessShort !== '' ? ' · ' . $accessShort : '')) : ($role . ($accessShort !== '' ? ' · ' . $accessShort : '')), ENT_QUOTES, 'UTF-8'); ?></span>
                     </div>
+                    <?php if (!$viaNic): ?>
                     <a class="mast-dropdown-item" href="<?php echo htmlspecialchars(WDB_STAFF_ACCOUNT_URL, ENT_QUOTES, 'UTF-8'); ?>" target="_blank" rel="noopener">Manage staff account ↗</a>
+                    <?php endif; ?>
                     <a class="mast-dropdown-item is-danger" href="/pages/Logout.php">Sign out</a>
                 </div>
             </div>

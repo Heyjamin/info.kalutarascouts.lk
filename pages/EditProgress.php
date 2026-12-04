@@ -106,6 +106,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             log_scout_activity($conn, $reg, $isAward ? 'award.remove' : 'proficiency.remove', 'Removed ' . $kindLabel . ': ' . $badgeName, [
                 'record_id' => $recordId,
                 'passed' => (string) ($record['CompleteDate'] ?? ''),
+                'examiner' => (string) ($record['examiner_name'] ?? ''),
             ]);
             flash_set('success', ucfirst($kindLabel) . ' removed from the scout record.');
             header('Location: ' . $back);
@@ -168,7 +169,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 log_scout_activity($conn, $reg, $isAward ? 'award.edit' : 'proficiency.edit', 'Updated ' . $kindLabel . ': ' . $badgeName, [
                     'record_id' => $recordId,
                     'passed' => $date,
-                    'examiner' => $exam['examiner_name'] ?? null,
+                    'examiner' => $exam['examiner_name'] ?? ($record['examiner_name'] ?? null),
+                    'previous_passed' => (string) ($record['CompleteDate'] ?? ''),
+                    'previous_examiner' => (string) ($record['examiner_name'] ?? ''),
                 ]);
                 flash_set('success', ucfirst($kindLabel) . ' record updated.');
                 header('Location: ' . $back);

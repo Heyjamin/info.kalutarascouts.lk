@@ -101,6 +101,7 @@ function staff_attempt(mysqli $conn_wdb, string $username, string $password): bo
 
     session_regenerate_id(true);
     unset($_SESSION['scout_id'], $_SESSION['scout_reg_no'], $_SESSION['scout_auth']);
+    unset($_SESSION['login_via'], $_SESSION['person_id'], $_SESSION['leader_id'], $_SESSION['staff_leader_photo']);
     $_SESSION['user_id'] = (int) $id;
     $_SESSION['username'] = $dbUser !== '' ? $dbUser : $username;
     $_SESSION['user_role'] = normalize_user_role($role);
@@ -251,6 +252,7 @@ function scout_attempt(mysqli $conn, string $regNo, string $pin): bool
     unset($_SESSION[$key]);
     session_regenerate_id(true);
     unset($_SESSION['user_id'], $_SESSION['user_role'], $_SESSION['username'], $_SESSION['full_name']);
+    unset($_SESSION['login_via'], $_SESSION['person_id'], $_SESSION['leader_id'], $_SESSION['staff_leader_photo'], $_SESSION['staff_access']);
     $_SESSION['auth_type'] = 'scout';
     $_SESSION['scout_id'] = (int) $id;
     $_SESSION['scout_reg_no'] = $dbReg;
