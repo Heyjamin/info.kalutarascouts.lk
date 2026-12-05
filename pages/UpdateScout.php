@@ -125,7 +125,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $address = integrity_address_default($address);
             $by = current_username();
             $oldSection = $scout['sc_Section'] ?? '';
-            $status = in_array($ms, ['left', 'aged_out'], true) ? 0 : 1;
+            // Any status other than Active takes the scout off the active roll (manual archive).
+            $status = $ms === 'active' ? 1 : 0;
             $dobVal = $dob !== '' ? $dob : null;
             $joinVal = $join !== '' ? $join : null;
 
@@ -183,6 +184,17 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                         flash_set('warning', 'Scout updated, but photo upload failed: ' . $photoErr);
                         header('Location: UpdateScout.php?id=' . $id);
                         exit();
+                    }
+                }
+                if (column_exists($conn, 'scout', 'archived_at')) {
+                    if ($ms === 'active') {
+                        $conn->query('UPDATE scout SET archived_at = NULL WHERE sc_Id = ' . (int) $id);
+                    } else {
+                        $conn->query('UPDATE scout SET archived_at = COALESCE(archived_at, NOW()) WHERE sc_Id = ' . (int) $id);
+                        $wasActive = (string) ($scout['membership_status'] ?? 'active') === 'active' && (int) ($scout['sc_status'] ?? 1) === 1;
+                        if ($wasActive) {
+                            log_scout_activity($conn, $reg, 'scout.archive', 'Archived from the scout profile (' . $ms . ')');
+                        }
                     }
                 }
                 flash_set('success', 'Scout updated.');
@@ -290,6 +302,7 @@ $scoutPhotoPath = fetch_scout_photo_path($conn, (string) ($scout['sc_RegNo'] ?? 
                         <option value="<?php echo h($k); ?>" <?php echo ($scout['membership_status'] ?? 'active') === $k ? 'selected' : ''; ?>><?php echo h($label); ?></option>
                     <?php endforeach; ?>
                 </select>
+                <p class="hint">Choose Inactive, Transferred, Aged out, or Left to archive this scout at any time. Choose Active to put them back on the roll. Integrity archives Supipi, Singithi, Cub and Scout at 18, and Rover at 26.</p>
             </div>
             <div class="col-md-4"><label class="form-label">Highest award</label><input class="form-control ks-upper" name="sc_highestAwd" value="<?php echo h_upper($scout['sc_highestAwd'] ?? ''); ?>"></div>
             <div class="col-md-4"><label class="form-label">Telephone</label><input class="form-control" name="sc_Telephone" value="<?php echo h($scout['sc_Telephone'] ?? ''); ?>"></div>

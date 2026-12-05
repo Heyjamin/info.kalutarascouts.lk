@@ -10,7 +10,7 @@
 This portal **manages Scout (student) profiles and programme records**.  
 Leader registration, warrants, and Scout Group master data are owned by the Warrant DB app (`adm.kalutarascouts.lk`) on the same server. This portal **reads** that schema (see `sql/Leaders_schema.sql`) for staff auth, group pickers, and badge-examiner import.
 
-**Doc version:** 1.5 · **Updated:** 4 December 2026
+**Doc version:** 1.6 · **Updated:** 5 December 2026
 
 ---
 
@@ -536,6 +536,7 @@ Junior/Senior labels are retired for new data (map historically into Scout/`SC` 
 
 - Only administrators can run **System integrity** (`pages/Integrity.php`, sidebar under Administration). The run uses CSRF and Turnstile action `system-integrity`, and writes an activity log entry `system.integrity`.
 - The run fills **blank** values only, from data the portal already has. It never overwrites a value that is filled, never deletes a row, and does not change PIN, consent, staff notes, blood group, allergies, NIC, investiture, or pathway step numbers.
+- It also archives an active scout past the age ceiling: Supipi, Singithi, Cub and Scout (Junior and Senior) at 18 completed years, Rover at 26. Membership becomes `aged_out`, `sc_status` becomes 0, `archived_at` is set, and each scout is logged as `scout.archive`. The same statements are in `sql/archive_over_age.sql` (SELECT, then UPDATE). From the scout profile an administrator can set any non-active membership to archive a scout, or set Active to restore them.
 - Examples of fills: award and proficiency `age` and `age_years` from the completion date and the scout’s birthday; `scout.wdb_group_id` from a unique group name or the group number in the register number; `section_id` and other parent ids; examiner details and photo paths from the live warrant leader; event nights; guardian phone `000000000` and address `TO BE CONFIRMED` when blank.
 - Ambiguous matches are listed for a person to check, not guessed. The page shows the count of rows changed and the list of notes, capped at 25 shown per step, with the full total stated.
 - The integrity run only **reads** the warrant database. Photo copying is a separate path (§4.1).
@@ -620,6 +621,7 @@ The Scout Data Portal is the **youth scout membership system**:
 | 1.0 | Initial | Dual-DB portal, staff auth against WDB, scout records, awards, proficiencies, report, PIN access |
 | 1.1 | 1 December 2026 | Keyword search; award pathway configuration and enforcement; Minimum Service Period; inactive awards; many-to-many examiner links; examiner form layout; warrant photo display and upload; System integrity build; parent id columns |
 | 1.2 | 3 December 2026 | Uppercase names and addresses (forms save uppercase, existing rows display uppercase); integrity default address `TO BE CONFIRMED`; warrant images served from `storage/leader-photos`, `storage/profiles`, `storage/groups` on this server; staff profile picture in the header; `pages/WdbPhoto.php`; Companion site references changed to `adm.kalutarascouts.lk`; Microsoft 365 staff profile picture by email through Microsoft Graph with an application certificate (`includes/msgraph.php`, `pages/AdminPhoto.php`) |
+| 1.6 | 5 December 2026 | Integrity age archive (18 for Supipi, Singithi, Cub and Scout; 26 for Rover) and `sql/archive_over_age.sql`; manual archive or restore from the scout profile |
 | 1.5 | 4 December 2026 | Warranted leader sign-in with NIC + warrant PIN (`includes/leader_auth.php`, `portal_login_attempts`, `PIN_ENCRYPTION_KEY`); Progress log page and richer audit meta; Staff access role guide as a point list; leader navigation trimmed |
 | 1.4 | 3 December 2026 | Staff access levels (district, Badge Secretary, scout leader) in `includes/access.php`, override table `portal_staff_access` and `pages/StaffAccess.php`; leader scope by group and section for list, report, attendance, dashboard and notifications; leader attendance; Badge Secretary progress editing and `pages/EditProgress.php`; scout self-service `pages/MyDetails.php` (no PIN reset); examiner eligibility search-and-select (`js/portal-picker.js`) with administrator-only removal and server-side lock; mobile sign-in layout |
 | 1.3 | 3 December 2026 | External badge examiners as a sub-module of Badge examiners (name, NIC, address, contact number, email, photo, proficiency badges many-to-many); `badge_examiner.examiner_type` and `nic` columns; Type column on the examiner list |

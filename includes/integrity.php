@@ -200,6 +200,25 @@ function integrity_outside_band(string $section, float $years): bool
 }
 
 /**
+ * Completed-years age at which an active scout is archived.
+ * Supipi, Singithi, Cub and Scout (Junior and Senior) archive at 18.
+ * Rover archives at 26. An unknown section is left for a person to decide.
+ */
+function integrity_archive_age_limit(string $section): ?int
+{
+    $name = strtolower(integrity_alias_section($section));
+    $raw = strtolower(trim($section));
+    if ($name === 'rover' || str_contains($raw, 'rover')) {
+        return 26;
+    }
+    $youth = ['supipi', 'singithi', 'cub', 'junior scout', 'senior scout', 'scout'];
+    if (in_array($name, $youth, true) || preg_match('/supipi|singithi|\bcub\b|scout/', $raw) === 1) {
+        return 18;
+    }
+    return null;
+}
+
+/**
  * @return array{byCode:array<string,int>}
  */
 function integrity_section_ids(mysqli $conn): array
@@ -491,7 +510,7 @@ function run_system_integrity(mysqli $conn, ?mysqli $conn_wdb = null): array
         return column_exists($conn, 'scout', $column);
     };
     $scoutSql = 'SELECT sc_Id, sc_RegNo, sc_firstName, sc_lastName, sc_Address, sc_Telephone, sc_Section, sc_DOB, sc_Gender, sc_Group, sc_JoinDate, sc_status';
-    foreach (['wdb_group_id', 'membership_status', 'left_date', 'preferred_name', 'school_name', 'emergency_name', 'emergency_phone', 'emergency_relation', 'sc_highestAwd', 'membership_year', 'section_id'] as $optional) {
+    foreach (['wdb_group_id', 'membership_status', 'left_date', 'preferred_name', 'school_name', 'emergency_name', 'emergency_phone', 'emergency_relation', 'sc_highestAwd', 'membership_year', 'section_id', 'archived_at'] as $optional) {
         if ($has($optional)) {
             $scoutSql .= ', `' . $optional . '`';
         }
@@ -679,13 +698,32 @@ function run_system_integrity(mysqli $conn, ?mysqli $conn_wdb = null): array
         }
 
         $years = $dob !== '' ? age_years_at($dob, date('Y-m-d')) : null;
-        if ($years !== null && $status === 1 && ($has('membership_status') ? $membership === 'active' : true) && integrity_outside_band($section, $years)) {
+        $archiveLimit = integrity_archive_age_limit($section);
+        $archivedNow = false;
+        $stillActive = $status === 1 && (!$has('membership_status') || $membership === 'active');
+        if ($years !== null && $archiveLimit !== null && $years >= $archiveLimit && $stillActive) {
+            $archivedNow = true;
+            $membership = 'aged_out';
+            $status = 0;
+            if ($has('membership_status')) {
+                $set('membership_status', 's', 'aged_out');
+            }
+            $set('sc_status', 'i', 0);
+            if ($has('archived_at') && integrity_blank($scout['archived_at'] ?? '')) {
+                $set('archived_at', 's', date('Y-m-d H:i:s'));
+            }
+            if (count($scoutStep['notes']) < 25) {
+                $scoutStep['notes'][] = $reg . ' — archived (aged out) at ' . format_age_years($years) . ' years. ' . $section . ' archives at ' . $archiveLimit . '.';
+            }
+        } elseif ($years !== null && $stillActive && integrity_outside_band($section, $years)) {
             integrity_note($attentionStep, $reg . ' — active in ' . ($section !== '' ? $section : 'an unset section') . ' at ' . format_age_years($years) . ' years, outside that section age band');
         }
 
         $prepared[] = [
             'id' => $id,
             'reg' => $reg,
+            'archived' => $archivedNow,
+            'archive_years' => $years,
             'address' => trim((string) ($scout['sc_Address'] ?? '')),
             'section' => $section,
             'join' => integrity_real_date($scout['sc_JoinDate'] ?? '') ? (string) $scout['sc_JoinDate'] : '',
@@ -743,6 +781,9 @@ function run_system_integrity(mysqli $conn, ?mysqli $conn_wdb = null): array
         }
         if ($changes && integrity_update_id($conn, 'scout', 'sc_Id', $row['id'], $changes)) {
             $scoutStep['updated']++;
+            if (!empty($row['archived']) && function_exists('log_scout_activity')) {
+                log_scout_activity($conn, $row['reg'], 'scout.archive', 'Archived (aged out) by system integrity at ' . format_age_years($row['archive_years']) . ' years');
+            }
         }
     }
 

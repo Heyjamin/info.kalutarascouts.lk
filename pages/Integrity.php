@@ -44,7 +44,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['run_integrity'])) {
     <div class="ks-page-head">
         <div>
             <h2>System integrity</h2>
-            <p class="lede">Fills blank ages, group links, section and award ids, contact defaults, and photo paths from values already stored. A value that is already filled is left as it was entered.</p>
+            <p class="lede">Fills blank ages, group links, section and award ids, contact defaults, and photo paths from values already stored. It also archives an active scout who has passed 18 in Supipi, Singithi, Cub or Scout, or 26 in Rover.</p>
         </div>
     </div>
     <?php render_flash($flash); ?>
@@ -52,7 +52,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['run_integrity'])) {
     <form method="post" class="ks-sheet" style="margin-bottom:1rem;">
         <?php echo csrf_field(); ?>
         <input type="hidden" name="run_integrity" value="1">
-        <p>Phone numbers that are empty become <strong>000000000</strong>. Addresses that are empty become <strong>TO BE CONFIRMED</strong>. Examiner portraits are read from the warrant folder <code>storage/leader-photos</code>, and profile photos from <code>storage/profiles</code>.</p>
+        <p>Phone numbers that are empty become <strong>000000000</strong>. Addresses that are empty become <strong>TO BE CONFIRMED</strong>. An active Supipi, Singithi, Cub or Scout who has passed 18, and an active Rover who has passed 26, is set to <strong>Aged out</strong> and taken off the active roll. A filled value is otherwise left as entered. An administrator can archive or restore any scout from the scout profile at any time.</p>
         <div class="form-security"><?php echo turnstile_widget('system-integrity'); ?></div>
         <button class="btn btn-primary" type="submit">Run integrity</button>
     </form>

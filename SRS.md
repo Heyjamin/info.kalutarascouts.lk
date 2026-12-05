@@ -4,7 +4,7 @@
 **Host:** `info.kalutarascouts.lk`  
 **Organization:** Kalutara District Scout Association  
 **Document status:** Spec-ready (implementation current)  
-**Version:** 1.5  
+**Version:** 1.6  
 **Date:** 3 December 2026  
 
 This document describes what the Scout Data Portal must do. The companion build contract is `spec.md`. Schema updates for youth data are applied manually with `sql/kalutar1_info.sql`. The Warrant DB shape used for read-only binds is documented in `sql/Leaders_schema.sql` (reference copy of `kalutar1_wdb`). The live Scout Leaders / Warrant application on `adm.kalutarascouts.lk` (`kalutar1_wdb`, files in `public_html/adm.kalutarascouts.lk`) is a **read-only bind** for this product. The only exception is the warrant photo write-back in FR-47, which needs an owner decision (see §5.11).
@@ -244,6 +244,7 @@ The Warrant site is at `public_html/adm.kalutarascouts.lk`, a sibling of this po
 
 - **FR-51.** Only administrators can run System integrity from the staff sidebar. The run is protected by CSRF and Turnstile and is recorded in the activity log.
 - **FR-52.** The run fills **blank** values only, from data the portal already holds (for example award and proficiency ages from the completion date and birthday, group links from a unique group name or the register number, section and other parent ids, examiner details from the live warrant leader, and event nights). It never overwrites a filled value and never deletes a row. It does not change PIN, consent, staff notes, blood group, allergies, NIC, investiture, or pathway step numbers.
+- **FR-52a.** The same run archives an **active** scout who has passed the age ceiling: 18 completed years for Supipi, Singithi, Cub and Scout (Junior and Senior), and 26 completed years for Rover. The membership becomes `aged_out`, `sc_status` becomes 0, and `archived_at` is set. Scouts already inactive, transferred, aged out or left are not changed. A scout still inside that ceiling but outside the section’s own age band is listed, not archived. The same rule is in `sql/archive_over_age.sql`. An administrator can archive or restore any scout at any time from the scout profile (Membership status).
 - **FR-53.** When a guardian or contact phone is blank, the default is `000000000`. When an address is blank, the default is `TO BE CONFIRMED`. Names and addresses written by the run are uppercase (FR-15a). Ambiguous matches are reported and not guessed.
 - **FR-54.** The page reports the number of rows changed, and lists the notes per step. At most 25 notes are shown per step, and the full total is stated.
 
@@ -388,5 +389,6 @@ The Scout Data Portal is the district **youth membership** system: staff manage 
 | 1.1 | 1 December 2026 | Keyword search; award pathway configuration and enforcement; Minimum Service Period; inactive awards; many-to-many examiner links; examiner form layout; warrant photo display; System integrity build |
 | 1.2 | 3 December 2026 | Uppercase names and addresses (FR-15a); warrant images from the Warrant site folders on this server (FR-45–FR-50); staff profile picture in the mast (FR-40a); integrity default address `TO BE CONFIRMED`; FR-47 photo write-back flagged as an owner decision; Warrant site references changed to `adm.kalutarascouts.lk`; Microsoft 365 staff picture by email via Microsoft Graph (FR-45a) |
 | 1.3 | 3 December 2026 | External badge examiners (FR-25d–FR-25g): name, NIC, address, contact, email, photo, proficiency badges many-to-many; Type column |
+| 1.6 | 5 December 2026 | Integrity archives active Supipi, Singithi, Cub and Scout at 18 completed years, and Rover at 26 (FR-52a); same rule in `sql/archive_over_age.sql`; an administrator can archive or restore any scout from the profile |
 | 1.5 | 4 December 2026 | Warranted scout leader sign-in with NIC and warrant PIN (FR-67–FR-71); Progress log and richer award/proficiency audit entries (FR-72); Staff access page shows roles as a point list (FR-63a); leader navigation limited to dashboard, scout records, attendance, and report |
 | 1.4 | 3 December 2026 | Staff access levels (district, Badge Secretary, scout leader) with data scoped to the leader’s group and section (FR-55–FR-64); leader attendance (FR-27a); leader dashboard (FR-30b); Badge Secretary editing of awards and proficiencies (FR-23, FR-25k); scout self-service without PIN reset (FR-12a–FR-12d); search-and-select examiner eligibility with administrator-only removal (FR-25h–FR-25j); mobile sign-in screens (FR-65–FR-66) |
