@@ -56,7 +56,19 @@ function render_flash(?array $flash)
         return;
     }
     $type = ($flash['type'] ?? '') === 'success' ? 'success' : 'danger';
-    echo '<div class="alert alert-' . $type . '">' . h($flash['message']) . '</div>';
+    echo '<div class="alert alert-' . $type . '" role="alert">' . h($flash['message']) . '</div>';
+}
+
+/**
+ * Consistent finance module error banner (works with js/finance-forms.js).
+ */
+function render_finance_error(string $error, string $id = 'finance-form-alert'): void
+{
+    $has = trim($error) !== '';
+    echo '<div id="' . h($id) . '" class="alert alert-danger finance-form-alert" role="alert"'
+        . ($has ? ' data-server-error="1"' : ' hidden') . '>'
+        . ($has ? h($error) : '')
+        . '</div>';
 }
 
 function valid_phone($value)

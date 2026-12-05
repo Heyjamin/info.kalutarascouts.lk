@@ -3,6 +3,8 @@
 **Status:** Implemented in application code (`includes/finance.php`, `includes/census.php`, Finance pages). Schema is created by `ensure_finance_schema()` on first Finance page load.  
 **Product:** Kalutara Scouts Data Portal (`info.kalutarascouts.lk`)  
 **Database:** `kalutar1_info` (writes); `kalutar1_wdb` read-only for leaders  
+**Operator guide:** [`USER_GUIDE.md`](USER_GUIDE.md) §13 (Finance module)  
+**Updated:** 5 December 2026  
 
 ## Overview
 
@@ -35,16 +37,18 @@ These sources are policy/practice guides (state charity regulators, NCN, US fede
 
 ## Implementation todos
 
-1. Schema: fees, payments, invoices, cash/bank, **due_to_nhq liability**, vouchers, NHQ remittance, collection period, FY, bank recon, roles
-2. `includes/census.php` + `includes/finance.php` (invoices, vouchers, liability postings, NHQ, approvals, recon, FY, reports)
-3. Integrity: sync scout `membership_year` from last paid census; preserve for inactive/aged-out
-4. Invoice create (individual + bulk), donations, print invoice/receipt
-5. Cash/bank deposit; withdrawal + NHQ pay after collection finished; payment voucher print; self-approval blocks
-6. Census collection open/finish; gate NHQ remittance; Due to NHQ reports
-7. Monthly bank reconciliation UI + independent reviewer
-8. Finance hub — status, annual FY, liability aging, CSV/print (not dashboard)
-9. Scout paid/unpaid filter; report/profile badges; MyProfile history
-10. Update `docs/SRS.md` and `docs/spec.md`
+1. ~~Schema: fees, payments, invoices, cash/bank, **due_to_nhq liability**, vouchers, NHQ remittance, collection period, FY, bank recon, roles~~
+2. ~~`includes/census.php` + `includes/finance.php` (invoices, vouchers, liability postings, NHQ, approvals, recon, FY, reports)~~
+3. ~~Integrity: sync scout `membership_year` from last paid census; preserve for inactive/aged-out~~
+4. ~~Invoice create (individual + bulk), donations, print invoice/receipt~~
+5. ~~Cash/bank deposit; withdrawal + NHQ pay after collection finished; payment voucher print; self-approval blocks~~
+6. ~~Census collection open/finish; gate NHQ remittance; Due to NHQ reports~~
+7. ~~Monthly bank reconciliation UI + independent reviewer~~
+8. ~~Finance hub — status, annual FY, liability aging, CSV/print (not dashboard)~~
+9. ~~Scout paid/unpaid filter; report/profile badges; MyProfile history~~
+10. ~~Update `docs/SRS.md`, `docs/spec.md`, and operator `docs/USER_GUIDE.md`~~
+11. ~~Shared form validation / LKR money inputs (`js/finance-forms.js`); opening-balance persistence on Finance settings~~
+12. ~~District Official module ops vs Admin on Staff access; finance capability sync~~
 
 ## Gaps filled (defaults)
 
@@ -252,7 +256,13 @@ Reject / cancel without ledger impact.
 6. Payment vouchers on approve + print
 7. Bank reconciliation
 8. Finance hub + annual/status/receipts-payments reports
-9. Roster/MyProfile + `docs/SRS.md` / `docs/spec.md`
+9. Roster/MyProfile + `docs/SRS.md` / `docs/spec.md` / `docs/USER_GUIDE.md`
+
+## Operator quick reference
+
+See **[`USER_GUIDE.md`](USER_GUIDE.md) §13** for step-by-step screens: fees, unpaid, invoices, bulk collect, cash/bank, withdrawals, vouchers, recon, reports, bank account, settings, and collection finish.
+
+Amounts display as **LKR** with two decimals; money inputs reject letters and allow at most two decimal places. Opening balances on Finance settings default to the current FY label and reload after save.
 
 ## Out of scope (v1)
 

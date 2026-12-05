@@ -65,6 +65,7 @@ mysql -u … -p kalutar1_info < sql/kalutar1_info.sql
 │   ├── kalutar1_info.sql   Youth / portal schema (apply to kalutar1_info)
 │   └── Leaders_schema.sql  Warrant DB reference (do not apply from this app)
 └── docs/
+    ├── USER_GUIDE.md       Day-to-day user guide (all modules)
     ├── SRS.md              Requirements
     ├── spec.md             Build / architecture contract
     └── census-finance-module-plan.md
@@ -89,9 +90,12 @@ Census and finance tables are created by `ensure_finance_schema()` in `includes/
 
 ## Documentation
 
+- **[docs/USER_GUIDE.md](docs/USER_GUIDE.md)** — how staff, leaders, finance officers, and scouts use every module  
 - [docs/SRS.md](docs/SRS.md) — what the product must do  
 - [docs/spec.md](docs/spec.md) — architecture, schema shape, phases  
 - [docs/census-finance-module-plan.md](docs/census-finance-module-plan.md) — census / finance design  
+
+**First-time Admin checklist:** Staff access → Census fees → Finance settings (officer, FY, openings) → Bank account & officers → issue a test invoice.
 
 ---
 

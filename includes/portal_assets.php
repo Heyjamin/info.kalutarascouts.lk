@@ -218,3 +218,12 @@ function portal_scripts($base = '../')
         turnstile_script_tag();
     }
 }
+
+/** Finance module validation / money-field helpers (call after portal_scripts). */
+function portal_finance_scripts($base = '../')
+{
+    unset($base);
+    ?>
+<script src="<?php echo htmlspecialchars(portal_url('js/finance-forms.js') . '?v=' . rawurlencode(portal_asset_version('/js/finance-forms.js')), ENT_QUOTES, 'UTF-8'); ?>"></script>
+    <?php
+}

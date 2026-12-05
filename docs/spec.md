@@ -10,7 +10,9 @@
 This portal **manages Scout (student) profiles and programme records**.  
 Leader registration, warrants, and Scout Group master data are owned by the Warrant DB app (`adm.kalutarascouts.lk`) on the same server. This portal **reads** that schema (see `sql/Leaders_schema.sql`) for staff auth, group pickers, and badge-examiner import.
 
-**Doc version:** 1.6 · **Updated:** 5 December 2026
+**Doc version:** 1.7 · **Updated:** 5 December 2026  
+
+**Operator guide:** [`docs/USER_GUIDE.md`](USER_GUIDE.md) (all modules). **Requirements:** [`docs/SRS.md`](SRS.md). **Finance design:** [`docs/census-finance-module-plan.md`](census-finance-module-plan.md).
 
 ---
 
@@ -589,7 +591,10 @@ Junior/Senior labels are retired for new data (map historically into Scout/`SC` 
 
 | Document / path | Why |
 |-----------------|-----|
+| `docs/USER_GUIDE.md` | Operator guide for all modules (staff, leaders, finance, scouts) |
 | `docs/SRS.md` | Software requirements (what the portal must do) |
+| `docs/census-finance-module-plan.md` | Census / finance controls and money flow |
+| `js/finance-forms.js` | Shared Finance form validation and LKR money inputs |
 | `sql/Leaders_schema.sql` | Warrant DB table reference for read-bind / examiner mapping |
 | `sql/kalutar1_info.sql` | Scout youth schema dump for this portal |
 | `includes/examiners.php` | Examiner schema ensure, WDB candidate fetch, warrant image resolution (`wdb_media_url`, `wdb_profile_media_url`, `wdb_group_media_url`, `warrant_photo_public_url`), staff profile picture |
@@ -632,6 +637,7 @@ The Scout Data Portal is the **youth scout membership system**:
 | 1.0 | Initial | Dual-DB portal, staff auth against WDB, scout records, awards, proficiencies, report, PIN access |
 | 1.1 | 1 December 2026 | Keyword search; award pathway configuration and enforcement; Minimum Service Period; inactive awards; many-to-many examiner links; examiner form layout; warrant photo display and upload; System integrity build; parent id columns |
 | 1.2 | 3 December 2026 | Uppercase names and addresses (forms save uppercase, existing rows display uppercase); integrity default address `TO BE CONFIRMED`; warrant images served from `storage/leader-photos`, `storage/profiles`, `storage/groups` on this server; staff profile picture in the header; `pages/WdbPhoto.php`; Companion site references changed to `adm.kalutarascouts.lk`; Microsoft 365 staff profile picture by email through Microsoft Graph with an application certificate (`includes/msgraph.php`, `pages/AdminPhoto.php`) |
+| 1.7 | 5 December 2026 | Links operator `USER_GUIDE.md`; Finance settings openings, District Official ops, shared finance form validation (`js/finance-forms.js`), LKR amount display |
 | 1.6 | 5 December 2026 | Integrity age archive (18 for Supipi, Singithi, Cub and Scout; 26 for Rover) and `sql/archive_over_age.sql`; manual archive or restore from the scout profile |
 | 1.5 | 4 December 2026 | Warranted leader sign-in with NIC + warrant PIN (`includes/leader_auth.php`, `portal_login_attempts`, `PIN_ENCRYPTION_KEY`); Progress log page and richer audit meta; Staff access role guide as a point list; leader navigation trimmed |
 | 1.4 | 3 December 2026 | Staff access levels (district, Badge Secretary, scout leader) in `includes/access.php`, override table `portal_staff_access` and `pages/StaffAccess.php`; leader scope by group and section for list, report, attendance, dashboard and notifications; leader attendance; Badge Secretary progress editing and `pages/EditProgress.php`; scout self-service `pages/MyDetails.php` (no PIN reset); examiner eligibility search-and-select (`js/portal-picker.js`) with administrator-only removal and server-side lock; mobile sign-in layout |

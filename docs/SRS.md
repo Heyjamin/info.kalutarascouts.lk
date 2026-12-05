@@ -4,10 +4,10 @@
 **Host:** `info.kalutarascouts.lk`  
 **Organization:** Kalutara District Scout Association  
 **Document status:** Spec-ready (implementation current)  
-**Version:** 1.6  
-**Date:** 3 December 2026  
+**Version:** 1.7  
+**Date:** 5 December 2026  
 
-This document describes what the Scout Data Portal must do. The companion build contract is `docs/spec.md`. Schema updates for youth data are applied manually with `sql/kalutar1_info.sql`. The Warrant DB shape used for read-only binds is documented in `sql/Leaders_schema.sql` (reference copy of `kalutar1_wdb`). The live Scout Leaders / Warrant application on `adm.kalutarascouts.lk` (`kalutar1_wdb`, files in `public_html/adm.kalutarascouts.lk`) is a **read-only bind** for this product. The only exception is the warrant photo write-back in FR-47, which needs an owner decision (see §5.11).
+This document describes what the Scout Data Portal must do. The companion build contract is `docs/spec.md`. Day-to-day operator instructions are in `docs/USER_GUIDE.md`. Schema updates for youth data are applied manually with `sql/kalutar1_info.sql`. The Warrant DB shape used for read-only binds is documented in `sql/Leaders_schema.sql` (reference copy of `kalutar1_wdb`). The live Scout Leaders / Warrant application on `adm.kalutarascouts.lk` (`kalutar1_wdb`, files in `public_html/adm.kalutarascouts.lk`) is a **read-only bind** for this product. The only exception is the warrant photo write-back in FR-47, which needs an owner decision (see §5.11).
 
 ## 1. Purpose
 
@@ -380,8 +380,10 @@ Obsolete local tables (`users`, `sc_master`, `sc_grouplist`, leader qualificatio
 
 | Document | Role |
 | --- | --- |
+| `docs/USER_GUIDE.md` | Operator guide — how to use all modules (youth, programme, access, finance) |
 | `docs/SRS.md` (this file) | Requirements — what the portal must do |
 | `docs/spec.md` | Build contract — architecture, schema shape, phases, theme |
+| `docs/census-finance-module-plan.md` | Census / finance design, controls, and money flow |
 | `sql/kalutar1_info.sql` | Manual schema update for `kalutar1_info` only |
 | `sql/Leaders_schema.sql` | Reference copy of Warrant DB (`kalutar1_wdb`) tables for read-bind mapping |
 | `Kalutara_Scout_Warrant_DB/Docs/SRS.md` | Requirements for the Leaders / Warrant app |
@@ -400,6 +402,7 @@ The Scout Data Portal is the district **youth membership** system: staff manage 
 | 1.1 | 1 December 2026 | Keyword search; award pathway configuration and enforcement; Minimum Service Period; inactive awards; many-to-many examiner links; examiner form layout; warrant photo display; System integrity build |
 | 1.2 | 3 December 2026 | Uppercase names and addresses (FR-15a); warrant images from the Warrant site folders on this server (FR-45–FR-50); staff profile picture in the mast (FR-40a); integrity default address `TO BE CONFIRMED`; FR-47 photo write-back flagged as an owner decision; Warrant site references changed to `adm.kalutarascouts.lk`; Microsoft 365 staff picture by email via Microsoft Graph (FR-45a) |
 | 1.3 | 3 December 2026 | External badge examiners (FR-25d–FR-25g): name, NIC, address, contact, email, photo, proficiency badges many-to-many; Type column |
+| 1.7 | 5 December 2026 | Document map links `USER_GUIDE.md`; Finance / District Official ops and census-finance module called out in related docs; user-facing validation and LKR amount rules reflected in the operator guide |
 | 1.6 | 5 December 2026 | Integrity archives active Supipi, Singithi, Cub and Scout at 18 completed years, and Rover at 26 (FR-52a); same rule in `sql/archive_over_age.sql`; an administrator can archive or restore any scout from the profile |
 | 1.5 | 4 December 2026 | Warranted scout leader sign-in with NIC and warrant PIN (FR-67–FR-71); Progress log and richer award/proficiency audit entries (FR-72); Staff access page shows roles as a point list (FR-63a); leader navigation limited to dashboard, scout records, attendance, and report |
 | 1.4 | 3 December 2026 | Staff access levels (district, Badge Secretary, scout leader) with data scoped to the leader’s group and section (FR-55–FR-64); leader attendance (FR-27a); leader dashboard (FR-30b); Badge Secretary editing of awards and proficiencies (FR-23, FR-25k); scout self-service without PIN reset (FR-12a–FR-12d); search-and-select examiner eligibility with administrator-only removal (FR-25h–FR-25j); mobile sign-in screens (FR-65–FR-66) |

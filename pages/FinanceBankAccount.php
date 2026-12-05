@@ -107,6 +107,23 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $after = [];
                 foreach ($bankKeys as $k) {
                     $after[$k] = request_string($k, 255);
+                }
+                $requiredBank = [
+                    'finance_bank_name' => 'Bank',
+                    'finance_bank_branch' => 'Branch',
+                    'finance_bank_account_name' => 'Account name',
+                    'finance_bank_account_no' => 'Account number',
+                ];
+                foreach ($requiredBank as $k => $label) {
+                    if (trim((string) ($after[$k] ?? '')) === '') {
+                        $error = $label . ' is required.';
+                        $editing = true;
+                        break;
+                    }
+                }
+            }
+            if ($error === '') {
+                foreach ($bankKeys as $k) {
                     finance_setting_set($conn, $k, $after[$k], $by, true);
                 }
                 $changed = [];
@@ -276,7 +293,7 @@ $fieldLabels = [
     </div>
 
     <?php render_flash($flash); ?>
-    <?php if ($error): ?><div class="alert alert-danger"><?php echo h($error); ?></div><?php endif; ?>
+    <?php render_finance_error($error); ?>
 
     <section class="dash-zone finance-zone" id="bank" aria-label="Bank account">
         <div class="dash-zone-head">
@@ -289,7 +306,7 @@ $fieldLabels = [
         <?php endif; ?>
 
         <?php if ($showUnlock): ?>
-            <form method="post" class="ks-sheet finance-census-panel">
+            <form method="post" class="ks-sheet finance-census-panel" data-finance-form data-finance-alert="finance-form-alert" novalidate>
                 <?php echo csrf_field(); ?>
                 <input type="hidden" name="do" value="unlock">
                 <div class="finance-bank-toolbar">
@@ -311,7 +328,7 @@ $fieldLabels = [
             </form>
 
         <?php elseif ($editing): ?>
-            <form method="post" class="ks-sheet finance-census-panel" autocomplete="off">
+            <form method="post" class="ks-sheet finance-census-panel" autocomplete="off" data-finance-form data-finance-alert="finance-form-alert" novalidate>
                 <?php echo csrf_field(); ?>
                 <div class="finance-bank-toolbar">
                     <h3><?php echo $accountConfigured ? 'Edit bank details' : 'Set bank details'; ?></h3>
@@ -466,13 +483,13 @@ $fieldLabels = [
         </div>
 
         <?php if ($isPortalAdmin): ?>
-        <form method="post" class="ks-sheet finance-census-panel">
+        <form method="post" class="ks-sheet finance-census-panel" data-finance-form data-finance-alert="finance-form-alert" novalidate>
             <?php echo csrf_field(); ?>
             <h3 style="margin-top:0;font-size:1rem;">Add or update an officer</h3>
             <div class="row g-3">
                 <div class="col-md-6">
                     <label class="form-label" for="wdb_user_id">District official</label>
-                    <select class="form-select" id="wdb_user_id" name="wdb_user_id" required>
+                    <select class="form-select" id="wdb_user_id" name="wdb_user_id" required data-required-nonzero="1">
                         <option value="">— Choose district official —</option>
                         <?php foreach ($users as $u): ?>
                             <option value="<?php echo (int) $u['id']; ?>">
@@ -540,7 +557,27 @@ $fieldLabels = [
 </div>
 <?php include '../components/Footer.php'; ?>
 <?php portal_scripts('../'); ?>
+<?php portal_finance_scripts('../'); ?>
 <?php portal_datatable_scripts(); ?>
+<script>
+(function () {
+  document.querySelectorAll('form[data-finance-form]').forEach(function (f) {
+    f.addEventListener('submit', function (e) {
+      var submitter = e.submitter;
+      if (!submitter || submitter.value !== 'officer_save') return;
+      if (!window.KSFinanceForms) return;
+      var checks = f.querySelectorAll('input[type="checkbox"][name^="role_"]');
+      if (!checks.length) return;
+      var any = false;
+      checks.forEach(function (c) { if (c.checked) any = true; });
+      if (!any) {
+        e.preventDefault();
+        window.KSFinanceForms.showError(f, 'Tick at least one responsibility, or use Remove all access.');
+      }
+    }, true);
+  });
+})();
+</script>
 </body>
 </html>
 <?php $conn->close(); if (isset($conn_wdb) && $conn_wdb instanceof mysqli) { $conn_wdb->close(); } ?>

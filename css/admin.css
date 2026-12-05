@@ -156,6 +156,31 @@ textarea.form-control { min-height: 4.5rem; resize: vertical; }
 }
 .alert-success { background: var(--green-soft); border-color: #b7dfc2; color: #145c2e; }
 .alert-danger { background: #fdecea; border-color: #f5c2c0; color: var(--danger); }
+.finance-form-alert {
+  scroll-margin-top: 5.5rem;
+  font-weight: 600;
+}
+.finance-form-alert[hidden] { display: none !important; }
+.form-control.is-invalid,
+.form-select.is-invalid,
+.ks-tomselect.is-invalid .ts-control {
+  border-color: var(--danger) !important;
+  box-shadow: 0 0 0 0.15rem rgba(176, 42, 55, 0.18);
+}
+.invalid-feedback {
+  display: none;
+  width: 100%;
+  margin-top: 0.3rem;
+  font-size: 0.82rem;
+  font-weight: 600;
+  color: var(--danger);
+}
+.invalid-feedback:not([hidden]),
+.is-invalid ~ .invalid-feedback,
+.form-control.is-invalid + .invalid-feedback,
+.form-select.is-invalid + .invalid-feedback {
+  display: block;
+}
 
 .table-responsive { width: 100%; overflow-x: auto; }
 .table {

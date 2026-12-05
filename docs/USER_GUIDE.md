@@ -1,0 +1,476 @@
+# Kalutara Scouts Data Portal — User Guide
+
+**Product:** Kalutara Scouts Data Portal (`info.kalutarascouts.lk`)  
+**Audience:** District staff, Badge Secretaries, scout leaders, finance officers, and scouts with a PIN  
+**Companion system:** Warrant / Leaders app (`adm.kalutarascouts.lk`)  
+**Guide version:** 1.0 · **Updated:** 5 December 2026
+
+This guide explains how to use every module in the portal. For technical requirements see [`SRS.md`](SRS.md); for architecture see [`spec.md`](spec.md).
+
+---
+
+## Contents
+
+1. [Getting started](#1-getting-started)
+2. [Who can do what](#2-who-can-do-what)
+3. [Dashboard](#3-dashboard)
+4. [Scout records](#4-scout-records)
+5. [Register and update scouts](#5-register-and-update-scouts)
+6. [Awards and proficiencies](#6-awards-and-proficiencies)
+7. [Badge examiners](#7-badge-examiners)
+8. [Events and attendance](#8-events-and-attendance)
+9. [Progress log](#9-progress-log)
+10. [Scout report](#10-scout-report)
+11. [Staff access](#11-staff-access)
+12. [System integrity](#12-system-integrity)
+13. [Finance module](#13-finance-module)
+14. [Scout self-service (PIN)](#14-scout-self-service-pin)
+15. [Amounts, validation, and errors](#15-amounts-validation-and-errors)
+16. [Common problems](#16-common-problems)
+
+---
+
+## 1. Getting started
+
+### Sign in (staff)
+
+1. Open **https://info.kalutarascouts.lk** → **Staff sign-in** (`/pages/Login.php`).
+2. Use the **same username and password** as the Warrant DB app.
+3. Accounts that are inactive or not activated cannot sign in.
+
+Staff accounts are created and reset in the Warrant app, not in this portal.
+
+### Sign in (scout)
+
+1. Open **Scout sign-in** (`/pages/ScoutLogin.php`).
+2. Enter registration number (current or previous) and the PIN issued by district staff.
+3. Scouts only see their own profile tools. They cannot reset a PIN — ask the scout leader to contact ADC Admin.
+
+### Sign in (warranted scout leader — NIC)
+
+Where enabled, a warranted leader may sign in with **NIC + warrant PIN** and is limited to their own group’s scouts, attendance, and report.
+
+### After sign-in
+
+- Use the **left sidebar** for modules you are allowed to open.
+- Use the **profile menu** (top right) for your details and **Sign out**.
+- Mobile: open the menu with the nav toggle; layout is designed for phone use on sign-in screens.
+
+---
+
+## 2. Who can do what
+
+| Role / level | Typical access |
+| --- | --- |
+| **Administrator (portal Admin)** | Full youth CRUD, catalogues, examiners, PIN issue, events, Staff access, System integrity, all Finance admin settings |
+| **District Official** | Sees district-wide data when access level is District. **Module operations** are ticked on Staff access (register scouts, awards, events, finance view/collect, etc.). Not the same as Admin |
+| **Badge Secretary** | All scouts’ awards and proficiencies — assign, correct, remove. Progress log. Limited other editing |
+| **Scout leader** | Own group (and section where scoped) only: list, report, attendance. Cannot edit awards/proficiencies |
+| **Finance collector / authoriser / approver / reconciler** | Assigned on **Bank account & officers**. Dual control on withdrawals |
+| **Scout (PIN)** | Own profile, guardians, photo; view/print own report |
+
+**Important:** District Officials only get Finance (and other ops) if those boxes are ticked on **Staff access**. Admins always keep full rights.
+
+---
+
+## 3. Dashboard
+
+**Path:** `/` (home)
+
+Shows membership KPIs, charts, and the membership calendar (joins / awards / badges).
+
+- **District / Admin:** full district view  
+- **Scout leader:** own group dashboard only  
+
+Notifications and calendar flags help spot recent activity. The Finance module is **not** mixed into this dashboard — open **Finance** from the sidebar.
+
+---
+
+## 4. Scout records
+
+**Path:** `/pages/Scout.php`
+
+Search, filter, and open scout profiles.
+
+| Action | Notes |
+| --- | --- |
+| Search | Name, register number, group, section |
+| Open profile | View details, photo, guardians, awards summary |
+| Update | Operators/admins (and scoped leaders where allowed) use **Update** |
+| Archive / restore | Administrators can archive or restore from the profile (age rules also run in System integrity) |
+| Issue PIN | District-level staff — plain PIN shown **once** |
+
+Registration numbers look like: `14/129/3042/2026/SI/M`  
+(District / Group / Serial / Year / Section / Gender).
+
+Sections: **Supipi (SU), Singithi (SI), Cub (CU), Scout (SC), Rover (RO)**.
+
+---
+
+## 5. Register and update scouts
+
+### Register scout
+
+**Path:** `/pages/CreateScout.php`
+
+1. Enter names (saved **UPPERCASE**), gender, section, Scout group (from Warrant DB).
+2. Confirm serial and registered year; the portal builds the register number.
+3. Complete address, contacts, consent, and safety notes as required.
+4. Save. The scout appears in Scout records.
+
+### Update scout
+
+**Path:** `/pages/UpdateScout.php` (from the scout list/profile)
+
+Correct details, guardians, consent, lifecycle, and notes. Names and addresses display and save in uppercase. Empty address default used by integrity is `TO BE CONFIRMED`.
+
+### Issue / reset PIN
+
+**Path:** `/pages/IssuePin.php`
+
+Staff issue or reset a scout PIN. Copy the PIN when shown — it is not shown again. Scouts cannot change their own PIN.
+
+---
+
+## 6. Awards and proficiencies
+
+### Award catalogue
+
+**Path:** `/pages/Awards.php`
+
+Administrators maintain awards, pathway **step** order, and **Minimum Service Period**. Inactive awards are ignored on assign.
+
+### Proficiency catalogue
+
+**Path:** `/pages/Proficiencies.php`
+
+Maintain proficiency badges; link examiners as needed.
+
+### Assign award / badge
+
+**Path:** `/pages/AssignAward.php`, `/pages/AssignProficiency.php`
+
+1. Select the scout (scoped by your access).
+2. Choose award or proficiency.
+3. Choose a **registered badge examiner** (required).
+4. Enter completion date; age text is calculated.
+5. Save. Pathway rules block out-of-order awards and early service periods.
+
+### Edit progress
+
+**Path:** `/pages/EditProgress.php`
+
+Badge Secretary (and Admin) can correct or remove recorded awards/proficiencies. Changes appear in the Progress log.
+
+---
+
+## 7. Badge examiners
+
+**Path:** `/pages/BadgeExaminers.php`
+
+| Type | How to register |
+| --- | --- |
+| From Warrant DB | Search eligible Scout Leaders / district posts and copy into the local examiner registry |
+| External | Manual name, NIC, address, contact, email, photo; link to proficiency badges only |
+
+- Examiners link **many-to-many** to awards and/or proficiencies.  
+- Removing a linked examiner from an award/badge list is **administrator-only**.  
+- External examiners appear on Assign proficiency for linked badges, not on Assign award.
+
+---
+
+## 8. Events and attendance
+
+**Path:** `/pages/Events.php`, `/pages/EventAttendance.php`
+
+1. Create or open an event (camp, hike, course, ceremony).
+2. Mark attendance for scouts in scope.
+3. Optional camping nights feed the scout report.
+
+Scout leaders only mark attendance for their own group/section scouts.
+
+---
+
+## 9. Progress log
+
+**Path:** `/pages/ProgressLog.php`
+
+Audit trail of award and proficiency assign / change / remove: who, when, and previous values. Use this when checking Badge Secretary or Admin corrections.
+
+---
+
+## 10. Scout report
+
+**Path:** `/pages/ScoutReport.php`
+
+Staff lookup of a scout’s printable profile: personal data, awards, proficiencies, examiners, camping nights.
+
+- Scoped by access level (leaders: own group only).  
+- Use browser **Print / Save as PDF** for paper copies.  
+- Scouts open their own report after PIN sign-in.
+
+---
+
+## 11. Staff access
+
+**Path:** `/pages/StaffAccess.php` (Administrator)
+
+Assign how each Warrant DB user uses **this** portal:
+
+1. Choose the person (district official / leader with a system account).
+2. Set access level: **District**, **Badge Secretary**, or **Scout leader** (group/section scope).
+3. For **District Officials**, tick **allowed operations** (register scouts, awards, events, finance view, finance collect, …).
+4. Save.
+
+| Level | Effect |
+| --- | --- |
+| District | District-wide visibility; ops checklist controls what they can change |
+| Badge Secretary | Progress editing across all scouts |
+| Scout leader | Group/section scope; attendance; no award/proficiency edit |
+
+Administrators are never reduced by this page.
+
+---
+
+## 12. System integrity
+
+**Path:** `/pages/Integrity.php` (Administrator)
+
+Run once when needed. The tool:
+
+- Fills **blank** fields from data the portal already holds  
+- Does **not** delete history  
+- Can archive over-age members (Supipi/Singithi/Cub/Scout at 18 completed years; Rover at 26)  
+- Syncs related census membership year where finance/census data exists  
+- Reports what it changed  
+
+Review the notes after each run.
+
+---
+
+## 13. Finance module
+
+**Hub:** `/pages/Finance.php`  
+Finance is under Administration — not on the common dashboard.
+
+Currency is **LKR**. Amounts are shown right-aligned with two decimals (e.g. `LKR 1,250.00`). Money fields accept **numbers only** (optional decimals, max two places).
+
+### 13.1 Roles in Finance
+
+| Capability | Typical duties |
+| --- | --- |
+| View | Open hub, reports, unpaid lists |
+| Collector | Invoices, deposits, withdrawal requests, bulk census |
+| Authoriser | Authorise withdrawal / NHQ payment requests |
+| DC Approver | Final approve → payment voucher |
+| Reconciler | Prepare monthly bank reconciliation |
+| Admin | Fees, collection finish, settings, bank account, officers |
+
+Set bank account and officer flags on **Bank account & officers**. District Officials also need Finance ops on **Staff access**.
+
+### 13.2 Recommended money flow
+
+```text
+Collect (invoice) → Cash on hand → Deposit to bank
+       ↓
+Census amounts also increase Due to NHQ
+       ↓
+Mark census collection finished (Admin)
+       ↓
+Withdrawal / NHQ request → Authorise → DC approve → Payment voucher
+       ↓
+Monthly bank reconciliation (preparer ≠ reviewer)
+```
+
+### 13.3 Finance hub
+
+Shows cash, bank, Due to NHQ, unrestricted headroom, undeposited-cash warning, recent invoices, and pending withdrawals. Use the action tiles to open each sub-page.
+
+### 13.4 Census fees
+
+**Path:** `/pages/CensusFees.php` (Admin)
+
+- Set current **census year**.  
+- Save **scout** and **leader** fees per year (LKR).  
+- History of fee changes is kept.
+
+### 13.5 Census unpaid
+
+**Path:** `/pages/CensusUnpaid.php`
+
+List unpaid scouts/leaders for a year; filter by group/section; export CSV where offered. Use this before bulk or individual collection.
+
+### 13.6 New invoice / receipt
+
+**Path:** `/pages/InvoiceCreate.php` (Collector)
+
+1. Choose payer: **Scout**, **Scout Leader**, or **Well Wisher (Non-Scout)**.  
+2. Search and select scout/leader, or enter well-wisher name and address.  
+3. Purpose: **Census** (uses fee if amount blank) or **Non-census** (purpose text + amount required).  
+4. Issue invoice — cash on hand updates; census lines also increase **Due to NHQ**.  
+5. Open **Invoice view / print** for the branded receipt.
+
+### 13.7 Bulk census collect
+
+**Path:** `/pages/CensusBulkCollect.php`
+
+1. Download CSV template for unpaid members.  
+2. Upload filled CSV **or** paste register numbers.  
+3. Confirm year and paid date.  
+4. Portal issues a bulk invoice for valid unpaid rows and shows a row report for skips.
+
+### 13.8 Cash & bank
+
+**Path:** `/pages/FinanceCashBank.php`
+
+Record **deposit cash → district bank**. Enter date, positive LKR amount, and purpose. Due to NHQ is unchanged by deposits (funds still owed to NHQ until remitted).
+
+### 13.9 Withdrawals & NHQ payments
+
+**Path:** `/pages/FinanceWithdrawals.php`
+
+1. **Collector** submits a request (general, NHQ census, or other) with amount and purpose.  
+2. **Authoriser** authorises (cannot be the same person as requester where enforced).  
+3. **DC Approver** approves → **payment voucher** is issued.  
+4. Reject needs a typed reason.
+
+NHQ remittance expects census collection for that year to be **finished**. Unrestricted withdrawals must respect bank headroom (bank minus Due to NHQ).
+
+### 13.10 Payment vouchers
+
+**Paths:** `/pages/PaymentVoucherView.php`, `/pages/PaymentVoucherPrint.php`
+
+View and print branded vouchers (number, payee, amount in figures and words, purpose, auth/DC blocks).
+
+### 13.11 Bank reconciliation
+
+**Path:** `/pages/FinanceBankRecon.php`
+
+1. Open month/year.  
+2. Enter statement date, ending balance, outstanding deposits/withdrawals.  
+3. Submit for review.  
+4. A **different** person marks reviewed.
+
+### 13.12 Reports
+
+| Report | Path | Use |
+| --- | --- | --- |
+| Current financial status | `/pages/FinanceReportStatus.php` | Snapshot of balances and census remittance; print/CSV |
+| Annual finance report | `/pages/FinanceReportAnnual.php` | FY receipts, bank movements, NHQ; print/CSV |
+
+Print layouts use district letterhead. Status footer: *Internal Use Only · Generated for district finance oversight*.
+
+### 13.13 Bank account & officers
+
+**Path:** `/pages/FinanceBankAccount.php`
+
+- **ADC Admin** unlocks bank details with Warrant DB password, then edits bank / branch / account name / number.  
+- **Portal Admin** assigns collector, authoriser, DC approver, reconciler to district officials with system accounts.  
+- Tick at least one responsibility when saving an officer.
+
+### 13.14 Finance settings
+
+**Path:** `/pages/FinanceSettings.php` (Admin)
+
+- FY end month, undeposited warn days  
+- Authorised **census officer** (district official with login — saving grants Finance collector access)  
+- NHQ payee name/details, retention note  
+- **Open / seed financial year** with opening cash, bank, and Due to NHQ (LKR). FY label defaults to the current year. Saved openings reload on the form after save.
+
+### 13.15 Census collection status
+
+**Path:** `/pages/CensusCollection.php` (Admin)
+
+Mark a census year **finished** (allows NHQ remittance) or **reopen** with a mandatory reason.
+
+---
+
+## 14. Scout self-service (PIN)
+
+After scout sign-in:
+
+| Page | What scouts can do |
+| --- | --- |
+| My profile | View own summary |
+| Update my details | Preferred name, phone, email, address, school, grade, emergency contact |
+| Guardians | Add/edit/remove (at least one must remain if already present) |
+| Profile picture | Upload when photo consent is ticked |
+| Scout report | View/print own report |
+
+Read-only for scouts: register number, DOB, gender, section, group, membership status, staff notes. **No PIN reset.**
+
+---
+
+## 15. Amounts, validation, and errors
+
+Across Finance forms:
+
+- Money boxes are **right-aligned**, currency labelled **LKR**.  
+- Letters and invalid symbols are blocked; at most **two decimal places**.  
+- Required fields and ranges are checked in the browser; the server checks again.  
+- Errors appear in a red **alert** at the top and under invalid fields.  
+- After a failed save, many forms keep what you typed so you can fix and resubmit.  
+- Security checks (CSRF / Turnstile) may ask you to retry if a token expired.
+
+---
+
+## 16. Common problems
+
+| Problem | What to try |
+| --- | --- |
+| Cannot open Finance | Need Finance view/collect (or Admin). District Officials: tick ops on Staff access; also bank officer flags if collecting |
+| Save blocked with no message | Check the red alert; choose required dropdowns (e.g. census officer); fix highlighted fields |
+| Opening balances look like `0.00` after save | Confirm FY label (defaults to current year); reopen Finance settings — saved openings should reload |
+| Cannot approve own withdrawal | By design (segregation of duties). Another authoriser/DC must act |
+| NHQ payment refused | Finish census collection for that year first; check Due to NHQ and bank headroom |
+| Scout not found for a leader | Out of group/section scope |
+| Cannot assign award | Pathway order / Minimum Service Period, or missing examiner |
+| PIN forgotten | Scout leader asks ADC Admin to issue a new PIN |
+| Staff password forgotten | Reset in Warrant DB app (`adm.kalutarascouts.lk`) |
+| Print looks unstyled | Use the page Print / PDF control; allow background graphics in the browser print dialog |
+
+---
+
+## Quick URL map
+
+| Module | URL |
+| --- | --- |
+| Staff login | `/pages/Login.php` |
+| Scout login | `/pages/ScoutLogin.php` |
+| Dashboard | `/` |
+| Scout records | `/pages/Scout.php` |
+| Register scout | `/pages/CreateScout.php` |
+| Awards / Proficiencies | `/pages/Awards.php` · `/pages/Proficiencies.php` |
+| Assign award / badge | `/pages/AssignAward.php` |
+| Badge examiners | `/pages/BadgeExaminers.php` |
+| Events | `/pages/Events.php` |
+| Progress log | `/pages/ProgressLog.php` |
+| Scout report | `/pages/ScoutReport.php` |
+| Staff access | `/pages/StaffAccess.php` |
+| System integrity | `/pages/Integrity.php` |
+| Finance hub | `/pages/Finance.php` |
+| Census unpaid / fees / collection | `/pages/CensusUnpaid.php` · `CensusFees.php` · `CensusCollection.php` |
+| Invoice / bulk | `/pages/InvoiceCreate.php` · `CensusBulkCollect.php` |
+| Cash & bank / Withdrawals | `/pages/FinanceCashBank.php` · `FinanceWithdrawals.php` |
+| Bank recon / reports | `/pages/FinanceBankRecon.php` · `FinanceReportStatus.php` · `FinanceReportAnnual.php` |
+| Bank & officers / Settings | `/pages/FinanceBankAccount.php` · `FinanceSettings.php` |
+
+---
+
+## Related documents
+
+| Document | Role |
+| --- | --- |
+| [`USER_GUIDE.md`](USER_GUIDE.md) (this file) | How to use the portal day to day |
+| [`SRS.md`](SRS.md) | Formal requirements |
+| [`spec.md`](spec.md) | Architecture and build contract |
+| [`census-finance-module-plan.md`](census-finance-module-plan.md) | Finance design and controls |
+| [`../README.md`](../README.md) | Setup and project overview |
+
+---
+
+## Revision history
+
+| Version | Date | Changes |
+| --- | --- | --- |
+| 1.0 | 5 December 2026 | First full user guide covering youth, programme, access, integrity, and finance modules |

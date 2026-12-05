@@ -27,12 +27,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         } else {
             $y = request_int('fee_year', $year);
             $type = request_enum('member_type', ['scout', 'leader'], 'scout');
-            $amt = (float) str_replace(',', '', request_string('fee_amount', 20));
+            $amt = finance_parse_money_input(request_string('fee_amount', 20), false);
             $notes = request_string('notes', 200);
-            if ($amt < 0) {
-                $error = 'Fee cannot be negative.';
+            if ($y < 1900 || $y > 2100) {
+                $error = 'Enter a valid fee year.';
+            } elseif ($amt === null) {
+                $error = 'Fee must be a valid LKR amount (numbers only, max 2 decimals).';
             } elseif (census_set_fee($conn, $y, $type, $amt, $by, $notes)) {
-                flash_set('success', ucfirst($type) . ' fee for ' . $y . ' saved.');
+                flash_set('success', ucfirst($type) . ' fee for ' . $y . ' saved: ' . finance_lkr($amt) . '.');
                 header('Location: CensusFees.php');
                 exit();
             } else {
@@ -74,29 +76,42 @@ if ($res) {
     <div class="ks-page-head"><div><h2>Census fees</h2><p class="lede">Separate scout and leader fees per year. If a year has no fee, the latest configured fee for that type is used.</p></div>
         <a class="btn btn-secondary" href="Finance.php">Finance</a></div>
     <?php render_flash($flash); ?>
-    <?php if ($error): ?><div class="alert alert-danger"><?php echo h($error); ?></div><?php endif; ?>
+    <?php render_finance_error($error); ?>
 
-    <form method="post" class="ks-sheet mb-3">
+    <form method="post" class="ks-sheet mb-3" data-finance-form data-finance-alert="finance-form-alert" novalidate>
         <?php echo csrf_field(); ?>
         <input type="hidden" name="do" value="year">
-        <label class="form-label">Current district census year</label>
-        <div class="d-flex gap-2">
-            <input type="number" class="form-control" style="max-width:8rem" name="census_year" value="<?php echo (int) $year; ?>" required>
+        <label class="form-label" for="census_year_current">Current district census year</label>
+        <div style="display:flex;flex-wrap:wrap;gap:0.65rem;align-items:center;">
+            <input type="number" class="form-control" style="max-width:8rem" id="census_year_current" name="census_year" min="1900" max="2100" data-finance-int value="<?php echo (int) $year; ?>" required>
             <button class="btn btn-primary" type="submit">Save year</button>
         </div>
         <div class="form-security mt-2"><?php echo turnstile_widget('census-fees'); ?></div>
     </form>
 
-    <form method="post" class="ks-sheet mb-3">
+    <form method="post" class="ks-sheet mb-3" data-finance-form data-finance-alert="finance-form-alert" novalidate>
         <?php echo csrf_field(); ?>
         <input type="hidden" name="do" value="fee">
         <div class="row g-3">
-            <div class="col-md-3"><label class="form-label">Year</label><input type="number" class="form-control" name="fee_year" value="<?php echo (int) $year; ?>" required></div>
-            <div class="col-md-3"><label class="form-label">Type</label>
-                <select name="member_type" class="form-select"><option value="scout">Scout</option><option value="leader">Leader</option></select>
+            <div class="col-md-3">
+                <label class="form-label" for="fee_year">Year</label>
+                <input type="number" class="form-control" id="fee_year" name="fee_year" min="1900" max="2100" data-finance-int value="<?php echo (int) $year; ?>" required>
             </div>
-            <div class="col-md-3"><label class="form-label">Fee (LKR)</label><input class="form-control" name="fee_amount" required></div>
-            <div class="col-md-3"><label class="form-label">Notes</label><input class="form-control" name="notes"></div>
+            <div class="col-md-3">
+                <label class="form-label" for="member_type">Type</label>
+                <select name="member_type" id="member_type" class="form-select" data-no-search="1">
+                    <option value="scout">Scout</option>
+                    <option value="leader">Leader</option>
+                </select>
+            </div>
+            <div class="col-md-3 finance-money-field">
+                <label class="form-label" for="fee_amount">Fee <span class="finance-money-currency">LKR</span></label>
+                <input class="form-control finance-money-input" id="fee_amount" name="fee_amount" data-finance-money required value="<?php echo h($_SERVER['REQUEST_METHOD'] === 'POST' && request_string('do', 10) === 'fee' ? request_string('fee_amount', 20) : ''); ?>">
+            </div>
+            <div class="col-md-3">
+                <label class="form-label" for="fee_notes">Notes</label>
+                <input class="form-control" id="fee_notes" name="notes" maxlength="200" value="<?php echo h($_SERVER['REQUEST_METHOD'] === 'POST' && request_string('do', 10) === 'fee' ? request_string('notes', 200) : ''); ?>">
+            </div>
         </div>
         <div class="form-security mt-2"><?php echo turnstile_widget('census-fees'); ?></div>
         <button class="btn btn-primary mt-3" type="submit">Save fee</button>
@@ -140,6 +155,7 @@ if ($res) {
 </div>
 <?php include '../components/Footer.php'; ?>
 <?php portal_scripts('../'); ?>
+<?php portal_finance_scripts('../'); ?>
 <?php portal_datatable_scripts(); ?>
 </body>
 </html>

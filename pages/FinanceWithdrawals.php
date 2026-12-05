@@ -12,18 +12,28 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if (!form_guard('finance-withdraw', $guardError)) {
         $error = $guardError ?? 'Security check failed.';
     } elseif ($action === 'request' && finance_can_collect($conn)) {
-        $amount = (float) str_replace(',', '', request_string('amount', 20));
         $date = request_string('request_date', 12) ?: date('Y-m-d');
         $desc = request_string('description', 200);
         $ptype = request_enum('purpose_type', ['general', 'nhq_census', 'other_payment'], 'general');
         $cy = $ptype === 'nhq_census' ? request_int('census_year', $year) : null;
-        $result = finance_request_withdrawal($conn, $amount, $date, $desc, $ptype, $cy);
-        if (!empty($result['ok'])) {
-            flash_set('success', 'Withdrawal request #' . (int) $result['id'] . ' submitted for authorization.');
-            header('Location: FinanceWithdrawals.php');
-            exit();
+        $amount = finance_parse_money_input(request_string('amount', 20), false);
+        if (!valid_date($date)) {
+            $error = 'Enter a valid request date.';
+        } elseif ($desc === '') {
+            $error = 'Enter a description / purpose for this withdrawal.';
+        } elseif ($amount === null || $amount <= 0) {
+            $error = 'Enter a valid positive LKR amount (numbers only, max 2 decimals).';
+        } elseif ($ptype === 'nhq_census' && ($cy === null || $cy < 1900)) {
+            $error = 'Enter a valid census year for NHQ remittance.';
+        } else {
+            $result = finance_request_withdrawal($conn, $amount, $date, $desc, $ptype, $cy);
+            if (!empty($result['ok'])) {
+                flash_set('success', 'Withdrawal request #' . (int) $result['id'] . ' submitted for authorization.');
+                header('Location: FinanceWithdrawals.php');
+                exit();
+            }
+            $error = $result['error'] ?? 'Request failed.';
         }
-        $error = $result['error'] ?? 'Request failed.';
     } elseif ($action === 'authorize' && finance_can_authorize($conn)) {
         $id = request_int('id', 0);
         $result = finance_authorize_withdrawal($conn, $id);
@@ -45,13 +55,19 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     } elseif ($action === 'reject' && (finance_can_authorize($conn) || finance_can_dc_approve($conn))) {
         $id = request_int('id', 0);
         $reason = request_string('reject_reason', 200);
-        $result = finance_reject_withdrawal($conn, $id, $reason ?: 'Rejected');
-        if (!empty($result['ok'])) {
-            flash_set('success', 'Request #' . $id . ' rejected.');
-            header('Location: FinanceWithdrawals.php');
-            exit();
+        if ($id <= 0) {
+            $error = 'Choose a withdrawal request to reject.';
+        } elseif (trim($reason) === '') {
+            $error = 'Enter a reject reason.';
+        } else {
+            $result = finance_reject_withdrawal($conn, $id, $reason);
+            if (!empty($result['ok'])) {
+                flash_set('success', 'Request #' . $id . ' rejected.');
+                header('Location: FinanceWithdrawals.php');
+                exit();
+            }
+            $error = $result['error'] ?? 'Reject failed.';
         }
-        $error = $result['error'] ?? 'Reject failed.';
     } else {
         $error = 'Not allowed for this action.';
     }
@@ -83,26 +99,39 @@ $collection = census_collection_status($conn, $year);
     <div class="ks-page-head"><div><h2>Withdrawals &amp; NHQ payments</h2><p class="lede">Authorize then DC-approve. Each approval issues a payment voucher. NHQ remittance requires finished census collection.</p></div>
         <a class="btn btn-secondary" href="Finance.php">Finance</a></div>
     <?php render_flash($flash); ?>
-    <?php if ($error): ?><div class="alert alert-danger"><?php echo h($error); ?></div><?php endif; ?>
+    <?php render_finance_error($error); ?>
 
     <?php if (finance_can_collect($conn)): ?>
-    <form method="post" class="ks-sheet mb-3">
+    <form method="post" class="ks-sheet mb-3" id="finance-withdraw-request" data-finance-form data-finance-alert="finance-form-alert" novalidate>
         <?php echo csrf_field(); ?>
         <input type="hidden" name="do" value="request">
         <h3 style="margin-top:0;">New request</h3>
         <p class="hint">Census <?php echo (int) $year; ?> collection is <strong><?php echo h($collection); ?></strong>. NHQ outstanding <?php echo h(finance_lkr($nhqOut)); ?>. Unrestricted headroom <?php echo h(finance_lkr(finance_unrestricted_headroom($conn))); ?>.</p>
         <div class="row g-3">
-            <div class="col-md-3"><label class="form-label">Date</label><input type="date" class="form-control" name="request_date" value="<?php echo h(date('Y-m-d')); ?>" required></div>
-            <div class="col-md-3"><label class="form-label">Amount</label><input class="form-control" name="amount" required></div>
-            <div class="col-md-3"><label class="form-label">Purpose type</label>
-                <select name="purpose_type" class="form-select">
+            <div class="col-md-3">
+                <label class="form-label" for="request_date">Date</label>
+                <input type="date" class="form-control" id="request_date" name="request_date" value="<?php echo h($_SERVER['REQUEST_METHOD'] === 'POST' ? request_string('request_date', 12) : date('Y-m-d')); ?>" required>
+            </div>
+            <div class="col-md-3 finance-money-field">
+                <label class="form-label" for="wd_amount">Amount <span class="finance-money-currency">LKR</span></label>
+                <input class="form-control finance-money-input" id="wd_amount" name="amount" data-finance-money data-money-positive="1" required value="<?php echo h($_SERVER['REQUEST_METHOD'] === 'POST' ? request_string('amount', 20) : ''); ?>">
+            </div>
+            <div class="col-md-3">
+                <label class="form-label" for="purpose_type">Purpose type</label>
+                <select name="purpose_type" id="purpose_type" class="form-select" data-no-search="1">
                     <option value="general">General</option>
                     <option value="nhq_census">Pay NHQ (census)</option>
                     <option value="other_payment">Other payment</option>
                 </select>
             </div>
-            <div class="col-md-3"><label class="form-label">Census year (NHQ)</label><input type="number" class="form-control" name="census_year" value="<?php echo (int) $year; ?>"></div>
-            <div class="col-md-12"><label class="form-label">Description / purpose</label><input class="form-control" name="description" required></div>
+            <div class="col-md-3">
+                <label class="form-label" for="census_year">Census year (NHQ)</label>
+                <input type="number" class="form-control" id="census_year" name="census_year" min="1900" max="2100" data-finance-int value="<?php echo (int) $year; ?>">
+            </div>
+            <div class="col-md-12">
+                <label class="form-label" for="wd_description">Description / purpose</label>
+                <input class="form-control" id="wd_description" name="description" required maxlength="200" value="<?php echo h($_SERVER['REQUEST_METHOD'] === 'POST' ? request_string('description', 200) : ''); ?>">
+            </div>
         </div>
         <div class="form-security mt-2"><?php echo turnstile_widget('finance-withdraw'); ?></div>
         <button class="btn btn-primary mt-3" type="submit">Submit for authorization</button>
@@ -147,10 +176,14 @@ $collection = census_collection_status($conn, $year);
                                 <button class="btn btn-sm btn-primary" type="submit">DC approve</button></form>
                         <?php endif; ?>
                         <?php if (in_array($w['status'], ['pending_auth', 'authorized', 'pending_dc'], true) && (finance_can_authorize($conn) || finance_can_dc_approve($conn))): ?>
-                            <form method="post" class="d-inline"><?php echo csrf_field(); ?><input type="hidden" name="do" value="reject"><input type="hidden" name="id" value="<?php echo (int) $w['id']; ?>">
-                                <input type="hidden" name="reject_reason" value="Rejected">
+                            <form method="post" class="d-inline finance-reject-form" data-finance-form data-finance-alert="finance-form-alert" novalidate>
+                                <?php echo csrf_field(); ?>
+                                <input type="hidden" name="do" value="reject">
+                                <input type="hidden" name="id" value="<?php echo (int) $w['id']; ?>">
+                                <input class="form-control form-control-sm d-inline-block mb-1" style="width:9rem" name="reject_reason" maxlength="200" required placeholder="Reject reason" aria-label="Reject reason">
                                 <div class="form-security d-none"><?php echo turnstile_widget('finance-withdraw'); ?></div>
-                                <button class="btn btn-sm btn-secondary" type="submit">Reject</button></form>
+                                <button class="btn btn-sm btn-secondary" type="submit">Reject</button>
+                            </form>
                         <?php endif; ?>
                     </td>
                 </tr>
@@ -161,6 +194,7 @@ $collection = census_collection_status($conn, $year);
 </div>
 <?php include '../components/Footer.php'; ?>
 <?php portal_scripts('../'); ?>
+<?php portal_finance_scripts('../'); ?>
 <?php portal_datatable_scripts(); ?>
 </body>
 </html>

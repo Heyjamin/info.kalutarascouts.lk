@@ -250,7 +250,7 @@ $leaderFee = census_fee_for_year($conn, $year, 'leader');
     </div>
 
     <?php render_flash($flash); ?>
-    <?php if ($error): ?><div class="alert alert-danger"><?php echo h($error); ?></div><?php endif; ?>
+    <?php render_finance_error($error); ?>
 
     <section class="ks-sheet mb-3">
         <h3 style="margin-top:0;font-size:1.05rem;">1. Download CSV format</h3>
@@ -312,24 +312,24 @@ $leaderFee = census_fee_for_year($conn, $year, 'leader');
 
     <section class="ks-sheet mb-3">
         <h3 style="margin-top:0;font-size:1.05rem;">2. Upload filled CSV</h3>
-        <form method="post" enctype="multipart/form-data">
+        <form method="post" enctype="multipart/form-data" data-finance-form data-finance-alert="finance-form-alert" novalidate>
             <?php echo csrf_field(); ?>
             <input type="hidden" name="do" value="csv">
             <div class="row g-3">
                 <div class="col-md-3">
-                    <label class="form-label">Default member type</label>
-                    <select name="member_type" class="form-select">
+                    <label class="form-label" for="csv_member_type">Default member type</label>
+                    <select name="member_type" id="csv_member_type" class="form-select" data-no-search="1">
                         <option value="scout" <?php echo $tab === 'scout' ? 'selected' : ''; ?>>Scout (if column blank)</option>
                         <option value="leader" <?php echo $tab === 'leader' ? 'selected' : ''; ?>>Leader (if column blank)</option>
                     </select>
                 </div>
                 <div class="col-md-3">
-                    <label class="form-label">Default census year</label>
-                    <input type="number" class="form-control" name="census_year" value="<?php echo (int) $year; ?>" required>
+                    <label class="form-label" for="csv_census_year">Default census year</label>
+                    <input type="number" class="form-control" id="csv_census_year" name="census_year" min="1900" max="2100" data-finance-int value="<?php echo (int) $year; ?>" required>
                 </div>
                 <div class="col-md-3">
-                    <label class="form-label">Default paid date</label>
-                    <input type="date" class="form-control" name="paid_date" value="<?php echo h($defaultPaid); ?>" required>
+                    <label class="form-label" for="csv_paid_date">Default paid date</label>
+                    <input type="date" class="form-control" id="csv_paid_date" name="paid_date" value="<?php echo h($defaultPaid); ?>" required>
                 </div>
                 <div class="col-md-12">
                     <label class="form-label" for="census_csv">CSV file</label>
@@ -343,28 +343,28 @@ $leaderFee = census_fee_for_year($conn, $year, 'leader');
 
     <details class="ks-sheet mb-3" <?php echo $mode === 'paste' ? 'open' : ''; ?>>
         <summary style="cursor:pointer;font-weight:600;">Or paste register numbers</summary>
-        <form method="post" class="mt-3">
+        <form method="post" class="mt-3" data-finance-form data-finance-alert="finance-form-alert" novalidate>
             <?php echo csrf_field(); ?>
             <input type="hidden" name="do" value="paste">
             <div class="row g-3">
                 <div class="col-md-3">
-                    <label class="form-label">Member type</label>
-                    <select name="member_type" class="form-select">
+                    <label class="form-label" for="paste_member_type">Member type</label>
+                    <select name="member_type" id="paste_member_type" class="form-select" data-no-search="1">
                         <option value="scout" <?php echo $tab === 'scout' ? 'selected' : ''; ?>>Scouts</option>
                         <option value="leader" <?php echo $tab === 'leader' ? 'selected' : ''; ?>>Leaders</option>
                     </select>
                 </div>
                 <div class="col-md-3">
-                    <label class="form-label">Census year</label>
-                    <input type="number" class="form-control" name="census_year" value="<?php echo (int) $year; ?>" required>
+                    <label class="form-label" for="paste_census_year">Census year</label>
+                    <input type="number" class="form-control" id="paste_census_year" name="census_year" min="1900" max="2100" data-finance-int value="<?php echo (int) $year; ?>" required>
                 </div>
                 <div class="col-md-3">
-                    <label class="form-label">Paid date</label>
-                    <input type="date" class="form-control" name="paid_date" value="<?php echo h($defaultPaid); ?>" required>
+                    <label class="form-label" for="paste_paid_date">Paid date</label>
+                    <input type="date" class="form-control" id="paste_paid_date" name="paid_date" value="<?php echo h($defaultPaid); ?>" required>
                 </div>
                 <div class="col-md-12">
-                    <label class="form-label">Register numbers</label>
-                    <textarea class="form-control" name="reg_list" rows="10" required placeholder="One register number per line"></textarea>
+                    <label class="form-label" for="reg_list">Register numbers</label>
+                    <textarea class="form-control" id="reg_list" name="reg_list" rows="10" required placeholder="One register number per line"></textarea>
                 </div>
             </div>
             <div class="form-security mt-3"><?php echo turnstile_widget('census-bulk'); ?></div>
@@ -393,6 +393,7 @@ $leaderFee = census_fee_for_year($conn, $year, 'leader');
 </div>
 <?php include '../components/Footer.php'; ?>
 <?php portal_scripts('../'); ?>
+<?php portal_finance_scripts('../'); ?>
 <?php portal_datatable_scripts(); ?>
 </body>
 </html>

@@ -147,22 +147,22 @@ if ($selectedOfficerId > 0 && !isset($officialById[$selectedOfficerId])) {
         </div>
     </div>
     <?php render_flash($flash); ?>
-    <div id="finance-settings-alert" class="alert alert-danger" <?php echo $error === '' ? 'hidden' : ''; ?>><?php echo h($error !== '' ? $error : ''); ?></div>
+    <?php render_finance_error($error, 'finance-settings-alert'); ?>
 
-    <form method="post" class="ks-sheet" id="finance-settings-form" novalidate>
+    <form method="post" class="ks-sheet" id="finance-settings-form" data-finance-form data-finance-alert="finance-settings-alert" novalidate>
         <?php echo csrf_field(); ?>
         <div class="row g-3">
             <div class="col-md-4">
                 <label class="form-label" for="finance_fy_end_month">FY end month (1–12)</label>
-                <input type="number" id="finance_fy_end_month" name="finance_fy_end_month" class="form-control" min="1" max="12" step="1" inputmode="numeric" pattern="[0-9]*" required value="<?php echo h($_SERVER['REQUEST_METHOD'] === 'POST' ? (string) request_int('finance_fy_end_month', 12) : $g('finance_fy_end_month', '12')); ?>">
+                <input type="number" id="finance_fy_end_month" name="finance_fy_end_month" class="form-control" min="1" max="12" step="1" inputmode="numeric" data-finance-int required value="<?php echo h($_SERVER['REQUEST_METHOD'] === 'POST' ? (string) request_int('finance_fy_end_month', 12) : $g('finance_fy_end_month', '12')); ?>">
             </div>
             <div class="col-md-4">
                 <label class="form-label" for="finance_undeposited_warn_days">Undeposited warn days</label>
-                <input type="number" id="finance_undeposited_warn_days" name="finance_undeposited_warn_days" class="form-control" min="0" max="365" step="1" inputmode="numeric" pattern="[0-9]*" required value="<?php echo h($_SERVER['REQUEST_METHOD'] === 'POST' ? (string) request_int('finance_undeposited_warn_days', 3) : $g('finance_undeposited_warn_days', '3')); ?>">
+                <input type="number" id="finance_undeposited_warn_days" name="finance_undeposited_warn_days" class="form-control" min="0" max="365" step="1" inputmode="numeric" data-finance-int required value="<?php echo h($_SERVER['REQUEST_METHOD'] === 'POST' ? (string) request_int('finance_undeposited_warn_days', 3) : $g('finance_undeposited_warn_days', '3')); ?>">
             </div>
             <div class="col-md-4">
                 <label class="form-label" for="finance_census_officer_wdb_user_id">Census officer *</label>
-                <select class="form-select" id="finance_census_officer_wdb_user_id" name="finance_census_officer_wdb_user_id">
+                <select class="form-select" id="finance_census_officer_wdb_user_id" name="finance_census_officer_wdb_user_id" required data-required-nonzero="1">
                     <option value="">— Choose a district official —</option>
                     <?php foreach ($officials as $o): ?>
                         <option value="<?php echo (int) $o['id']; ?>" <?php echo $selectedOfficerId === (int) $o['id'] ? 'selected' : ''; ?>>
@@ -198,15 +198,15 @@ if ($selectedOfficerId > 0 && !isset($officialById[$selectedOfficerId])) {
             </div>
             <div class="col-md-3 finance-money-field">
                 <label class="form-label" for="opening_cash">Opening cash <span class="finance-money-currency">LKR</span></label>
-                <input class="form-control finance-money-input" id="opening_cash" name="opening_cash" type="text" inputmode="decimal" autocomplete="off" data-finance-money value="<?php echo h($postedCash); ?>">
+                <input class="form-control finance-money-input" id="opening_cash" name="opening_cash" type="text" inputmode="decimal" autocomplete="off" data-finance-money data-money-allow-empty="1" value="<?php echo h($postedCash); ?>">
             </div>
             <div class="col-md-3 finance-money-field">
                 <label class="form-label" for="opening_bank">Opening bank <span class="finance-money-currency">LKR</span></label>
-                <input class="form-control finance-money-input" id="opening_bank" name="opening_bank" type="text" inputmode="decimal" autocomplete="off" data-finance-money value="<?php echo h($postedBank); ?>">
+                <input class="form-control finance-money-input" id="opening_bank" name="opening_bank" type="text" inputmode="decimal" autocomplete="off" data-finance-money data-money-allow-empty="1" value="<?php echo h($postedBank); ?>">
             </div>
             <div class="col-md-3 finance-money-field">
                 <label class="form-label" for="opening_due_to_nhq">Opening due to NHQ <span class="finance-money-currency">LKR</span></label>
-                <input class="form-control finance-money-input" id="opening_due_to_nhq" name="opening_due_to_nhq" type="text" inputmode="decimal" autocomplete="off" data-finance-money value="<?php echo h($postedDue); ?>">
+                <input class="form-control finance-money-input" id="opening_due_to_nhq" name="opening_due_to_nhq" type="text" inputmode="decimal" autocomplete="off" data-finance-money data-money-allow-empty="1" value="<?php echo h($postedDue); ?>">
             </div>
         </div>
 
@@ -216,118 +216,20 @@ if ($selectedOfficerId > 0 && !isset($officialById[$selectedOfficerId])) {
 </div>
 <?php include '../components/Footer.php'; ?>
 <?php portal_scripts('../'); ?>
+<?php portal_finance_scripts('../'); ?>
 <script>
 (function () {
   var form = document.getElementById('finance-settings-form');
-  var alertEl = document.getElementById('finance-settings-alert');
   var officer = document.getElementById('finance_census_officer_wdb_user_id');
-  if (!form || !officer) return;
-
-  function showError(msg) {
-    if (!alertEl) {
-      window.alert(msg);
-      return;
-    }
-    alertEl.hidden = false;
-    alertEl.textContent = msg;
-    alertEl.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
-  }
-
-  function sanitizeMoneyInput(el) {
-    var start = el.selectionStart;
-    var before = el.value;
-    var cleaned = before.replace(/[^\d.]/g, '');
-    var parts = cleaned.split('.');
-    if (parts.length > 2) {
-      cleaned = parts[0] + '.' + parts.slice(1).join('');
-      parts = cleaned.split('.');
-    }
-    if (parts.length === 2) {
-      cleaned = parts[0] + '.' + parts[1].slice(0, 2);
-    }
-    if (cleaned !== before) {
-      el.value = cleaned;
-      if (typeof start === 'number') {
-        var pos = Math.min(start, cleaned.length);
-        el.setSelectionRange(pos, pos);
-      }
-    }
-  }
-
-  function isValidMoney(raw) {
-    var v = String(raw || '').trim();
-    if (v === '') return true;
-    return /^\d+(\.\d{1,2})?$/.test(v);
-  }
-
-  form.querySelectorAll('[data-finance-money]').forEach(function (el) {
-    el.addEventListener('beforeinput', function (e) {
-      if (!e.data) return;
-      if (!/[\d.]/.test(e.data)) {
-        e.preventDefault();
-      }
-    });
-    el.addEventListener('input', function () { sanitizeMoneyInput(el); });
-    el.addEventListener('paste', function () {
-      window.setTimeout(function () { sanitizeMoneyInput(el); }, 0);
-    });
-    el.addEventListener('blur', function () {
-      var v = String(el.value || '').trim();
-      if (v === '') {
-        el.value = '0.00';
-        return;
-      }
-      if (isValidMoney(v)) {
-        el.value = Number(v).toFixed(2);
-      }
-    });
-  });
-
+  if (!form || !officer || !window.KSFinanceForms) return;
   form.addEventListener('submit', function (e) {
     var value = officer.value || '';
-    if (officer.tomselect) {
-      value = officer.tomselect.getValue() || '';
-    }
+    if (officer.tomselect) value = officer.tomselect.getValue() || '';
     if (!value || String(value) === '0') {
       e.preventDefault();
-      showError('Choose the census officer from the district officials list before saving.');
-      if (officer.tomselect) officer.tomselect.focus();
-      else officer.focus();
-      return false;
+      window.KSFinanceForms.showError(form, 'Choose the census officer from the district officials list before saving.', officer);
     }
-
-    var moneyFields = form.querySelectorAll('[data-finance-money]');
-    for (var i = 0; i < moneyFields.length; i++) {
-      var field = moneyFields[i];
-      if (!isValidMoney(field.value)) {
-        e.preventDefault();
-        showError('Opening balances must be valid LKR amounts with up to two decimal places (numbers only).');
-        field.focus();
-        return false;
-      }
-    }
-
-    var fyMonth = form.querySelector('[name="finance_fy_end_month"]');
-    var warnDays = form.querySelector('[name="finance_undeposited_warn_days"]');
-    if (fyMonth) {
-      var m = parseInt(fyMonth.value, 10);
-      if (!m || m < 1 || m > 12) {
-        e.preventDefault();
-        showError('FY end month must be a whole number from 1 to 12.');
-        fyMonth.focus();
-        return false;
-      }
-    }
-    if (warnDays) {
-      var d = parseInt(warnDays.value, 10);
-      if (isNaN(d) || d < 0 || d > 365) {
-        e.preventDefault();
-        showError('Undeposited warn days must be a whole number from 0 to 365.');
-        warnDays.focus();
-        return false;
-      }
-    }
-  });
+  }, true);
 })();
 </script>
 </body>

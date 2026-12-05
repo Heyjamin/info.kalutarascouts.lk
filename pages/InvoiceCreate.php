@@ -20,8 +20,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         }
         $date = request_string('invoice_date', 12) ?: date('Y-m-d');
         $notes = request_string('notes', 200);
-        $amount = (float) str_replace(',', '', request_string('amount', 20));
+        $amountRaw = request_string('amount', 20);
+        $amountParsed = finance_parse_money_input($amountRaw, true, 0.0);
+        $amount = $amountParsed === null ? -1.0 : $amountParsed;
         $purposeText = request_string('purpose_text', 200);
+        if (!valid_date($date)) {
+            $error = 'Enter a valid invoice date.';
+        } elseif ($amountParsed === null) {
+            $error = 'Amount must be a valid LKR value (numbers only, max 2 decimals), or leave blank for the census fee.';
+        }
         $nonCensusKind = request_enum('non_census_kind', ['donation', 'other'], 'other');
         $lines = [];
         $header = [
@@ -38,7 +45,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             'payer_email' => '',
         ];
 
-        if ($payerType === 'scout') {
+        if ($error !== '') {
+            // Keep prior validation error (date/amount).
+        } elseif ($payerType === 'scout') {
             $scId = request_int('scout_id', 0);
             $scout = finance_resolve_scout_by_id($conn, $scId);
             if (!$scout) {
@@ -231,9 +240,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         <a class="btn btn-secondary" href="Finance.php">Finance</a>
     </div>
     <?php render_flash($flash); ?>
-    <?php if ($error): ?><div class="alert alert-danger"><?php echo h($error); ?></div><?php endif; ?>
+    <?php render_finance_error($error); ?>
 
-    <form method="post" class="ks-sheet" id="invoice-create-form">
+    <form method="post" class="ks-sheet" id="invoice-create-form" data-finance-form data-finance-alert="finance-form-alert" novalidate>
         <?php echo csrf_field(); ?>
 
         <h3 style="margin-top:0;font-size:1.05rem;">Paid by</h3>
@@ -303,14 +312,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 <label class="form-label" for="invoice_date">Invoice date</label>
                 <input type="date" class="form-control" id="invoice_date" name="invoice_date" value="<?php echo h(date('Y-m-d')); ?>" required>
             </div>
-            <div class="col-md-4">
-                <label class="form-label" for="amount" id="amount-label">Amount (blank = census fee)</label>
-                <input class="form-control" id="amount" name="amount" inputmode="decimal" placeholder="LKR">
+            <div class="col-md-4 finance-money-field">
+                <label class="form-label" for="amount" id="amount-label">Amount (blank = census fee) <span class="finance-money-currency">LKR</span></label>
+                <input class="form-control finance-money-input" id="amount" name="amount" data-finance-money data-money-allow-empty="1" inputmode="decimal" placeholder="0.00" value="<?php echo h($_SERVER['REQUEST_METHOD'] === 'POST' ? request_string('amount', 20) : ''); ?>">
                 <p class="hint mb-0" id="fee-hint">Scout fee <?php echo h(finance_lkr($scoutFee ?? 0)); ?> · Leader fee <?php echo h(finance_lkr($leaderFee ?? 0)); ?></p>
             </div>
             <div class="col-md-8" id="purpose-text-wrap" hidden>
                 <label class="form-label" for="purpose_text">Purpose *</label>
-                <input class="form-control" id="purpose_text" name="purpose_text" maxlength="200" placeholder="Describe what this payment is for">
+                <input class="form-control" id="purpose_text" name="purpose_text" maxlength="200" placeholder="Describe what this payment is for" value="<?php echo h($_SERVER['REQUEST_METHOD'] === 'POST' ? request_string('purpose_text', 200) : ''); ?>">
             </div>
             <div class="col-md-4" id="non-census-kind-wrap" hidden>
                 <label class="form-label" for="non_census_kind">Record as</label>
@@ -331,19 +340,26 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 </div>
 <?php include '../components/Footer.php'; ?>
 <?php portal_scripts('../'); ?>
+<?php portal_finance_scripts('../'); ?>
 <script>
 (function () {
+  var form = document.getElementById('invoice-create-form');
   var payerRadios = document.querySelectorAll('input[name="payer_type"]');
   var purposeMode = document.getElementById('purpose_mode');
   var purposeModeWrap = document.getElementById('purpose-mode-wrap');
   var purposeTextWrap = document.getElementById('purpose-text-wrap');
   var nonCensusKindWrap = document.getElementById('non-census-kind-wrap');
   var amountLabel = document.getElementById('amount-label');
+  var amountInput = document.getElementById('amount');
+  var purposeText = document.getElementById('purpose_text');
   var feeHint = document.getElementById('fee-hint');
   var scoutId = document.getElementById('scout_id');
   var leaderId = document.getElementById('leader_id');
   var scoutSelected = document.getElementById('scout_selected');
   var leaderSelected = document.getElementById('leader_selected');
+  var donorName = document.getElementById('donor_name');
+  var donorAddress = document.getElementById('donor_address');
+  var donorEmail = document.getElementById('donor_email');
 
   function payerType() {
     var el = document.querySelector('input[name="payer_type"]:checked');
@@ -368,8 +384,22 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     var nonCensus = isDonor || purposeMode.value === 'non_census';
     purposeTextWrap.hidden = !nonCensus;
     nonCensusKindWrap.hidden = isDonor || !nonCensus;
-    amountLabel.textContent = nonCensus ? 'Amount *' : 'Amount (blank = census fee)';
+    amountLabel.innerHTML = nonCensus
+      ? 'Amount * <span class="finance-money-currency">LKR</span>'
+      : 'Amount (blank = census fee) <span class="finance-money-currency">LKR</span>';
     feeHint.hidden = nonCensus;
+    if (amountInput) {
+      if (nonCensus) {
+        amountInput.setAttribute('data-money-positive', '1');
+        amountInput.removeAttribute('data-money-allow-empty');
+        amountInput.required = true;
+      } else {
+        amountInput.removeAttribute('data-money-positive');
+        amountInput.setAttribute('data-money-allow-empty', '1');
+        amountInput.required = false;
+      }
+    }
+    if (purposeText) purposeText.required = nonCensus;
   }
 
   function remoteSelect(el, type, onPick) {
@@ -440,6 +470,53 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     leaderSelected.innerHTML = '<strong>' + (item.name || '') + '</strong>' +
       '<span>' + [item.reg, item.group].filter(Boolean).join(' · ') + '</span>';
   });
+
+  if (form) {
+    form.addEventListener('submit', function (e) {
+      if (!window.KSFinanceForms) return;
+      var type = payerType();
+      var F = window.KSFinanceForms;
+      F.clearFormErrors(form);
+      if (type === 'scout' && !(scoutId && scoutId.value)) {
+        e.preventDefault();
+        F.showError(form, 'Select a scout from the search list.', document.getElementById('scout_pick'));
+        return;
+      }
+      if (type === 'leader' && !(leaderId && leaderId.value)) {
+        e.preventDefault();
+        F.showError(form, 'Select a scout leader from the warrant registry search.', document.getElementById('leader_pick'));
+        return;
+      }
+      if (type === 'donor') {
+        if (!donorName || !donorName.value.trim()) {
+          e.preventDefault();
+          F.showError(form, 'Enter well-wisher name.', donorName);
+          return;
+        }
+        if (!donorAddress || !donorAddress.value.trim()) {
+          e.preventDefault();
+          F.showError(form, 'Enter well-wisher address.', donorAddress);
+          return;
+        }
+      }
+      var nonCensus = type === 'donor' || (purposeMode && purposeMode.value === 'non_census');
+      if (nonCensus) {
+        if (!purposeText || !purposeText.value.trim()) {
+          e.preventDefault();
+          F.showError(form, 'Enter the payment purpose.', purposeText);
+          return;
+        }
+        if (!amountInput || !F.isValidMoney(amountInput.value, false) || !(Number(amountInput.value) > 0)) {
+          e.preventDefault();
+          F.showError(form, 'Enter a positive LKR amount for this payment.', amountInput);
+          return;
+        }
+      } else if (amountInput && amountInput.value.trim() !== '' && !F.isValidMoney(amountInput.value, true)) {
+        e.preventDefault();
+        F.showError(form, 'Amount must be a valid LKR value, or leave blank for the census fee.', amountInput);
+      }
+    }, true);
+  }
 
   syncPanels();
 })();

@@ -16,49 +16,44 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $month = request_int('period_month', $month);
         $year = request_int('period_year', $year);
         $stmtDate = request_string('statement_date', 12) ?: date('Y-m-d');
-        $stmtBal = (float) str_replace(',', '', request_string('statement_ending_balance', 20));
-        $book = finance_account_balance($conn, 'bank');
-        $outDep = (float) str_replace(',', '', request_string('outstanding_deposits', 20));
-        $outWd = (float) str_replace(',', '', request_string('outstanding_withdrawals', 20));
-        $adjusted = $stmtBal + $outDep - $outWd;
+        $stmtBal = finance_parse_money_input(request_string('statement_ending_balance', 20), false);
+        $outDep = finance_parse_money_input(request_string('outstanding_deposits', 20), true, 0.0);
+        $outWd = finance_parse_money_input(request_string('outstanding_withdrawals', 20), true, 0.0);
         $notes = request_string('notes', 200);
-        $by = finance_actor();
-        $sql = 'INSERT INTO finance_bank_reconciliation
-            (period_month, period_year, statement_date, statement_ending_balance, book_balance,
-             outstanding_deposits, outstanding_withdrawals, adjusted_balance, status, prepared_by, prepared_at, notes)
-            VALUES (?,?,?,?,?,?,?,?,\'submitted\',?,NOW(),?)
-            ON DUPLICATE KEY UPDATE statement_date=VALUES(statement_date), statement_ending_balance=VALUES(statement_ending_balance),
-            book_balance=VALUES(book_balance), outstanding_deposits=VALUES(outstanding_deposits),
-            outstanding_withdrawals=VALUES(outstanding_withdrawals), adjusted_balance=VALUES(adjusted_balance),
-            status=\'submitted\', prepared_by=VALUES(prepared_by), prepared_at=NOW(), notes=VALUES(notes),
-            reviewed_by=NULL, reviewed_at=NULL';
-        $stmt = $conn->prepare($sql);
-        if ($stmt) {
-            $stmt->bind_param('iisddddsss', $month, $year, $stmtDate, $stmtBal, $book, $outDep, $outWd, $adjusted, $by, $notes);
-            // types: i i s d d d d d s s = iisdddddss - 10 params
-            // Fix: 8 numbers after dates... period_month i, period_year i, statement_date s, statement_ending_balance d, book_balance d, outstanding_deposits d, outstanding_withdrawals d, adjusted_balance d, prepared_by s, notes s
-            // iisdddddss
-            $stmt->close();
+        if ($month < 1 || $month > 12) {
+            $error = 'Period month must be from 1 to 12.';
+        } elseif ($year < 1900 || $year > 2100) {
+            $error = 'Enter a valid period year.';
+        } elseif (!valid_date($stmtDate)) {
+            $error = 'Enter a valid statement date.';
+        } elseif ($stmtBal === null) {
+            $error = 'Statement ending balance must be a valid LKR amount (numbers only, max 2 decimals).';
+        } elseif ($outDep === null || $outWd === null) {
+            $error = 'Outstanding deposits and withdrawals must be valid LKR amounts (numbers only, max 2 decimals).';
+        } else {
+            $book = finance_account_balance($conn, 'bank');
+            $adjusted = $stmtBal + $outDep - $outWd;
+            $by = finance_actor();
+            $esc = static function ($s) use ($conn) {
+                return $conn->real_escape_string((string) $s);
+            };
+            $q = 'INSERT INTO finance_bank_reconciliation
+                (period_month, period_year, statement_date, statement_ending_balance, book_balance,
+                 outstanding_deposits, outstanding_withdrawals, adjusted_balance, status, prepared_by, prepared_at, notes)
+                VALUES (' . (int) $month . ',' . (int) $year . ',\'' . $esc($stmtDate) . '\',' . (float) $stmtBal . ',' . (float) $book . ','
+                . (float) $outDep . ',' . (float) $outWd . ',' . (float) $adjusted . ',\'submitted\',\'' . $esc($by) . '\',NOW(),\'' . $esc($notes) . '\')
+                ON DUPLICATE KEY UPDATE statement_date=VALUES(statement_date), statement_ending_balance=VALUES(statement_ending_balance),
+                book_balance=VALUES(book_balance), outstanding_deposits=VALUES(outstanding_deposits),
+                outstanding_withdrawals=VALUES(outstanding_withdrawals), adjusted_balance=VALUES(adjusted_balance),
+                status=\'submitted\', prepared_by=VALUES(prepared_by), prepared_at=NOW(), notes=VALUES(notes), reviewed_by=NULL, reviewed_at=NULL';
+            if ($conn->query($q)) {
+                finance_audit($conn, 'bank.recon.submit', 'bank_recon', (int) $conn->insert_id ?: null, ['month' => $month, 'year' => $year]);
+                flash_set('success', 'Reconciliation submitted for review.');
+                header('Location: FinanceBankRecon.php?month=' . $month . '&year=' . $year);
+                exit();
+            }
+            $error = 'Could not save reconciliation.';
         }
-        $esc = static function ($s) use ($conn) {
-            return $conn->real_escape_string((string) $s);
-        };
-        $q = 'INSERT INTO finance_bank_reconciliation
-            (period_month, period_year, statement_date, statement_ending_balance, book_balance,
-             outstanding_deposits, outstanding_withdrawals, adjusted_balance, status, prepared_by, prepared_at, notes)
-            VALUES (' . (int) $month . ',' . (int) $year . ',\'' . $esc($stmtDate) . '\',' . (float) $stmtBal . ',' . (float) $book . ','
-            . (float) $outDep . ',' . (float) $outWd . ',' . (float) $adjusted . ',\'submitted\',\'' . $esc($by) . '\',NOW(),\'' . $esc($notes) . '\')
-            ON DUPLICATE KEY UPDATE statement_date=VALUES(statement_date), statement_ending_balance=VALUES(statement_ending_balance),
-            book_balance=VALUES(book_balance), outstanding_deposits=VALUES(outstanding_deposits),
-            outstanding_withdrawals=VALUES(outstanding_withdrawals), adjusted_balance=VALUES(adjusted_balance),
-            status=\'submitted\', prepared_by=VALUES(prepared_by), prepared_at=NOW(), notes=VALUES(notes), reviewed_by=NULL, reviewed_at=NULL';
-        if ($conn->query($q)) {
-            finance_audit($conn, 'bank.recon.submit', 'bank_recon', (int) $conn->insert_id ?: null, ['month' => $month, 'year' => $year]);
-            flash_set('success', 'Reconciliation submitted for review.');
-            header('Location: FinanceBankRecon.php?month=' . $month . '&year=' . $year);
-            exit();
-        }
-        $error = 'Could not save reconciliation.';
     } elseif ($do === 'review' && (finance_can_authorize($conn) || role_is_admin(app_role()))) {
         $id = request_int('id', 0);
         $row = null;
@@ -115,29 +110,50 @@ $book = finance_account_balance($conn, 'bank');
     <div class="ks-page-head"><div><h2>Bank reconciliation</h2><p class="lede">Monthly reconcile of district bank. Preparer and reviewer must be different people.</p></div>
         <a class="btn btn-secondary" href="Finance.php">Finance</a></div>
     <?php render_flash($flash); ?>
-    <?php if ($error): ?><div class="alert alert-danger"><?php echo h($error); ?></div><?php endif; ?>
+    <?php render_finance_error($error); ?>
 
-    <form method="get" class="ks-sheet mb-3 d-flex gap-2 align-items-end">
-        <div><label class="form-label">Month</label><input type="number" min="1" max="12" class="form-control" name="month" value="<?php echo (int) $month; ?>"></div>
-        <div><label class="form-label">Year</label><input type="number" class="form-control" name="year" value="<?php echo (int) $year; ?>"></div>
+    <form method="get" class="ks-sheet mb-3" data-finance-form novalidate style="display:flex;flex-wrap:wrap;gap:0.75rem;align-items:flex-end;">
+        <div>
+            <label class="form-label" for="recon_month">Month</label>
+            <input type="number" id="recon_month" min="1" max="12" class="form-control" name="month" data-finance-int required value="<?php echo (int) $month; ?>">
+        </div>
+        <div>
+            <label class="form-label" for="recon_year">Year</label>
+            <input type="number" id="recon_year" min="1900" max="2100" class="form-control" name="year" data-finance-int required value="<?php echo (int) $year; ?>">
+        </div>
         <button class="btn btn-secondary" type="submit">Open</button>
     </form>
 
-    <p>Book bank balance now: <strong><?php echo h(finance_lkr($book)); ?></strong>
+    <p>Book bank balance now: <strong class="finance-amount" style="display:inline"><?php echo h(finance_lkr($book)); ?></strong>
         <?php if ($current): ?> · Status: <strong><?php echo h($current['status']); ?></strong><?php endif; ?></p>
 
     <?php if (finance_can_reconcile($conn)): ?>
-    <form method="post" class="ks-sheet mb-3">
+    <form method="post" class="ks-sheet mb-3" data-finance-form data-finance-alert="finance-form-alert" novalidate>
         <?php echo csrf_field(); ?>
         <input type="hidden" name="do" value="save">
         <input type="hidden" name="period_month" value="<?php echo (int) $month; ?>">
         <input type="hidden" name="period_year" value="<?php echo (int) $year; ?>">
         <div class="row g-3">
-            <div class="col-md-4"><label class="form-label">Statement date</label><input type="date" class="form-control" name="statement_date" value="<?php echo h($current['statement_date'] ?? date('Y-m-d')); ?>" required></div>
-            <div class="col-md-4"><label class="form-label">Statement ending balance</label><input class="form-control" name="statement_ending_balance" value="<?php echo h($current['statement_ending_balance'] ?? ''); ?>" required></div>
-            <div class="col-md-4"><label class="form-label">Outstanding deposits</label><input class="form-control" name="outstanding_deposits" value="<?php echo h($current['outstanding_deposits'] ?? '0'); ?>"></div>
-            <div class="col-md-4"><label class="form-label">Outstanding withdrawals</label><input class="form-control" name="outstanding_withdrawals" value="<?php echo h($current['outstanding_withdrawals'] ?? '0'); ?>"></div>
-            <div class="col-md-8"><label class="form-label">Notes</label><input class="form-control" name="notes" value="<?php echo h($current['notes'] ?? ''); ?>"></div>
+            <div class="col-md-4">
+                <label class="form-label" for="statement_date">Statement date</label>
+                <input type="date" class="form-control" id="statement_date" name="statement_date" value="<?php echo h($current['statement_date'] ?? date('Y-m-d')); ?>" required>
+            </div>
+            <div class="col-md-4 finance-money-field">
+                <label class="form-label" for="statement_ending_balance">Statement ending balance <span class="finance-money-currency">LKR</span></label>
+                <input class="form-control finance-money-input" id="statement_ending_balance" name="statement_ending_balance" data-finance-money required value="<?php echo h(isset($current['statement_ending_balance']) ? number_format((float) $current['statement_ending_balance'], 2, '.', '') : ''); ?>">
+            </div>
+            <div class="col-md-4 finance-money-field">
+                <label class="form-label" for="outstanding_deposits">Outstanding deposits <span class="finance-money-currency">LKR</span></label>
+                <input class="form-control finance-money-input" id="outstanding_deposits" name="outstanding_deposits" data-finance-money data-money-allow-empty="1" value="<?php echo h(isset($current['outstanding_deposits']) ? number_format((float) $current['outstanding_deposits'], 2, '.', '') : '0.00'); ?>">
+            </div>
+            <div class="col-md-4 finance-money-field">
+                <label class="form-label" for="outstanding_withdrawals">Outstanding withdrawals <span class="finance-money-currency">LKR</span></label>
+                <input class="form-control finance-money-input" id="outstanding_withdrawals" name="outstanding_withdrawals" data-finance-money data-money-allow-empty="1" value="<?php echo h(isset($current['outstanding_withdrawals']) ? number_format((float) $current['outstanding_withdrawals'], 2, '.', '') : '0.00'); ?>">
+            </div>
+            <div class="col-md-8">
+                <label class="form-label" for="recon_notes">Notes</label>
+                <input class="form-control" id="recon_notes" name="notes" maxlength="200" value="<?php echo h($current['notes'] ?? ''); ?>">
+            </div>
         </div>
         <div class="form-security mt-2"><?php echo turnstile_widget('finance-recon'); ?></div>
         <button class="btn btn-primary mt-3" type="submit">Save &amp; submit for review</button>
@@ -157,6 +173,7 @@ $book = finance_account_balance($conn, 'bank');
 </div>
 <?php include '../components/Footer.php'; ?>
 <?php portal_scripts('../'); ?>
+<?php portal_finance_scripts('../'); ?>
 </body>
 </html>
 <?php $conn->close(); if (isset($conn_wdb) && $conn_wdb instanceof mysqli) { $conn_wdb->close(); } ?>
