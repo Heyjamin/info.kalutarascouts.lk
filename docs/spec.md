@@ -108,7 +108,17 @@ It **only** alters `kalutar1_info`. It does **not** modify `kalutar1_wdb`.
 | `scout_event` | Camps, hikes, courses, ceremonies |
 | `scout_attendance` | Event attendance + optional camping nights |
 | `scout_import_batch` | CSV roster import batches |
-| `info_settings` | Portal settings (census year, PIN policy) |
+| `info_settings` | Portal settings (census year, PIN policy, finance display) |
+| `census_fee` / `census_fee_history` | Scout & leader census fees per year |
+| `census_collection_period` | Open / finished census collection per year |
+| `scout_census_payment` / `leader_census_payment` | Census payment ledgers |
+| `finance_invoice` / `finance_invoice_line` | Numbered receipts/invoices |
+| `finance_account` / `finance_ledger_entry` | Cash, bank, due_to_nhq ledger |
+| `finance_bank_transfer` | Cash → bank deposits |
+| `finance_withdrawal` / `finance_payment_voucher` | Dual-approved payouts + vouchers |
+| `census_nhq_remittance` | NHQ remittance register |
+| `finance_fy` / `finance_bank_reconciliation` | FY open/close and monthly bank recon |
+| `finance_staff_capability` / `finance_audit_log` | Finance roles and money audit trail |
 
 #### Dropped from `kalutar1_info` (live in Warrant DB)
 

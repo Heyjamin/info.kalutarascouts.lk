@@ -78,7 +78,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $header['payer_reg_no'] = $reg;
                 $lines[] = [
                     'line_type' => $kind === 'donation' ? 'donation' : 'other',
-                    'description' => $kind === 'donation' ? 'Donation' : request_string('description', 200) ?: 'Other receipt',
+                    'description' => $kind === 'donation' ? 'Donation' : (request_string('description', 200) !== '' ? request_string('description', 200) : 'Other receipt'),
                     'unit_amount' => $amount,
                     'qty' => 1,
                 ];

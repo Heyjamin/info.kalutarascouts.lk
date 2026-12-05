@@ -68,6 +68,20 @@ $pageTitles = [
     '/pages/ProgressLog.php' => 'Progress log',
     '/pages/StaffAccess.php' => 'Staff access',
     '/pages/Integrity.php' => 'System integrity',
+    '/pages/Finance.php' => 'Finance',
+    '/pages/FinanceSettings.php' => 'Finance settings',
+    '/pages/CensusFees.php' => 'Census fees',
+    '/pages/CensusCollection.php' => 'Census collection',
+    '/pages/CensusUnpaid.php' => 'Census unpaid',
+    '/pages/InvoiceCreate.php' => 'New invoice',
+    '/pages/CensusBulkCollect.php' => 'Bulk census collect',
+    '/pages/FinanceCashBank.php' => 'Cash & bank',
+    '/pages/FinanceWithdrawals.php' => 'Withdrawals',
+    '/pages/FinanceBankRecon.php' => 'Bank reconciliation',
+    '/pages/FinanceReportStatus.php' => 'Finance status',
+    '/pages/FinanceReportAnnual.php' => 'Annual finance report',
+    '/pages/InvoiceView.php' => 'Invoice',
+    '/pages/PaymentVoucherView.php' => 'Payment voucher',
     '/pages/MyProfile.php' => 'My profile',
     '/pages/MyDetails.php' => 'My details',
 ];
@@ -181,6 +195,25 @@ $noticeCount = count($mastNotices);
             <?php if ($accessLevel !== 'none'): ?>
             <div class="sidebar-label">Reports</div>
             <a class="<?php echo $active('/pages/ScoutReport.php') ? 'is-active' : ''; ?>" href="/pages/ScoutReport.php"><?php echo $navIco('report'); ?> Scout report</a>
+            <?php endif; ?>
+            <?php
+            $showFinance = false;
+            if (isset($conn) && $conn instanceof mysqli && function_exists('finance_can_view')) {
+                try {
+                    $showFinance = finance_can_view($conn) || role_is_admin($role);
+                } catch (Throwable $e) {
+                    $showFinance = role_is_admin($role);
+                }
+            } elseif (role_is_admin($role)) {
+                $showFinance = true;
+            }
+            ?>
+            <?php if ($showFinance): ?>
+                <div class="sidebar-label">Finance</div>
+                <a class="<?php echo $active('/pages/Finance.php') || str_starts_with($path, '/pages/Finance') || str_starts_with($path, '/pages/Census') || str_starts_with($path, '/pages/Invoice') || str_starts_with($path, '/pages/Payment') ? 'is-active' : ''; ?>" href="/pages/Finance.php"><?php echo $navIco('report'); ?> Finance</a>
+                <?php if (!role_is_admin($role)): ?>
+                    <a class="<?php echo $active('/pages/CensusUnpaid.php') ? 'is-active' : ''; ?>" href="/pages/CensusUnpaid.php"><?php echo $navIco('scouts'); ?> Census unpaid</a>
+                <?php endif; ?>
             <?php endif; ?>
             <?php if (role_is_admin($role)): ?>
                 <div class="sidebar-label">Administration</div>

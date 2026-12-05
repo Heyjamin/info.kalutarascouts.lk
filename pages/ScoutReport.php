@@ -202,6 +202,13 @@ foreach ($scoutEvents as $se) {
                     if (!empty($scout['membership_status'])) {
                         $metaBits['Membership'] = str_replace('_', ' ', (string) $scout['membership_status']);
                     }
+                    if (!empty($scout['membership_year'])) {
+                        $metaBits['Membership year'] = (string) (int) $scout['membership_year'];
+                    }
+                    if (function_exists('census_current_year') && function_exists('census_is_scout_paid')) {
+                        $cy = census_current_year($conn);
+                        $metaBits['Census ' . $cy] = census_is_scout_paid($conn, (int) $scout['sc_Id'], $cy) ? 'Paid' : 'Not paid';
+                    }
                     foreach ($metaBits as $label => $value):
                         $show = trim((string) $value) !== '' ? (string) $value : '—';
                         $fit = in_array($label, ['Email', 'Highest award'], true) ? ' report-meta-fit' : '';

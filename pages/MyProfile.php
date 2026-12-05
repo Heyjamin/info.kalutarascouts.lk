@@ -22,6 +22,9 @@ $totalNights = scout_total_camping_nights($conn, $reg);
 $scoutPhotoPath = fetch_scout_photo_path($conn, $reg);
 $groupId = (int) ($scout['wdb_group_id'] ?? 0);
 $wdbGroup = $groupId > 0 ? fetch_wdb_group($conn_wdb, $groupId) : null;
+$censusYear = function_exists('census_current_year') ? census_current_year($conn) : (int) date('Y');
+$censusPaid = function_exists('census_is_scout_paid') && census_is_scout_paid($conn, (int) $scout['sc_Id'], $censusYear);
+$censusHistory = function_exists('census_scout_payment_history') ? census_scout_payment_history($conn, (int) $scout['sc_Id']) : [];
 ?>
 <!DOCTYPE html>
 <html lang="en">
@@ -73,6 +76,8 @@ $wdbGroup = $groupId > 0 ? fetch_wdb_group($conn_wdb, $groupId) : null;
                     'Joined' => fmt_date($scout['sc_JoinDate'] ?? ''),
                     'Highest award' => upper_text($scout['sc_highestAwd'] ?? ''),
                     'Camping nights' => (string) (int) $totalNights,
+                    'Census ' . $censusYear => $censusPaid ? 'Paid' : 'Not paid',
+                    'Membership year' => (string) ((int) ($scout['membership_year'] ?? 0) ?: '—'),
                 ];
                 foreach ($metaBits as $label => $value):
                     $show = trim((string) $value) !== '' ? (string) $value : '—';
@@ -88,6 +93,24 @@ $wdbGroup = $groupId > 0 ? fetch_wdb_group($conn_wdb, $groupId) : null;
         render_programme_section('Proficiency badges', $profs, (string) ($scout['sc_DOB'] ?? ''), 'No proficiency badges yet.');
         render_scout_events_section($scoutEvents, (int) $totalNights, false);
         ?>
+
+        <?php if ($censusHistory): ?>
+        <section class="report-section">
+            <h2>Census payments</h2>
+            <table class="table table-sm">
+                <thead><tr><th>Year</th><th>Paid on</th><th>Amount</th></tr></thead>
+                <tbody>
+                <?php foreach ($censusHistory as $cp): ?>
+                    <tr>
+                        <td><?php echo (int) $cp['census_year']; ?></td>
+                        <td><?php echo h($cp['paid_date']); ?></td>
+                        <td>Rs. <?php echo h(function_exists('finance_money') ? finance_money($cp['fee_amount']) : number_format((float) $cp['fee_amount'], 2)); ?></td>
+                    </tr>
+                <?php endforeach; ?>
+                </tbody>
+            </table>
+        </section>
+        <?php endif; ?>
 
         <?php render_scout_report_brand_footer('Your personal membership record · For authorised Scout use only'); ?>
     </article>

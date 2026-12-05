@@ -263,7 +263,17 @@ The Warrant site is at `public_html/adm.kalutarascouts.lk`, a sibling of this po
 - **FR-63.** Staff at level `none` can sign in but see a message that the account is not linked to a leader or district post, and no scout data.
 - **FR-64.** Setting or clearing an override is written to the activity log.
 
-### 5.14 Sign-in screens on phones
+### 5.14 District census and finance
+
+- **FR-73.** The portal keeps district census fees for scouts and leaders separately per year (with fee change history). If the current year has no fee, the latest fee for that member type is used.
+- **FR-74.** Census collections are recorded through numbered invoices (`KS-INV-…`) — individual or bulk — and increase **cash on hand**. Census lines also increase a custodial **Due to NHQ** liability. Donations increase cash only.
+- **FR-75.** Cash may be deposited to the district bank while census collection for a year is open. When an administrator marks that year’s collection finished, dual-approved withdrawal may remit funds to NHQ (partial remits allowed; over-remit blocked).
+- **FR-76.** Bank withdrawals and NHQ payments require authorization (Bursar / ADC Admin / District Secretary capability) then District Commissioner approval. The requester cannot authorize or approve their own request. Approval posts the bank (and clears Due to NHQ for NHQ payments) and issues a numbered **payment voucher** (`KS-PV-…`) with a print-to-PDF layout for wet-ink signatures.
+- **FR-77.** Administrators configure financial year end month, opening balances, census officer and bank/NHQ display fields, and staff finance capabilities. Monthly bank reconciliation is prepared and reviewed by different people.
+- **FR-78.** Finance hub, unpaid census lists, current status and annual FY reports (with CSV/print) live under Administration/Finance — **not** on the common dashboard. Scout roster can filter census paid/unpaid; scouts see their own census status on My profile.
+- **FR-79.** System integrity syncs `scout.membership_year` from the latest paid census year in `scout_census_payment`, including for inactive/aged-out scouts; it does not invent the current census year without a payment.
+
+### 5.15 Sign-in screens on phones
 
 - **FR-65.** On screens up to 860 px wide the staff and scout sign-in pages show a short artwork strip, then a sheet with the brand (logo beside the name), the form, and the footer. Inputs are at least 3 rem high and 16 px in size so phones do not zoom. The sign-in button is full width with the alternative sign-in underneath. The Cloudflare check is centred and scaled on very narrow screens. In short landscape the artwork strip is dropped so the form stays reachable.
 - **FR-66.** Sign-in fields set the right keyboard and correction hints (username without capitals or autocorrect; registration number in capitals; PIN with the numeric keypad), and safe-area padding is respected on notched phones.

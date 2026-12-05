@@ -393,34 +393,33 @@ function finance_ledger_post(
     }
     $entryNo = finance_next_doc_no($conn, 'KS-LE', 'finance_ledger_entry', 'entry_no');
     $by = finance_actor();
-    $stmt = $conn->prepare('INSERT INTO finance_ledger_entry
+    $refTypeVal = $refType !== null && $refType !== '' ? $refType : null;
+    $refIdVal = $refId !== null && $refId > 0 ? (int) $refId : null;
+    $revVal = $reversesId !== null && $reversesId > 0 ? (int) $reversesId : null;
+    $refTypeSql = $refTypeVal !== null ? '\'' . $conn->real_escape_string($refTypeVal) . '\'' : 'NULL';
+    $refIdSql = $refIdVal !== null ? (string) $refIdVal : 'NULL';
+    $revSql = $revVal !== null ? (string) $revVal : 'NULL';
+    $sql = 'INSERT INTO finance_ledger_entry
         (entry_no, entry_date, fy_label, account_code, direction, amount, balance_after, entry_type, ref_type, ref_id, reverses_entry_id, description, recorded_by)
-        VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)');
-    if (!$stmt) {
+        VALUES (
+        \'' . $conn->real_escape_string($entryNo) . '\',
+        \'' . $conn->real_escape_string($entryDate) . '\',
+        \'' . $conn->real_escape_string($fy) . '\',
+        \'' . $conn->real_escape_string($account) . '\',
+        \'' . $conn->real_escape_string($direction) . '\',
+        ' . (float) $amount . ',
+        ' . (float) $bal . ',
+        \'' . $conn->real_escape_string($entryType) . '\',
+        ' . $refTypeSql . ',
+        ' . $refIdSql . ',
+        ' . $revSql . ',
+        \'' . $conn->real_escape_string($description) . '\',
+        \'' . $conn->real_escape_string($by) . '\'
+        )';
+    if (!$conn->query($sql)) {
         return 0;
     }
-    $stmt->bind_param(
-        'sssssddssisis',
-        $entryNo,
-        $entryDate,
-        $fy,
-        $account,
-        $direction,
-        $amount,
-        $bal,
-        $entryType,
-        $refType,
-        $refId,
-        $reversesId,
-        $description,
-        $by
-    );
-    if (!$stmt->execute()) {
-        $stmt->close();
-        return 0;
-    }
-    $id = (int) $stmt->insert_id;
-    $stmt->close();
+    $id = (int) $conn->insert_id;
     $upd = $conn->prepare('UPDATE finance_account SET current_balance = ? WHERE code = ?');
     if ($upd) {
         $upd->bind_param('ds', $bal, $account);
@@ -515,19 +514,22 @@ function finance_request_withdrawal(
         $censusYear = null;
     }
     $by = finance_actor();
-    $stmt = $conn->prepare('INSERT INTO finance_withdrawal
+    $cySql = $censusYear === null ? 'NULL' : (string) (int) $censusYear;
+    $sql = 'INSERT INTO finance_withdrawal
         (request_date, amount, description, purpose_type, census_year, status, requested_by)
-        VALUES (?,?,?,?,?,\'pending_auth\',?)');
-    if (!$stmt) {
+        VALUES (
+        \'' . $conn->real_escape_string($date) . '\',
+        ' . (float) $amount . ',
+        \'' . $conn->real_escape_string($description) . '\',
+        \'' . $conn->real_escape_string($purposeType) . '\',
+        ' . $cySql . ',
+        \'pending_auth\',
+        \'' . $conn->real_escape_string($by) . '\'
+        )';
+    if (!$conn->query($sql)) {
         return ['ok' => false, 'error' => 'Could not create the request.'];
     }
-    $stmt->bind_param('sdssis', $date, $amount, $description, $purposeType, $censusYear, $by);
-    if (!$stmt->execute()) {
-        $stmt->close();
-        return ['ok' => false, 'error' => 'Could not create the request.'];
-    }
-    $id = (int) $stmt->insert_id;
-    $stmt->close();
+    $id = (int) $conn->insert_id;
     finance_audit($conn, 'withdrawal.request', 'withdrawal', $id, ['amount' => $amount, 'purpose' => $purposeType]);
     return ['ok' => true, 'id' => $id];
 }
@@ -852,17 +854,25 @@ function finance_create_invoice(mysqli $conn, array $header, array $lines, strin
         $cy = isset($ln['census_year']) ? (int) $ln['census_year'] : null;
         $scId = isset($ln['sc_Id']) ? (int) $ln['sc_Id'] : null;
         $lid = isset($ln['wdb_leader_id']) ? (int) $ln['wdb_leader_id'] : null;
-        $ls = $conn->prepare('INSERT INTO finance_invoice_line
+        $cySql = ($cy !== null && $cy > 0) ? (string) (int) $cy : 'NULL';
+        $scSql = ($scId !== null && $scId > 0) ? (string) (int) $scId : 'NULL';
+        $ldSql = ($lid !== null && $lid > 0) ? (string) (int) $lid : 'NULL';
+        $lineSql = 'INSERT INTO finance_invoice_line
             (invoice_id, line_type, census_year, description, qty, unit_amount, line_total, sc_Id, wdb_leader_id)
-            VALUES (?,?,?,?,?,?,?,?,?)');
-        $ls->bind_param('isisiddii', $invoiceId, $lineType, $cy, $desc, $qty, $unit, $lineTotal, $scId, $lid);
-        if (!$ls->execute()) {
-            $ls->close();
+            VALUES (' . (int) $invoiceId . ',
+            \'' . $conn->real_escape_string($lineType) . '\',
+            ' . $cySql . ',
+            \'' . $conn->real_escape_string($desc) . '\',
+            ' . (float) $qty . ',
+            ' . (float) $unit . ',
+            ' . (float) $lineTotal . ',
+            ' . $scSql . ',
+            ' . $ldSql . ')';
+        if (!$conn->query($lineSql)) {
             $conn->rollback();
             return ['ok' => false, 'error' => 'Could not save invoice lines.'];
         }
-        $lineId = (int) $ls->insert_id;
-        $ls->close();
+        $lineId = (int) $conn->insert_id;
 
         if ($lineType === 'census_scout' && $scId) {
             $censusTotal += $lineTotal;

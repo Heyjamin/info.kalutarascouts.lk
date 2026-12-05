@@ -52,7 +52,10 @@ foreach ($groups as $g) {
     $groupIds[] = (string) (int) $g['id'];
 }
 $groupFilter = request_enum('group', $groupIds, 'all', 'GET');
+$censusPaidFilter = request_enum('census_paid', ['all', 'paid', 'unpaid'], 'all', 'GET');
+$censusYearFilter = request_int('census_year', function_exists('census_current_year') ? census_current_year($conn) : (int) date('Y'), 'GET');
 $hasWdbGroupCol = column_exists($conn, 'scout', 'wdb_group_id');
+$hasCensusPay = function_exists('table_exists') && table_exists($conn, 'scout_census_payment');
 
 $scouts = [];
 $loadError = '';
@@ -120,6 +123,15 @@ if ($q !== '') {
         $types .= 'sssss';
         array_push($params, $like, $like, $like, $like, $like);
     }
+}
+if ($hasCensusPay && $censusPaidFilter === 'paid') {
+    $sql .= ' AND EXISTS (SELECT 1 FROM scout_census_payment p WHERE p.sc_Id = scout.sc_Id AND p.census_year = ?)';
+    $types .= 'i';
+    $params[] = $censusYearFilter;
+} elseif ($hasCensusPay && $censusPaidFilter === 'unpaid') {
+    $sql .= ' AND NOT EXISTS (SELECT 1 FROM scout_census_payment p WHERE p.sc_Id = scout.sc_Id AND p.census_year = ?)';
+    $types .= 'i';
+    $params[] = $censusYearFilter;
 }
 $sql .= " ORDER BY sc_firstName, sc_lastName LIMIT 500";
 
@@ -199,6 +211,17 @@ if ($stmt) {
                 <?php endforeach; ?>
             </select>
         </div>
+        <?php if ($hasCensusPay): ?>
+        <div class="col-md-2">
+            <label class="form-label" for="census_paid">Census <?php echo (int) $censusYearFilter; ?></label>
+            <select class="form-select" name="census_paid" id="census_paid">
+                <option value="all" <?php echo $censusPaidFilter === 'all' ? 'selected' : ''; ?>>All</option>
+                <option value="paid" <?php echo $censusPaidFilter === 'paid' ? 'selected' : ''; ?>>Paid</option>
+                <option value="unpaid" <?php echo $censusPaidFilter === 'unpaid' ? 'selected' : ''; ?>>Not paid</option>
+            </select>
+            <input type="hidden" name="census_year" value="<?php echo (int) $censusYearFilter; ?>">
+        </div>
+        <?php endif; ?>
         <div class="col-md-2">
             <button class="btn btn-primary" type="submit">Filter</button>
             <a class="btn btn-secondary" href="Scout.php">Reset</a>

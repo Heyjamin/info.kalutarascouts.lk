@@ -44,7 +44,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['run_integrity'])) {
     <div class="ks-page-head">
         <div>
             <h2>System integrity</h2>
-            <p class="lede">Fills blank ages, group links, section and award ids, contact defaults, and photo paths from values already stored. Converts old or non-standard registration numbers to the current format (saving the previous value in OLD_Reg_No). It also archives an active scout who has passed 18 in Supipi, Singithi, Cub or Scout, or 26 in Rover.</p>
+            <p class="lede">Fills blank ages, group links, section and award ids, contact defaults, and photo paths from values already stored. Converts old or non-standard registration numbers to the current format (saving the previous value in OLD_Reg_No). Syncs membership year from the latest paid census year. It also archives an active scout who has passed 18 in Supipi, Singithi, Cub or Scout, or 26 in Rover.</p>
         </div>
     </div>
     <?php render_flash($flash); ?>
