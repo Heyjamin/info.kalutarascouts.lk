@@ -336,7 +336,6 @@ $leaderFee = census_fee_for_year($conn, $year, 'leader');
                     <input class="form-control" type="file" id="census_csv" name="census_csv" accept=".csv,text/csv,text/plain" required>
                 </div>
             </div>
-            <div class="form-security mt-3"><?php echo turnstile_widget('census-bulk'); ?></div>
             <button class="btn btn-primary mt-3" type="submit">Upload and issue invoice</button>
         </form>
     </section>
@@ -367,7 +366,6 @@ $leaderFee = census_fee_for_year($conn, $year, 'leader');
                     <textarea class="form-control" id="reg_list" name="reg_list" rows="10" required placeholder="One register number per line"></textarea>
                 </div>
             </div>
-            <div class="form-security mt-3"><?php echo turnstile_widget('census-bulk'); ?></div>
             <button class="btn btn-primary mt-3" type="submit">Collect and issue invoice</button>
         </form>
     </details>

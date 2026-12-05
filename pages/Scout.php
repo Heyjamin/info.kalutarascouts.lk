@@ -235,7 +235,7 @@ if ($stmt) {
         </div>
     <?php endif; ?>
 
-    <div class="table-responsive ks-sheet p-0">
+    <div class="table-responsive ks-sheet p-0 ks-table-card">
         <table class="table table-striped mb-0" data-ks-table data-export-title="Scout records" data-page-length="10" data-order-col="2" data-order-dir="asc">
             <thead>
             <tr>

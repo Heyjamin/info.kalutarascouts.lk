@@ -1,7 +1,7 @@
 <?php
 require_once __DIR__ . '/../includes/bootstrap.php';
 require_finance_view($conn);
-$id = request_int('id', 0);
+$id = request_int('id', 0, 'GET');
 $inv = $id ? finance_invoice_get($conn, $id) : null;
 if (!$inv) {
     flash_set('danger', 'Invoice not found.');
@@ -57,10 +57,15 @@ $payerType = (string) ($inv['payer_type'] ?? 'other');
         <?php if (!empty($inv['payer_email'])): ?>
             <p class="mb-1 hint">Email: <?php echo h($inv['payer_email']); ?></p>
         <?php endif; ?>
-        <p class="hint mb-0 mt-2">Issued by <?php echo h($inv['issued_by']); ?> · Officer: <?php echo h($inv['officer_name_snapshot'] ?: '—'); ?>
+        <?php
+        $wdb = (isset($conn_wdb) && $conn_wdb instanceof mysqli) ? $conn_wdb : null;
+        $issuer = finance_staff_display($wdb, (string) ($inv['issued_by'] ?? ''), 'Finance officer');
+        ?>
+        <p class="hint mb-0 mt-2">Issued by <?php echo h($issuer['name']); ?><?php echo $issuer['title'] !== '' ? ' (' . h($issuer['title']) . ')' : ''; ?>
+            · Officer: <?php echo h($inv['officer_name_snapshot'] ?: '—'); ?>
             <?php if (!empty($inv['notes'])): ?> · Notes: <?php echo h($inv['notes']); ?><?php endif; ?></p>
     </div>
-    <div class="ks-sheet p-0 overflow-hidden">
+    <div class="ks-sheet p-0 ks-table-card">
         <table class="table table-striped mb-0" data-ks-table data-ks-search="1"
                data-export-title="Invoice <?php echo h($inv['invoice_no']); ?>" data-page-length="25" data-order-col="0" data-order-dir="asc">
             <thead><tr><th>Description</th><th>Type</th><th class="finance-amount">Amount (LKR)</th></tr></thead>

@@ -333,8 +333,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 <input class="form-control" id="notes" name="notes" maxlength="200">
             </div>
         </div>
-
-        <div class="form-security mt-3"><?php echo turnstile_widget('invoice-create'); ?></div>
         <button class="btn btn-primary mt-3" type="submit">Issue invoice</button>
     </form>
 </div>

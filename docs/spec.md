@@ -115,9 +115,10 @@ It **only** alters `kalutar1_info`. It does **not** modify `kalutar1_wdb`.
 | `census_collection_period` | Open / finished census collection per year |
 | `scout_census_payment` / `leader_census_payment` | Census payment ledgers |
 | `finance_invoice` / `finance_invoice_line` | Numbered receipts/invoices |
-| `finance_account` / `finance_ledger_entry` | Cash, bank, due_to_nhq ledger |
-| `finance_bank_transfer` | Cash → bank deposits |
-| `finance_withdrawal` / `finance_payment_voucher` | Dual-approved payouts + vouchers |
+| `finance_account` / `finance_ledger_entry` | Cash, bank, due_to_nhq, due_to_creditors ledger |
+| `finance_bank_transfer` | Cash ↔ bank (deposit and cash draw) |
+| `finance_credit_note` | Staff personal cash advances (`KS-CN-…`); Due to creditors |
+| `finance_withdrawal` / `finance_payment_voucher` | Dual-approved payments from cash + vouchers (incl. settle staff credit) |
 | `census_nhq_remittance` | NHQ remittance register |
 | `finance_fy` / `finance_bank_reconciliation` | FY open/close and monthly bank recon |
 | `finance_staff_capability` / `finance_audit_log` | Finance roles and money audit trail |
@@ -637,6 +638,7 @@ The Scout Data Portal is the **youth scout membership system**:
 | 1.0 | Initial | Dual-DB portal, staff auth against WDB, scout records, awards, proficiencies, report, PIN access |
 | 1.1 | 1 December 2026 | Keyword search; award pathway configuration and enforcement; Minimum Service Period; inactive awards; many-to-many examiner links; examiner form layout; warrant photo display and upload; System integrity build; parent id columns |
 | 1.2 | 3 December 2026 | Uppercase names and addresses (forms save uppercase, existing rows display uppercase); integrity default address `TO BE CONFIRMED`; warrant images served from `storage/leader-photos`, `storage/profiles`, `storage/groups` on this server; staff profile picture in the header; `pages/WdbPhoto.php`; Companion site references changed to `adm.kalutarascouts.lk`; Microsoft 365 staff profile picture by email through Microsoft Graph with an application certificate (`includes/msgraph.php`, `pages/AdminPhoto.php`) |
+| 1.8 | 6 December 2026 | Cash/bank separation; `finance_credit_note` + `due_to_creditors`; payments deduct cash on hand; settle staff credit via voucher purpose |
 | 1.7 | 5 December 2026 | Links operator `USER_GUIDE.md`; Finance settings openings, District Official ops, shared finance form validation (`js/finance-forms.js`), LKR amount display |
 | 1.6 | 5 December 2026 | Integrity age archive (18 for Supipi, Singithi, Cub and Scout; 26 for Rover) and `sql/archive_over_age.sql`; manual archive or restore from the scout profile |
 | 1.5 | 4 December 2026 | Warranted leader sign-in with NIC + warrant PIN (`includes/leader_auth.php`, `portal_login_attempts`, `PIN_ENCRYPTION_KEY`); Progress log page and richer audit meta; Staff access role guide as a point list; leader navigation trimmed |

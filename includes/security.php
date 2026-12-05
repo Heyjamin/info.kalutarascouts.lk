@@ -462,7 +462,28 @@ function turnstile_verify(string $expectedAction, ?string &$error = null): bool
 }
 
 /**
- * Combined CSRF + Turnstile gate for every POST form.
+ * Actions that still require Cloudflare Turnstile (critical / unauthenticated / high-impact).
+ * Routine authenticated forms use CSRF only.
+ */
+function form_guard_requires_human(string $action): bool
+{
+    $action = preg_replace('/[^a-zA-Z0-9_-]/', '', $action) ?? '';
+    static $critical = [
+        'login',
+        'leader-login',
+        'scout-login',
+        'issue-pin',
+        'staff-access',
+        'system-integrity',
+        'finance-bank-account',
+        'archive-scout',
+    ];
+    return in_array($action, $critical, true);
+}
+
+/**
+ * Combined CSRF gate for POST forms. Turnstile only for critical actions
+ * listed in form_guard_requires_human().
  */
 function form_guard(string $expectedAction, ?string &$error = null): bool
 {
@@ -470,7 +491,7 @@ function form_guard(string $expectedAction, ?string &$error = null): bool
         $error = 'Invalid security token. Please reload the page and try again.';
         return false;
     }
-    if (!turnstile_verify($expectedAction, $error)) {
+    if (form_guard_requires_human($expectedAction) && !turnstile_verify($expectedAction, $error)) {
         return false;
     }
     return true;

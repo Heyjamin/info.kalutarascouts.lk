@@ -1,7 +1,7 @@
 <?php
 require_once __DIR__ . '/../includes/bootstrap.php';
 require_finance_view($conn);
-$id = request_int('id', 0);
+$id = request_int('id', 0, 'GET');
 $inv = $id ? finance_invoice_get($conn, $id) : null;
 if (!$inv) {
     http_response_code(404);
@@ -84,16 +84,20 @@ finance_print_start([
     </section>
 
     <?php
+    $wdb = (isset($conn_wdb) && $conn_wdb instanceof mysqli) ? $conn_wdb : null;
+    $issuer = finance_staff_display($wdb, (string) ($inv['issued_by'] ?? ''), 'Finance officer');
+    $censusOfficerName = trim((string) ($inv['officer_name_snapshot'] ?? ''));
+    $censusOfficerTitle = trim((string) ($inv['officer_title_snapshot'] ?? 'Authorized Census Officer'));
     finance_print_signatures([
         [
             'label' => 'Issued by',
-            'name' => (string) ($inv['issued_by'] ?? ''),
-            'detail' => $issued,
+            'name' => $issuer['name'],
+            'detail' => trim($issuer['title'] . ($issuer['title'] !== '' ? ' · ' : '') . $issued),
         ],
         [
             'label' => 'Authorized Census Officer',
-            'name' => (string) ($inv['officer_name_snapshot'] ?? ''),
-            'detail' => (string) ($inv['officer_title_snapshot'] ?? ''),
+            'name' => $censusOfficerName !== '' ? $censusOfficerName : '—',
+            'detail' => $censusOfficerTitle,
         ],
     ]);
 

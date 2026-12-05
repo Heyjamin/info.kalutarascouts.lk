@@ -210,7 +210,7 @@ $examinerCounts = fetch_catalogue_examiner_counts($conn, 'proficiency');
                     <input type="file" name="badge_image" accept="image/jpeg,image/png,image/webp,image/gif" data-file-preview="#profPreview" <?php echo $form['ProficiencyPic'] === '' ? 'required' : ''; ?>>
                 </div>
             </div>
-            <div class="col-12 form-security"><?php echo turnstile_widget('proficiency-catalogue'); ?></div>
+            <div class="col-12 form-security"></div>
             <div class="col-12 ks-auth-actions">
                 <button class="btn btn-success" type="submit" name="save_prof" value="1"><?php echo $form['scf_Id'] ? 'Save badge' : 'Add badge'; ?></button>
                 <?php if ($form['scf_Id']): ?><a class="btn btn-secondary" href="Proficiencies.php">Cancel</a><?php endif; ?>
@@ -218,7 +218,7 @@ $examinerCounts = fetch_catalogue_examiner_counts($conn, 'proficiency');
         </div>
     </form>
 
-    <div class="table-responsive ks-sheet p-0">
+    <div class="table-responsive ks-sheet p-0 ks-table-card">
         <table class="table table-striped mb-0" data-ks-table data-ks-search="1" data-export-title="Proficiency badges" data-page-length="10" data-order-col="3" data-order-dir="asc">
             <thead>
             <tr>

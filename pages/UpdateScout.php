@@ -337,7 +337,6 @@ $scoutPhotoPath = fetch_scout_photo_path($conn, (string) ($scout['sc_RegNo'] ?? 
         </div>
         <?php render_guardian_form_fields($guardianForm); ?>
         <div class="form-block">
-        <div class="form-security"><?php echo turnstile_widget('update-scout'); ?></div>
         <div class="mt-3 ks-auth-actions">
             <button type="submit" class="btn btn-primary">Save changes</button>
             <a href="Scout.php" class="btn btn-secondary">Cancel</a>

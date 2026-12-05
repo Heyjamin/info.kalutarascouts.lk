@@ -126,7 +126,6 @@ $defaultNights = ((int) ($event['is_night_stay'] ?? 0) === 1) ? (int) ($event['n
             <div class="col-md-3">
                 <button class="btn btn-primary" type="submit">Add to event</button>
             </div>
-            <div class="col-12 form-security" id="attendanceHumanCheck"><?php echo turnstile_widget('event-attendance'); ?></div>
         </div>
     </form>
 
@@ -136,7 +135,7 @@ $defaultNights = ((int) ($event['is_night_stay'] ?? 0) === 1) ? (int) ($event['n
             <p class="hint" style="margin:0.25rem 0 0;">These scouts show this event on their profile / report.</p>
         </div>
     </div>
-    <div class="table-responsive ks-sheet p-0">
+    <div class="table-responsive ks-sheet p-0 ks-table-card">
         <table class="table table-striped mb-0" data-ks-table data-export-title="Event attendance" data-page-length="10">
             <thead>
             <tr>
@@ -175,33 +174,6 @@ $defaultNights = ((int) ($event['is_night_stay'] ?? 0) === 1) ? (int) ($event['n
 <?php include '../components/Footer.php'; ?>
 <?php portal_scripts('../'); ?>
 <?php portal_datatable_scripts(); ?>
-<script>
-(function () {
-  document.querySelectorAll('[data-attendance-form]').forEach(function (form) {
-    form.addEventListener('submit', function (e) {
-      var host = document.getElementById('attendanceHumanCheck');
-      var widget = host ? host.querySelector('.cf-turnstile') : null;
-      var token = host ? host.querySelector('[name="cf-turnstile-response"]') : null;
-      if (widget) {
-        if (!token || !token.value) {
-          e.preventDefault();
-          alert('Complete the human verification check before continuing.');
-          return false;
-        }
-        var existing = form.querySelector('input[name="cf-turnstile-response"]');
-        if (!existing) {
-          existing = document.createElement('input');
-          existing.type = 'hidden';
-          existing.name = 'cf-turnstile-response';
-          form.appendChild(existing);
-        }
-        existing.value = token.value;
-      }
-      return true;
-    });
-  });
-})();
-</script>
 </body>
 </html>
 <?php

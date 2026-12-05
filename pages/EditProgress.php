@@ -221,7 +221,6 @@ $currentExaminer = trim((string) ($record['examiner_name'] ?? ''));
             </select>
             <p class="hint">Only examiners allowed to pass this <?php echo h($kindLabel); ?> are listed. Add more on the Badge examiners page.</p>
         </div>
-        <div class="form-security"><?php echo turnstile_widget('edit-progress'); ?></div>
         <div class="ks-auth-actions">
             <button class="btn btn-primary" type="submit" name="do" value="save">Save changes</button>
             <button class="btn btn-outline-danger" type="submit" name="do" value="remove" onclick="return confirm('Remove this <?php echo h($kindLabel); ?> from the scout record? This cannot be undone.');">Remove from record</button>

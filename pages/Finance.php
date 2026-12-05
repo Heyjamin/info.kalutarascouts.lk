@@ -66,22 +66,26 @@ $finIcon = static function (string $name): string {
         'officers' => '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" aria-hidden="true"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/></svg>',
         'settings' => '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9c.3.6.9 1 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>',
         'warn' => '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" aria-hidden="true"><path d="M10.3 3.9 1.9 18a2 2 0 0 0 1.7 3h16.8a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/><path d="M12 9v4"/><path d="M12 17h.01"/></svg>',
+        'credit' => '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" aria-hidden="true"><path d="M12 3v18"/><path d="M7 8h7a3 3 0 0 1 0 6H9a3 3 0 0 0 0 6h8"/></svg>',
     ];
     return $icons[$name] ?? '';
 };
 
+$dueCreditors = (float) ($balances['due_to_creditors'] ?? 0);
 $kpis = [
     [
         'label' => 'Cash on hand',
         'value' => $balances['cash_on_hand'],
-        'meta' => $undep['warning'] ? ('On hand ~' . (int) $undep['days'] . ' days — deposit soon') : 'Awaiting bank deposit',
+        'meta' => $undep['warning']
+            ? ('On hand ~' . (int) $undep['days'] . ' days — deposit or spend via voucher')
+            : 'Receipts, draws, and staff credits',
         'tone' => $undep['warning'] ? 'is-warn' : '',
         'icon' => 'cash',
     ],
     [
         'label' => 'District bank',
         'value' => $balances['bank'],
-        'meta' => 'Scout association account',
+        'meta' => 'Draw headroom ' . finance_lkr($headroom),
         'tone' => 'is-primary',
         'icon' => 'bank',
     ],
@@ -93,11 +97,11 @@ $kpis = [
         'icon' => 'nhq',
     ],
     [
-        'label' => 'Unrestricted headroom',
-        'value' => $headroom,
-        'meta' => 'Bank less Due to NHQ',
-        'tone' => 'is-ok',
-        'icon' => 'headroom',
+        'label' => 'Due to creditors',
+        'value' => $dueCreditors,
+        'meta' => 'Staff credit notes to settle',
+        'tone' => $dueCreditors > 0.009 ? 'is-warn' : 'is-ok',
+        'icon' => 'credit',
     ],
 ];
 
@@ -109,7 +113,8 @@ if ($canCollect) {
         'items' => [
             ['href' => 'InvoiceCreate.php', 'title' => 'New invoice', 'desc' => 'Collect census, donation or other cash', 'tone' => 'primary', 'icon' => 'invoice'],
             ['href' => 'CensusBulkCollect.php', 'title' => 'Bulk census CSV', 'desc' => 'Download template, fill, upload many payments', 'tone' => '', 'icon' => 'csv'],
-            ['href' => 'FinanceCashBank.php', 'title' => 'Cash & bank', 'desc' => 'Deposit cash to the district account', 'tone' => '', 'icon' => 'deposit'],
+            ['href' => 'FinanceCashBank.php', 'title' => 'Cash & bank', 'desc' => 'Deposit to bank or draw cash for spending', 'tone' => '', 'icon' => 'deposit'],
+            ['href' => 'FinanceCreditNotes.php', 'title' => 'Staff credit notes', 'desc' => 'Personal cash advances into the till', 'tone' => $dueCreditors > 0.009 ? 'warn' : '', 'icon' => 'credit'],
         ],
     ];
 }
@@ -118,10 +123,20 @@ $workspace[] = [
     'hint' => 'Who still owes · payouts · bank match',
     'items' => [
         ['href' => 'CensusUnpaid.php', 'title' => 'Unpaid census', 'desc' => 'Who still owes for ' . $year, 'tone' => '', 'icon' => 'unpaid'],
-        ['href' => 'FinanceWithdrawals.php', 'title' => 'Withdrawals', 'desc' => 'General payouts and Pay NHQ', 'tone' => count($pending) ? 'warn' : '', 'icon' => 'withdraw'],
+        ['href' => 'FinanceWithdrawals.php', 'title' => 'Payment vouchers', 'desc' => 'Pay from cash · Pay NHQ · Settle credits', 'tone' => count($pending) ? 'warn' : '', 'icon' => 'withdraw'],
         ['href' => 'FinanceBankRecon.php', 'title' => 'Bank reconciliation', 'desc' => 'Monthly statement match', 'tone' => '', 'icon' => 'recon'],
     ],
 ];
+if (!$canCollect && $dueCreditors > 0.009) {
+    // Non-collectors still see open credits under follow-up.
+    $workspace[0]['items'][] = [
+        'href' => 'FinanceCreditNotes.php',
+        'title' => 'Staff credit notes',
+        'desc' => 'Outstanding personal advances',
+        'tone' => 'warn',
+        'icon' => 'credit',
+    ];
+}
 $workspace[] = [
     'label' => 'Reports',
     'hint' => 'Print or export snapshots',
@@ -169,7 +184,7 @@ if ($isAdmin) {
         <div class="finance-hero-copy">
             <p class="finance-eyebrow">District treasury</p>
             <h1>Finance</h1>
-            <p class="lede">Cash, bank, census collections held for NHQ, invoices and payment vouchers — separate from the programme dashboard.</p>
+            <p class="lede">Cash on hand and bank are separate. Collect or staff credit → cash; deposit or draw with the bank; pay and settle credits from cash via voucher.</p>
         </div>
         <div class="finance-hero-meta">
             <div>

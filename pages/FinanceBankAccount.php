@@ -227,17 +227,35 @@ if ($res) {
 }
 
 $roleBuckets = [
-    'collector' => ['label' => 'Cash handlers', 'hint' => 'Collect census, issue invoices, deposit cash to bank'],
-    'authorizer' => ['label' => 'Authorisers', 'hint' => 'Bursar / ADC Admin / District Secretary — authorise withdrawals'],
-    'dc_approver' => ['label' => 'Approvers', 'hint' => 'District Commissioner level — final approve to post bank & voucher'],
-    'reconciler' => ['label' => 'Bank reconcilers', 'hint' => 'Prepare monthly bank statement reconciliation'],
+    'collector' => [
+        'label' => 'Cash handlers',
+        'hint' => 'Invoices, deposits, cash draws, and payment requests',
+    ],
+    'authorizer' => [
+        'label' => 'Authorisers',
+        'hint' => 'Authorise payment requests before DC approval',
+    ],
+    'dc_approver' => [
+        'label' => 'Approvers',
+        'hint' => 'Final approval — issues voucher and deducts cash on hand',
+    ],
+    'reconciler' => [
+        'label' => 'Bank reconcilers',
+        'hint' => 'Prepare monthly bank statement reconciliation',
+    ],
 ];
 $officersByRole = [];
 foreach ($roleBuckets as $key => $_meta) {
     $officersByRole[$key] = [];
 }
 foreach ($caps as $uid => $c) {
-    $person = $userById[$uid] ?? ['id' => $uid, 'full_name' => 'User #' . $uid, 'username' => '', 'role' => ''];
+    $person = $userById[$uid] ?? [
+        'id' => $uid,
+        'full_name' => 'User #' . $uid,
+        'username' => '',
+        'role' => '',
+        'post_label' => '',
+    ];
     foreach (['collector', 'authorizer', 'dc_approver', 'reconciler'] as $key) {
         if (!empty($c[$key])) {
             $officersByRole[$key][] = $person;
@@ -461,31 +479,51 @@ $fieldLabels = [
     <section class="dash-zone finance-zone" id="officers" aria-label="Authorised officers">
         <div class="dash-zone-head">
             <h2>Authorised officers</h2>
-            <p>Assign district officials (with system accounts) to cash handling, authorisation and approval duties</p>
+            <p>District officials assigned to cash handling, authorisation, approval, and bank reconciliation</p>
         </div>
 
-        <div class="finance-action-grid mb-3">
-            <?php foreach ($roleBuckets as $key => $meta): ?>
-                <div class="finance-action <?php echo $key === 'dc_approver' ? 'primary' : ($key === 'authorizer' ? 'warn' : ''); ?>" style="cursor:default;">
-                    <strong><?php echo h($meta['label']); ?></strong>
-                    <span><?php echo h($meta['hint']); ?></span>
-                    <span class="finance-officer-list">
-                        <?php if ($officersByRole[$key]): ?>
-                            <?php foreach ($officersByRole[$key] as $p): ?>
-                                <em><?php echo h($p['full_name']); ?></em>
+        <div class="finance-officer-grid mb-3">
+            <?php foreach ($roleBuckets as $key => $meta):
+                $people = $officersByRole[$key];
+                $count = count($people);
+                ?>
+                <article class="finance-officer-card<?php echo $key === 'dc_approver' ? ' is-approver' : ($key === 'authorizer' ? ' is-authoriser' : ''); ?>">
+                    <header class="finance-officer-card-head">
+                        <div>
+                            <h3><?php echo h($meta['label']); ?></h3>
+                            <p><?php echo h($meta['hint']); ?></p>
+                        </div>
+                        <span class="finance-officer-count" title="<?php echo (int) $count; ?> assigned"><?php echo (int) $count; ?></span>
+                    </header>
+                    <?php if ($people): ?>
+                        <ul class="finance-officer-people">
+                            <?php foreach ($people as $p):
+                                $post = trim((string) ($p['post_label'] ?? ''));
+                                if ($post === '') {
+                                    $post = trim((string) ($p['role'] ?? ''));
+                                }
+                                ?>
+                                <li>
+                                    <span class="finance-officer-name"><?php echo h($p['full_name']); ?></span>
+                                    <?php if ($post !== ''): ?>
+                                        <span class="finance-officer-post"><?php echo h($post); ?></span>
+                                    <?php endif; ?>
+                                </li>
                             <?php endforeach; ?>
-                        <?php else: ?>
-                            <em class="is-empty">None assigned</em>
-                        <?php endif; ?>
-                    </span>
-                </div>
+                        </ul>
+                    <?php else: ?>
+                        <p class="finance-officer-empty">None assigned</p>
+                    <?php endif; ?>
+                </article>
             <?php endforeach; ?>
         </div>
 
         <?php if ($isPortalAdmin): ?>
         <form method="post" class="ks-sheet finance-census-panel" data-finance-form data-finance-alert="finance-form-alert" novalidate>
             <?php echo csrf_field(); ?>
-            <h3 style="margin-top:0;font-size:1rem;">Add or update an officer</h3>
+            <div class="finance-bank-toolbar">
+                <h3>Add or update an officer</h3>
+            </div>
             <div class="row g-3">
                 <div class="col-md-6">
                     <label class="form-label" for="wdb_user_id">District official</label>
@@ -504,7 +542,7 @@ $fieldLabels = [
                 <div class="col-md-6">
                     <span class="form-label">Responsibilities</span>
                     <div class="finance-role-checks">
-                        <label><input type="checkbox" name="role_collector" value="1"> Cash handler (collector)</label>
+                        <label><input type="checkbox" name="role_collector" value="1"> Cash handler</label>
                         <label><input type="checkbox" name="role_authorizer" value="1"> Authoriser</label>
                         <label><input type="checkbox" name="role_dc_approver" value="1"> Approver (DC)</label>
                         <label><input type="checkbox" name="role_reconciler" value="1"> Bank reconciler</label>
@@ -521,14 +559,16 @@ $fieldLabels = [
         <?php endif; ?>
 
         <div class="ks-sheet mt-3">
-            <h3 style="margin-top:0;font-size:1rem;">Current assignments</h3>
+            <div class="finance-bank-toolbar">
+                <h3>Current assignments</h3>
+            </div>
             <div class="table-responsive finance-table-wrap">
                 <table class="table table-sm finance-table mb-0" data-ks-table data-ks-search="1"
                        data-export-title="Finance officers" data-page-length="25" data-order-col="0" data-order-dir="asc">
                     <thead>
                         <tr>
                             <th>Officer</th>
-                            <th>Username</th>
+                            <th>Post</th>
                             <th>Cash</th>
                             <th>Authorise</th>
                             <th>Approve</th>
@@ -536,22 +576,37 @@ $fieldLabels = [
                         </tr>
                     </thead>
                     <tbody>
+                    <?php if (!$caps): ?>
+                        <tr><td colspan="6" class="finance-empty">No finance officers assigned yet.</td></tr>
+                    <?php endif; ?>
                     <?php foreach ($caps as $uid => $c):
                         $p = $userById[$uid] ?? null;
+                        $post = trim((string) ($p['post_label'] ?? ''));
+                        if ($post === '') {
+                            $post = trim((string) ($p['role'] ?? ''));
+                        }
+                        $yes = static function (bool $on): string {
+                            return $on
+                                ? '<span class="finance-role-pill is-on">Yes</span>'
+                                : '<span class="finance-role-pill">—</span>';
+                        };
                         ?>
                         <tr>
-                            <td><?php echo h($p['full_name'] ?? ('#' . $uid)); ?></td>
-                            <td><?php echo h($p['username'] ?? '—'); ?></td>
-                            <td><?php echo !empty($c['collector']) ? 'Yes' : '—'; ?></td>
-                            <td><?php echo !empty($c['authorizer']) ? 'Yes' : '—'; ?></td>
-                            <td><?php echo !empty($c['dc_approver']) ? 'Yes' : '—'; ?></td>
-                            <td><?php echo !empty($c['reconciler']) ? 'Yes' : '—'; ?></td>
+                            <td>
+                                <div class="finance-assign-name"><?php echo h($p['full_name'] ?? ('#' . $uid)); ?></div>
+                                <div class="finance-assign-user"><?php echo h($p['username'] ?? '—'); ?></div>
+                            </td>
+                            <td><?php echo h($post !== '' ? $post : '—'); ?></td>
+                            <td><?php echo $yes(!empty($c['collector'])); ?></td>
+                            <td><?php echo $yes(!empty($c['authorizer'])); ?></td>
+                            <td><?php echo $yes(!empty($c['dc_approver'])); ?></td>
+                            <td><?php echo $yes(!empty($c['reconciler'])); ?></td>
                         </tr>
                     <?php endforeach; ?>
                     </tbody>
                 </table>
             </div>
-            <p class="hint mb-0">Administrators always have full finance rights. Authorisers should not also approve the same withdrawal; the system blocks self-approval.<?php echo $isPortalAdmin ? ' To remove someone, select them above and choose Remove all access.' : ''; ?></p>
+            <p class="hint mb-0 mt-3">Administrators always have full finance rights. The same person cannot authorise and DC-approve the same payment.<?php echo $isPortalAdmin ? ' To remove someone, select them above and choose Remove all access.' : ''; ?></p>
         </div>
     </section>
 </div>

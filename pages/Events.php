@@ -130,7 +130,7 @@ $events = fetch_events($conn);
                 <label class="form-label">Description</label>
                 <textarea class="form-control" name="description" rows="3"><?php echo h($form['description']); ?></textarea>
             </div>
-            <div class="col-12 form-security"><?php echo turnstile_widget('events'); ?></div>
+            <div class="col-12 form-security"></div>
             <div class="col-12 ks-auth-actions">
                 <button class="btn btn-success" type="submit" name="save_event" value="1"><?php echo $form['id'] ? 'Save event' : 'Add event'; ?></button>
                 <?php if ($form['id']): ?>
@@ -142,7 +142,7 @@ $events = fetch_events($conn);
     </form>
     <?php endif; ?>
 
-    <div class="table-responsive ks-sheet p-0">
+    <div class="table-responsive ks-sheet p-0 ks-table-card">
         <table class="table table-striped mb-0" data-ks-table data-ks-search="1" data-export-title="Events" data-page-length="10" data-order-col="3" data-order-dir="desc">
             <thead>
             <tr>

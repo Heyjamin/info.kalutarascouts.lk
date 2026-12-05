@@ -120,7 +120,7 @@ function finance_print_bank_strip(mysqli $conn, string $intro = ''): void
 }
 
 /**
- * @param list<array{label:string,name?:string,detail?:string}> $boxes
+ * @param list<array{label:string,name?:string,detail?:string,wide?:bool}> $boxes
  */
 function finance_print_signatures(array $boxes): void
 {
@@ -132,8 +132,10 @@ function finance_print_signatures(array $boxes): void
         $label = trim((string) ($box['label'] ?? ''));
         $name = trim((string) ($box['name'] ?? ''));
         $detail = trim((string) ($box['detail'] ?? ''));
-        echo '<div class="fp-sign-box">';
+        $wide = !empty($box['wide']);
+        echo '<div class="fp-sign-box' . ($wide ? ' is-wide' : '') . '">';
         echo '<strong>' . h($label !== '' ? $label : 'Signature') . '</strong>';
+        echo '<div class="fp-sign-space" aria-hidden="true"></div>';
         echo '<span>' . h($name !== '' ? $name : '________________') . '</span>';
         if ($detail !== '') {
             echo '<span>' . h($detail) . '</span>';

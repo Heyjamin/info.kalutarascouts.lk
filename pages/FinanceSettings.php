@@ -209,8 +209,6 @@ if ($selectedOfficerId > 0 && !isset($officialById[$selectedOfficerId])) {
                 <input class="form-control finance-money-input" id="opening_due_to_nhq" name="opening_due_to_nhq" type="text" inputmode="decimal" autocomplete="off" data-finance-money data-money-allow-empty="1" value="<?php echo h($postedDue); ?>">
             </div>
         </div>
-
-        <div class="form-security mt-3"><?php echo turnstile_widget('finance-settings'); ?></div>
         <button class="btn btn-primary mt-3" type="submit" id="finance-settings-save">Save settings</button>
     </form>
 </div>

@@ -339,11 +339,6 @@ $externalProfIds = $externalFailed ? request_id_list('proficiency_ids') : [];
     <?php render_flash($flash); ?>
     <?php if ($error): ?><div class="alert alert-danger"><?php echo h($error); ?></div><?php endif; ?>
 
-    <div class="ks-sheet form-security" id="examinerHumanCheck" style="margin-bottom:1rem;">
-        <p class="hint" style="margin-top:0;">Complete human verification once before registering or changing examiners.</p>
-        <?php echo turnstile_widget('badge-examiners'); ?>
-    </div>
-
     <?php if ($fromLeader && !$editExaminer): ?>
         <form method="post" class="ks-sheet" id="register-examiner" data-examiner-form enctype="multipart/form-data" style="margin-bottom:1rem;">
             <?php echo csrf_field(); ?>
@@ -749,34 +744,6 @@ $externalProfIds = $externalFailed ? request_id_list('proficiency_ids') : [];
 <?php include '../components/Footer.php'; ?>
 <?php portal_scripts('../'); ?>
 <?php portal_datatable_scripts(); ?>
-<script>
-(function () {
-  document.querySelectorAll('[data-examiner-form]').forEach(function (form) {
-    form.addEventListener('submit', function (e) {
-      var host = document.getElementById('examinerHumanCheck');
-      var widget = host ? host.querySelector('.cf-turnstile') : null;
-      var token = host ? host.querySelector('[name="cf-turnstile-response"]') : null;
-      if (widget) {
-        if (!token || !token.value) {
-          e.preventDefault();
-          alert('Complete the human verification check before continuing.');
-          host.scrollIntoView({ behavior: 'smooth', block: 'center' });
-          return false;
-        }
-        var existing = form.querySelector('input[name="cf-turnstile-response"]');
-        if (!existing) {
-          existing = document.createElement('input');
-          existing.type = 'hidden';
-          existing.name = 'cf-turnstile-response';
-          form.appendChild(existing);
-        }
-        existing.value = token.value;
-      }
-      return true;
-    });
-  });
-})();
-</script>
 </body>
 </html>
 <?php

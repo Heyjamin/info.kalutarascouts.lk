@@ -406,7 +406,6 @@ $guardianForm = guardians_for_form(
                 </div>
                 <?php render_guardian_form_fields($guardianForm); ?>
                 <div class="form-block">
-                    <div class="form-security"><?php echo turnstile_widget('register-scout'); ?></div>
                     <div class="mt-3 ks-auth-actions">
                         <button type="submit" class="btn btn-primary">Save scout</button>
                         <a href="Scout.php" class="btn btn-secondary">Cancel</a>

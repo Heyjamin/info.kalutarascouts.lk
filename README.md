@@ -20,7 +20,7 @@ Staff sign in with the same accounts as the Warrant DB. Scouts sign in with regi
 - Events and attendance  
 - Staff access levels (district / Badge Secretary / scout leader)  
 - System integrity (data fill, register-number format, age archive, census membership year)  
-- District **Finance**: census fees, invoices, cash & bank, Due to NHQ, payment vouchers, reports  
+- District **Finance**: census fees, invoices, cash & bank, Due to NHQ, staff credit notes (Due to creditors), payment vouchers, reports  
 
 It does **not** own leader, warrant, or Scout group master data — those stay in the Warrant DB.
 
@@ -105,7 +105,7 @@ Census and finance tables are created by `ensure_finance_schema()` in `includes/
 - `$conn_wdb` is for SELECT (and the documented warrant-photo exception).  
 - State-changing forms use CSRF and Turnstile where configured.  
 - Scout PINs are stored hashed; plain PIN is shown once at issue time.  
-- Finance withdrawals use dual control (authorize, then DC approve) before bank and voucher posting.
+- Finance payments use dual control (authorize, then DC approve) before cash is deducted and a payment voucher is issued. Staff credit notes record personal cash advances; settlement uses the same voucher path.
 
 ---
 

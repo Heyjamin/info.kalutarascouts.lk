@@ -3,7 +3,7 @@
 **Product:** Kalutara Scouts Data Portal (`info.kalutarascouts.lk`)  
 **Audience:** District staff, Badge Secretaries, scout leaders, finance officers, and scouts with a PIN  
 **Companion system:** Warrant / Leaders app (`adm.kalutarascouts.lk`)  
-**Guide version:** 1.0 · **Updated:** 5 December 2026
+**Guide version:** 1.1 · **Updated:** 6 December 2026
 
 This guide explains how to use every module in the portal. For technical requirements see [`SRS.md`](SRS.md); for architecture see [`spec.md`](spec.md).
 
@@ -66,7 +66,7 @@ Where enabled, a warranted leader may sign in with **NIC + warrant PIN** and is 
 | **District Official** | Sees district-wide data when access level is District. **Module operations** are ticked on Staff access (register scouts, awards, events, finance view/collect, etc.). Not the same as Admin |
 | **Badge Secretary** | All scouts’ awards and proficiencies — assign, correct, remove. Progress log. Limited other editing |
 | **Scout leader** | Own group (and section where scoped) only: list, report, attendance. Cannot edit awards/proficiencies |
-| **Finance collector / authoriser / approver / reconciler** | Assigned on **Bank account & officers**. Dual control on withdrawals |
+| **Finance collector / authoriser / approver / reconciler** | Assigned on **Bank account & officers**. Dual control on payment vouchers |
 | **Scout (PIN)** | Own profile, guardians, photo; view/print own report |
 
 **Important:** District Officials only get Finance (and other ops) if those boxes are ticked on **Staff access**. Admins always keep full rights.
@@ -259,10 +259,10 @@ Currency is **LKR**. Amounts are shown right-aligned with two decimals (e.g. `LK
 
 | Capability | Typical duties |
 | --- | --- |
-| View | Open hub, reports, unpaid lists |
-| Collector | Invoices, deposits, withdrawal requests, bulk census |
-| Authoriser | Authorise withdrawal / NHQ payment requests |
-| DC Approver | Final approve → payment voucher |
+| View | Open hub, reports, unpaid lists, credit notes |
+| Collector | Invoices, deposits, cash draws, credit notes, payment requests, bulk census |
+| Authoriser | Authorise payment / NHQ / credit-settlement requests; may void open credit notes |
+| DC Approver | Final approve → payment voucher (deducts cash; settles credits / NHQ as applicable) |
 | Reconciler | Prepare monthly bank reconciliation |
 | Admin | Fees, collection finish, settings, bank account, officers |
 
@@ -271,20 +271,26 @@ Set bank account and officer flags on **Bank account & officers**. District Offi
 ### 13.2 Recommended money flow
 
 ```text
-Collect (invoice) → Cash on hand → Deposit to bank
+Collect (invoice) → Cash on hand
        ↓
 Census amounts also increase Due to NHQ
        ↓
-Mark census collection finished (Admin)
+Optional: Staff credit note (personal cash advance) → Cash on hand + Due to creditors
+Optional: Deposit cash → district bank
+Optional: Draw cash from bank → cash on hand (for spending)
        ↓
-Withdrawal / NHQ request → Authorise → DC approve → Payment voucher
+Mark census collection finished (Admin) when ready to remit NHQ
+       ↓
+Payment request (from cash) → Authorise → DC approve → Payment voucher
+       (approval deducts cash on hand; NHQ also clears Due to NHQ;
+        Settle staff credit also clears Due to creditors)
        ↓
 Monthly bank reconciliation (preparer ≠ reviewer)
 ```
 
 ### 13.3 Finance hub
 
-Shows cash, bank, Due to NHQ, unrestricted headroom, undeposited-cash warning, recent invoices, and pending withdrawals. Use the action tiles to open each sub-page.
+Shows cash on hand, bank, Due to NHQ, Due to creditors (staff advances), undeposited-cash warning, recent invoices, and pending payments. Use the action tiles to open each sub-page.
 
 ### 13.4 Census fees
 
@@ -323,26 +329,45 @@ List unpaid scouts/leaders for a year; filter by group/section; export CSV where
 
 **Path:** `/pages/FinanceCashBank.php`
 
-Record **deposit cash → district bank**. Enter date, positive LKR amount, and purpose. Due to NHQ is unchanged by deposits (funds still owed to NHQ until remitted).
+Bank and cash on hand are separate:
 
-### 13.9 Withdrawals & NHQ payments
+- **Deposit cash → bank** — reduces cash on hand, increases bank. Due to NHQ is unchanged (still owed until remitted).  
+- **Draw cash from bank** — reduces bank (within bank draw headroom), increases cash on hand so you can pay later. Does **not** create a payment voucher.
+
+### 13.9 Staff credit notes (personal cash advances)
+
+**Paths:** `/pages/FinanceCreditNotes.php`, `/pages/CreditNoteView.php`, `/pages/CreditNotePrint.php`
+
+When cash on hand is short, a district official may advance **personal cash** into the till for a project/event:
+
+1. Finance collector **issues a credit note** (`KS-CN-…`) with creditor name, NIC, address, contact, purpose, and amount.  
+2. Ledger: **cash on hand ↑** and **Due to creditors ↑**.  
+3. That cash can be used for normal payment vouchers.  
+4. Later, after drawing from bank if needed, raise a payment with purpose **Settle staff credit**, linked to the note → authorise → DC approve.  
+5. Settlement: **cash on hand ↓**, **Due to creditors ↓**, payment voucher issued to the creditor.
+
+Print the credit note for creditor acknowledgment. Only fully open (unsettled) credit notes can be voided (reverses both ledger posts).
+
+### 13.10 Payments from cash on hand (vouchers)
 
 **Path:** `/pages/FinanceWithdrawals.php`
 
-1. **Collector** submits a request (general, NHQ census, or other) with amount and purpose.  
+Payments spend **cash on hand**, not the bank balance. Draw cash from the bank first if cash is insufficient.
+
+1. **Collector** submits a request (general, NHQ census, other, or **settle staff credit**) with amount, purpose, and **payee** details: name, address, contact, **NIC** (required), email and bank details (optional).  
 2. **Authoriser** authorises (cannot be the same person as requester where enforced).  
-3. **DC Approver** approves → **payment voucher** is issued.  
+3. **DC Approver** approves → **payment voucher** is issued and **cash on hand is deducted**. NHQ also clears Due to NHQ; staff credit settlement also clears Due to creditors.  
 4. Reject needs a typed reason.
 
-NHQ remittance expects census collection for that year to be **finished**. Unrestricted withdrawals must respect bank headroom (bank minus Due to NHQ).
+NHQ remittance expects census collection for that year to be **finished**. For NHQ purpose, payee name/address can pre-fill from Finance settings. Settle staff credit prefills the creditor from the credit note.
 
-### 13.10 Payment vouchers
+### 13.11 Payment vouchers
 
 **Paths:** `/pages/PaymentVoucherView.php`, `/pages/PaymentVoucherPrint.php`
 
-View and print branded vouchers (number, payee, amount in figures and words, purpose, auth/DC blocks).
+View and print branded vouchers (number, amount in figures and words, purpose, payee name/NIC/address/contact/email/bank, aligned officer signature boxes with signing space, and **Received by payee** acknowledgment). No separate Census Officer signature — census vouchers already follow the census officer workflow.
 
-### 13.11 Bank reconciliation
+### 13.12 Bank reconciliation
 
 **Path:** `/pages/FinanceBankRecon.php`
 
@@ -351,7 +376,7 @@ View and print branded vouchers (number, payee, amount in figures and words, pur
 3. Submit for review.  
 4. A **different** person marks reviewed.
 
-### 13.12 Reports
+### 13.13 Reports
 
 | Report | Path | Use |
 | --- | --- | --- |
@@ -360,7 +385,7 @@ View and print branded vouchers (number, payee, amount in figures and words, pur
 
 Print layouts use district letterhead. Status footer: *Internal Use Only · Generated for district finance oversight*.
 
-### 13.13 Bank account & officers
+### 13.14 Bank account & officers
 
 **Path:** `/pages/FinanceBankAccount.php`
 
@@ -368,7 +393,7 @@ Print layouts use district letterhead. Status footer: *Internal Use Only · Gene
 - **Portal Admin** assigns collector, authoriser, DC approver, reconciler to district officials with system accounts.  
 - Tick at least one responsibility when saving an officer.
 
-### 13.14 Finance settings
+### 13.15 Finance settings
 
 **Path:** `/pages/FinanceSettings.php` (Admin)
 
@@ -377,7 +402,7 @@ Print layouts use district letterhead. Status footer: *Internal Use Only · Gene
 - NHQ payee name/details, retention note  
 - **Open / seed financial year** with opening cash, bank, and Due to NHQ (LKR). FY label defaults to the current year. Saved openings reload on the form after save.
 
-### 13.15 Census collection status
+### 13.16 Census collection status
 
 **Path:** `/pages/CensusCollection.php` (Admin)
 
@@ -410,7 +435,7 @@ Across Finance forms:
 - Required fields and ranges are checked in the browser; the server checks again.  
 - Errors appear in a red **alert** at the top and under invalid fields.  
 - After a failed save, many forms keep what you typed so you can fix and resubmit.  
-- Security checks (CSRF / Turnstile) may ask you to retry if a token expired.
+- CSRF protects signed-in forms. Human verification (Turnstile) is only on critical actions: sign-in, PIN issue, Staff access, System integrity, bank-account unlock/edit, and archive scout.
 
 ---
 
@@ -421,8 +446,11 @@ Across Finance forms:
 | Cannot open Finance | Need Finance view/collect (or Admin). District Officials: tick ops on Staff access; also bank officer flags if collecting |
 | Save blocked with no message | Check the red alert; choose required dropdowns (e.g. census officer); fix highlighted fields |
 | Opening balances look like `0.00` after save | Confirm FY label (defaults to current year); reopen Finance settings — saved openings should reload |
-| Cannot approve own withdrawal | By design (segregation of duties). Another authoriser/DC must act |
-| NHQ payment refused | Finish census collection for that year first; check Due to NHQ and bank headroom |
+| Cannot approve own payment | By design (segregation of duties). Another authoriser/DC must act |
+| NHQ / payment refused | Finish census collection (NHQ); ensure enough **cash on hand** (draw from bank or issue a credit note if needed); check Due to NHQ for remittances |
+| Cannot draw cash from bank | Check bank balance and bank draw headroom (bank minus Due to NHQ) |
+| Cannot settle staff credit | Note must be open with outstanding balance; enough cash on hand; amount ≤ outstanding |
+| Cannot void credit note | Only fully open (never partially settled) notes can be voided |
 | Scout not found for a leader | Out of group/section scope |
 | Cannot assign award | Pathway order / Minimum Service Period, or missing examiner |
 | PIN forgotten | Scout leader asks ADC Admin to issue a new PIN |
@@ -451,7 +479,7 @@ Across Finance forms:
 | Finance hub | `/pages/Finance.php` |
 | Census unpaid / fees / collection | `/pages/CensusUnpaid.php` · `CensusFees.php` · `CensusCollection.php` |
 | Invoice / bulk | `/pages/InvoiceCreate.php` · `CensusBulkCollect.php` |
-| Cash & bank / Withdrawals | `/pages/FinanceCashBank.php` · `FinanceWithdrawals.php` |
+| Cash & bank / Credit notes / Payments | `/pages/FinanceCashBank.php` · `FinanceCreditNotes.php` · `FinanceWithdrawals.php` |
 | Bank recon / reports | `/pages/FinanceBankRecon.php` · `FinanceReportStatus.php` · `FinanceReportAnnual.php` |
 | Bank & officers / Settings | `/pages/FinanceBankAccount.php` · `FinanceSettings.php` |
 
@@ -473,4 +501,5 @@ Across Finance forms:
 
 | Version | Date | Changes |
 | --- | --- | --- |
+| 1.1 | 6 December 2026 | Cash vs bank (deposit/draw); payments from cash on hand; staff credit notes and settle-staff-credit vouchers; Due to creditors on hub |
 | 1.0 | 5 December 2026 | First full user guide covering youth, programme, access, integrity, and finance modules |

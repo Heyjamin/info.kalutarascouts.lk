@@ -137,7 +137,7 @@ $bulkHref = 'CensusBulkCollect.php?' . http_build_query([
         <p class="hint mb-0 mt-2">Section applies to scouts only. Downloads keep the same year, group and section filters.</p>
     </form>
 
-    <div class="ks-sheet p-0 overflow-hidden">
+    <div class="ks-sheet p-0 ks-table-card">
         <?php if ($tab === 'scout'): ?>
             <table class="table table-striped mb-0" data-ks-table data-ks-search="1"
                    data-export-title="Census unpaid scouts <?php echo (int) $year; ?>"

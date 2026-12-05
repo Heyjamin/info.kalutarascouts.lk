@@ -213,7 +213,6 @@ $scoutPhotoPath = fetch_scout_photo_path($conn, $reg);
         </div>
 
         <div class="form-block">
-            <div class="form-security"><?php echo turnstile_widget('my-details'); ?></div>
             <div class="mt-3 ks-auth-actions">
                 <button type="submit" class="btn btn-primary">Save my details</button>
                 <a href="MyProfile.php" class="btn btn-secondary">Cancel</a>

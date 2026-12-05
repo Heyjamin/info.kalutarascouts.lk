@@ -349,28 +349,68 @@ body {
 
 .fp-sign {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
-  gap: 1.1rem 1.25rem;
-  margin-top: 1.75rem;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  align-items: start;
+  gap: 1.35rem 1.35rem;
+  margin-top: 2rem;
 }
 
 .fp-sign-box {
-  min-height: 5.2rem;
-  border-top: 1px solid #2a2430;
-  padding-top: 0.45rem;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-start;
+  align-items: stretch;
   font-size: 0.82rem;
   color: var(--fp-muted);
+}
+
+/* Fixed blank band so officer signature lines sit on one horizontal level */
+.fp-sign-space {
+  flex: none;
+  height: 3.75rem;
+  margin: 0.2rem 0 0.55rem;
+  border-bottom: 1px solid #2a2430;
+}
+
+.fp-sign-box.is-wide {
+  grid-column: 1 / -1;
+}
+
+.fp-sign-box.is-wide .fp-sign-space {
+  height: 4.5rem;
 }
 
 .fp-sign-box strong {
   display: block;
   color: var(--fp-ink);
   font-size: 0.9rem;
-  margin-bottom: 0.15rem;
+  min-height: 2.6em; /* equal top band so lines align across columns */
+  line-height: 1.3;
+  margin-bottom: 0;
 }
 
 .fp-sign-box span {
   display: block;
+}
+
+.fp-ack {
+  margin-top: 1.35rem;
+  padding: 0.85rem 1rem;
+  border: 1px solid var(--fp-line);
+  border-radius: 8px;
+  background: #fff;
+}
+
+.fp-ack p {
+  margin: 0 0 0.35rem;
+  font-size: 0.86rem;
+  color: var(--fp-ink);
+}
+
+.fp-ack .hint {
+  margin: 0;
+  font-size: 0.78rem;
+  color: var(--fp-muted);
 }
 
 .fp-grid-2 {

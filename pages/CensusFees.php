@@ -86,7 +86,6 @@ if ($res) {
             <input type="number" class="form-control" style="max-width:8rem" id="census_year_current" name="census_year" min="1900" max="2100" data-finance-int value="<?php echo (int) $year; ?>" required>
             <button class="btn btn-primary" type="submit">Save year</button>
         </div>
-        <div class="form-security mt-2"><?php echo turnstile_widget('census-fees'); ?></div>
     </form>
 
     <form method="post" class="ks-sheet mb-3" data-finance-form data-finance-alert="finance-form-alert" novalidate>
@@ -113,7 +112,6 @@ if ($res) {
                 <input class="form-control" id="fee_notes" name="notes" maxlength="200" value="<?php echo h($_SERVER['REQUEST_METHOD'] === 'POST' && request_string('do', 10) === 'fee' ? request_string('notes', 200) : ''); ?>">
             </div>
         </div>
-        <div class="form-security mt-2"><?php echo turnstile_widget('census-fees'); ?></div>
         <button class="btn btn-primary mt-3" type="submit">Save fee</button>
     </form>
 

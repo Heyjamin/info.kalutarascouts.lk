@@ -301,15 +301,13 @@ if ($res) {
                 </div>
             </div>
         </section>
-
-        <div class="form-security"><?php echo turnstile_widget('award-catalogue'); ?></div>
         <div class="form-card-foot">
             <button class="btn btn-success" type="submit" name="save_award" value="1"><?php echo $form['sca_Id'] ? 'Save award' : 'Add award'; ?></button>
             <?php if ($form['sca_Id']): ?><a class="btn btn-secondary" href="Awards.php">Cancel</a><?php endif; ?>
         </div>
     </form>
 
-    <div class="table-responsive ks-sheet p-0">
+    <div class="table-responsive ks-sheet p-0 ks-table-card">
         <table class="table table-striped mb-0" data-ks-table data-ks-search="1" data-export-title="Award catalogue" data-page-length="10" data-order-col="2" data-order-dir="asc">
             <thead>
             <tr>
@@ -405,7 +403,6 @@ if ($res) {
                     </tbody>
                 </table>
             </div>
-            <div class="form-security"><?php echo turnstile_widget('award-order'); ?></div>
             <div class="ks-auth-actions">
                 <button class="btn btn-primary" type="submit" name="save_award_order" value="1">Save award pathways</button>
             </div>

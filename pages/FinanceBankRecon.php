@@ -155,7 +155,6 @@ $book = finance_account_balance($conn, 'bank');
                 <input class="form-control" id="recon_notes" name="notes" maxlength="200" value="<?php echo h($current['notes'] ?? ''); ?>">
             </div>
         </div>
-        <div class="form-security mt-2"><?php echo turnstile_widget('finance-recon'); ?></div>
         <button class="btn btn-primary mt-3" type="submit">Save &amp; submit for review</button>
     </form>
     <?php endif; ?>
@@ -166,7 +165,6 @@ $book = finance_account_balance($conn, 'bank');
         <input type="hidden" name="do" value="review">
         <input type="hidden" name="id" value="<?php echo (int) $current['id']; ?>">
         <p>Prepared by <?php echo h($current['prepared_by']); ?> · Adjusted balance <?php echo h(finance_lkr($current['adjusted_balance'])); ?></p>
-        <div class="form-security"><?php echo turnstile_widget('finance-recon'); ?></div>
         <button class="btn btn-primary" type="submit">Mark reviewed</button>
     </form>
     <?php endif; ?>

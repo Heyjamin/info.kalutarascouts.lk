@@ -84,7 +84,6 @@ if ($res) {
                 <input class="form-control" id="finish_notes" name="notes" maxlength="200">
             </div>
         </div>
-        <div class="form-security mt-2"><?php echo turnstile_widget('census-collection'); ?></div>
         <button class="btn btn-primary mt-3" type="submit">Mark collection finished</button>
     </form>
 
@@ -101,7 +100,6 @@ if ($res) {
                 <input class="form-control" id="reopen_reason" name="reopen_reason" required maxlength="200" placeholder="Why is collection being reopened?">
             </div>
         </div>
-        <div class="form-security mt-2"><?php echo turnstile_widget('census-collection'); ?></div>
         <button class="btn btn-secondary mt-3" type="submit">Reopen collection</button>
     </form>
 

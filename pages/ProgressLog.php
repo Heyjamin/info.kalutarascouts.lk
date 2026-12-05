@@ -85,7 +85,7 @@ $levelLabels = ['district' => 'District', 'badge_secretary' => 'Badge Secretary'
             <a class="btn btn-secondary" href="ProgressLog.php">Reset</a>
         </div>
     </form>
-    <div class="table-responsive ks-sheet p-0">
+    <div class="table-responsive ks-sheet p-0 ks-table-card">
         <table class="table table-striped mb-0" data-ks-table data-ks-search="1" data-export-title="Progress log" data-page-length="25" data-order-col="1" data-order-dir="desc">
             <thead>
             <tr>

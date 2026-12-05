@@ -191,7 +191,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     No eligible examiners for this badge. <a href="BadgeExaminers.php">Assign badges on examiner details</a>.
                 </p>
             </div>
-            <div class="form-security"><?php echo turnstile_widget('assign-proficiency'); ?></div>
             <div class="ks-auth-actions">
                 <button class="btn btn-primary" type="submit">Record badge</button>
                 <a class="btn btn-secondary" href="AssignAward.php?reg=<?php echo urlencode($scout['sc_RegNo']); ?>">Assign award</a>

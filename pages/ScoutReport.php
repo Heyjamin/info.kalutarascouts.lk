@@ -156,7 +156,6 @@ foreach ($scoutEvents as $se) {
                     <div class="col-md-3">
                         <button class="btn btn-success" type="submit">Add to profile</button>
                     </div>
-                    <div class="col-12 form-security" id="scoutEventHumanCheck"><?php echo turnstile_widget('scout-event'); ?></div>
                 </div>
             </form>
         <?php endif; ?>
@@ -288,29 +287,6 @@ foreach ($scoutEvents as $se) {
     } catch (e) {}
   }
 
-  var form = document.querySelector('[data-scout-event-form]');
-  if (!form) return;
-  form.addEventListener('submit', function (e) {
-    var host = document.getElementById('scoutEventHumanCheck');
-    var widget = host ? host.querySelector('.cf-turnstile') : null;
-    var token = host ? host.querySelector('[name="cf-turnstile-response"]') : null;
-    if (widget) {
-      if (!token || !token.value) {
-        e.preventDefault();
-        alert('Complete the human verification check before continuing.');
-        return false;
-      }
-      var existing = form.querySelector('input[name="cf-turnstile-response"]');
-      if (!existing) {
-        existing = document.createElement('input');
-        existing.type = 'hidden';
-        existing.name = 'cf-turnstile-response';
-        form.appendChild(existing);
-      }
-      existing.value = token.value;
-    }
-    return true;
-  });
 })();
 </script>
 </body>
