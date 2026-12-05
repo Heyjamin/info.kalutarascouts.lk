@@ -1,7 +1,7 @@
 <?php
 require_once __DIR__ . '/../includes/bootstrap.php';
 
-require_writer($conn);
+require_district_op('scouts_manage');
 
 $id = request_int('sc_Id', 0);
 if ($id <= 0) {

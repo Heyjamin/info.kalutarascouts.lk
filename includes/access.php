@@ -2,24 +2,25 @@
 /**
  * Staff access levels (what a signed-in staff member may see and do).
  *
- *   district         Administrators and district officials. See every scout, the full dashboard
- *                    and all administration. Write access still follows the WDB role.
+ *   district         District Official. Sees district-scoped data only for modules an Administrator
+ *                    has assigned in Staff access (portal_district_ops). Not the same as Admin.
  *   badge_secretary  Sees every scout's progress, proficiency and award details and may edit them.
  *   leader           Scout leader. Sees only scouts of their own scout group and section, may mark
  *                    event attendance for those scouts, and has a dashboard for their own group.
  *                    Leaders can never edit awards or proficiencies.
  *   none             Signed in, but not linked to a leader or district post. No scout data.
  *
+ * Administrators (WDB role administrator) always have full portal operations — they are not limited
+ * by portal_district_ops. An override cannot lower a WDB administrator.
+ *
  * The level is worked out from the Warrant/Leaders database (kalutar1_wdb), matched by the staff
  * member's email address:
- *   - WDB administrators are always `district` and see every scout. A section or group on their
- *     own warrant / leader record is ignored for filtering.
+ *   - WDB administrators are always treated as full district admins (all ops).
  *   - a current district appointment (district_posts) or a district-level warrant post -> `district`
  *   - a district post or warrant post named "Badge Secretary" -> `badge_secretary`
  *   - an active leader record -> `leader` (group = leader/warrant scout group, section = leader section)
  * An administrator can override this per staff account in Staff access (portal_staff_access, in
- * kalutar1_info). That table is portal data; kalutar1_wdb is only ever read. An override cannot
- * lower a WDB administrator.
+ * kalutar1_info). That table is portal data; kalutar1_wdb is only ever read.
  */
 
 const ACCESS_DISTRICT = 'district';
@@ -32,7 +33,7 @@ const ACCESS_CACHE_SECONDS = 300;
 function access_level_labels(): array
 {
     return [
-        ACCESS_DISTRICT => 'District official / admin (all data)',
+        ACCESS_DISTRICT => 'District Official (assigned modules only)',
         ACCESS_BADGE_SECRETARY => 'Badge Secretary (all progress, can edit)',
         ACCESS_LEADER => 'Scout leader (own group and section)',
         ACCESS_NONE => 'No scout access',
@@ -63,6 +64,198 @@ function ensure_access_schema(mysqli $conn): void
             PRIMARY KEY (`wdb_user_id`)
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci'
     );
+    @$conn->query(
+        'CREATE TABLE IF NOT EXISTS `portal_district_ops` (
+            `wdb_user_id` INT UNSIGNED NOT NULL,
+            `ops_json` MEDIUMTEXT NOT NULL,
+            `updated_by` VARCHAR(60) NULL DEFAULT NULL,
+            `updated_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+            PRIMARY KEY (`wdb_user_id`)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci'
+    );
+}
+
+/**
+ * Module operations an Administrator may assign to a District Official.
+ * @return array<string,array{label:string,group:string}>
+ */
+function district_ops_definitions(): array
+{
+    return [
+        'dashboard' => ['label' => 'Dashboard', 'group' => 'Overview'],
+        'scouts_view' => ['label' => 'View scout records & scout reports', 'group' => 'Scouts'],
+        'scouts_manage' => ['label' => 'Register / edit scouts & issue PINs', 'group' => 'Scouts'],
+        'catalogue' => ['label' => 'Award & proficiency catalogues', 'group' => 'Programme'],
+        'progress_assign' => ['label' => 'Assign awards & proficiency badges', 'group' => 'Programme'],
+        'examiners' => ['label' => 'Badge examiners', 'group' => 'Programme'],
+        'events' => ['label' => 'Events & attendance', 'group' => 'Programme'],
+        'progress_log' => ['label' => 'Progress log (audit)', 'group' => 'Audit'],
+        'finance_view' => ['label' => 'Finance hub (view)', 'group' => 'Finance'],
+        'finance_collect' => ['label' => 'Finance — collect / invoices / census collect', 'group' => 'Finance'],
+        'finance_authorize' => ['label' => 'Finance — authorize withdrawals', 'group' => 'Finance'],
+        'finance_dc' => ['label' => 'Finance — DC approve withdrawals', 'group' => 'Finance'],
+        'finance_reconcile' => ['label' => 'Finance — bank reconciliation', 'group' => 'Finance'],
+    ];
+}
+
+/** @return list<string> */
+function district_ops_keys(): array
+{
+    return array_keys(district_ops_definitions());
+}
+
+/** @return array<string,bool> all keys false */
+function district_ops_blank(): array
+{
+    $out = [];
+    foreach (district_ops_keys() as $k) {
+        $out[$k] = false;
+    }
+    return $out;
+}
+
+/** @return array<string,bool> */
+function district_ops_all_true(): array
+{
+    $out = [];
+    foreach (district_ops_keys() as $k) {
+        $out[$k] = true;
+    }
+    return $out;
+}
+
+/**
+ * @param mixed $raw
+ * @return array<string,bool>
+ */
+function district_ops_normalize($raw): array
+{
+    $out = district_ops_blank();
+    if (is_string($raw) && $raw !== '') {
+        $decoded = json_decode($raw, true);
+        $raw = is_array($decoded) ? $decoded : [];
+    }
+    if (!is_array($raw)) {
+        return $out;
+    }
+    foreach (district_ops_keys() as $k) {
+        $out[$k] = !empty($raw[$k]);
+    }
+    // Collect/auth/dc/reconcile imply finance view.
+    if ($out['finance_collect'] || $out['finance_authorize'] || $out['finance_dc'] || $out['finance_reconcile']) {
+        $out['finance_view'] = true;
+    }
+    // Manage scouts implies view.
+    if ($out['scouts_manage']) {
+        $out['scouts_view'] = true;
+    }
+    return $out;
+}
+
+/** @return array<string,bool> */
+function district_ops_fetch(mysqli $conn, int $userId): array
+{
+    ensure_access_schema($conn);
+    if ($userId <= 0) {
+        return district_ops_blank();
+    }
+    $stmt = @$conn->prepare('SELECT ops_json FROM portal_district_ops WHERE wdb_user_id = ? LIMIT 1');
+    if (!$stmt) {
+        return district_ops_blank();
+    }
+    $stmt->bind_param('i', $userId);
+    $stmt->execute();
+    $stmt->bind_result($json);
+    $ok = $stmt->fetch();
+    $stmt->close();
+    return $ok ? district_ops_normalize((string) $json) : district_ops_blank();
+}
+
+/** @param array<string,bool|int|string> $ops */
+function district_ops_save(mysqli $conn, int $userId, array $ops, string $by): bool
+{
+    ensure_access_schema($conn);
+    if ($userId <= 0) {
+        return false;
+    }
+    $norm = district_ops_normalize($ops);
+    $json = json_encode($norm, JSON_UNESCAPED_UNICODE);
+    if ($json === false) {
+        return false;
+    }
+    $stmt = $conn->prepare('INSERT INTO portal_district_ops (wdb_user_id, ops_json, updated_by)
+        VALUES (?,?,?)
+        ON DUPLICATE KEY UPDATE ops_json=VALUES(ops_json), updated_by=VALUES(updated_by)');
+    if (!$stmt) {
+        return false;
+    }
+    $stmt->bind_param('iss', $userId, $json, $by);
+    $ok = $stmt->execute();
+    $stmt->close();
+    if ($ok && function_exists('finance_save_capability')) {
+        finance_save_capability($conn, $userId, [
+            'collector' => !empty($norm['finance_collect']),
+            'authorizer' => !empty($norm['finance_authorize']),
+            'dc_approver' => !empty($norm['finance_dc']),
+            'reconciler' => !empty($norm['finance_reconcile']),
+        ], $by);
+    }
+    return $ok;
+}
+
+function district_ops_clear(mysqli $conn, int $userId): void
+{
+    ensure_access_schema($conn);
+    if ($userId <= 0) {
+        return;
+    }
+    $stmt = @$conn->prepare('DELETE FROM portal_district_ops WHERE wdb_user_id = ?');
+    if ($stmt) {
+        $stmt->bind_param('i', $userId);
+        $stmt->execute();
+        $stmt->close();
+    }
+    if (function_exists('finance_save_capability')) {
+        finance_save_capability($conn, $userId, [
+            'collector' => false,
+            'authorizer' => false,
+            'dc_approver' => false,
+            'reconciler' => false,
+        ], current_username());
+    }
+}
+
+/** @return array<string,bool> */
+function district_ops_current(): array
+{
+    if (access_is_portal_admin()) {
+        return district_ops_all_true();
+    }
+    if (access_level() !== ACCESS_DISTRICT) {
+        return district_ops_blank();
+    }
+    $cached = staff_access();
+    if (isset($cached['district_ops']) && is_array($cached['district_ops'])) {
+        return district_ops_normalize($cached['district_ops']);
+    }
+    global $conn;
+    $uid = (int) ($_SESSION['user_id'] ?? 0);
+    if (!($conn instanceof mysqli) || $uid <= 0) {
+        return district_ops_blank();
+    }
+    return district_ops_fetch($conn, $uid);
+}
+
+function access_has_district_op(string $op): bool
+{
+    if (access_is_portal_admin()) {
+        return true;
+    }
+    if (access_level() !== ACCESS_DISTRICT) {
+        return false;
+    }
+    $ops = district_ops_current();
+    return !empty($ops[$op]);
 }
 
 /** Section code (SU/SI/CU/SC/RO) for a name such as "Cub Scouts" or "Junior Scout"; '' when unknown. */
@@ -242,17 +435,18 @@ function access_clear_leader_scope(array $result): array
 /**
  * Work out the effective access of a staff account.
  *
- * @return array{level:string,source:string,leader_id:int,group_ids:list<int>,group_names:list<string>,section_code:string,section_name:string,posts:list<string>,computed_at:int}
+ * @return array{level:string,source:string,leader_id:int,group_ids:list<int>,group_names:list<string>,section_code:string,section_name:string,posts:list<string>,district_ops:array<string,bool>,computed_at:int}
  */
 function resolve_staff_access(mysqli $conn, mysqli $conn_wdb, int $userId, string $role, string $email, int $personId = 0): array
 {
     $found = access_lookup_leader($conn_wdb, $email, $personId);
-    $result = $found + ['source' => 'wdb', 'computed_at' => time()];
+    $result = $found + ['source' => 'wdb', 'district_ops' => district_ops_blank(), 'computed_at' => time()];
 
     if (role_is_admin($role)) {
-        // Administrators always see the whole district. Ignore group/section on their leader record.
+        // Administrators always see the whole district with every module operation.
         $result['level'] = ACCESS_DISTRICT;
         $result['source'] = 'administrator';
+        $result['district_ops'] = district_ops_all_true();
         return access_clear_leader_scope($result);
     }
 
@@ -263,7 +457,11 @@ function resolve_staff_access(mysqli $conn, mysqli $conn_wdb, int $userId, strin
             $result['level'] = $level;
             $result['source'] = 'override';
             if ($level === ACCESS_DISTRICT || $level === ACCESS_BADGE_SECRETARY) {
-                return access_clear_leader_scope($result);
+                $result = access_clear_leader_scope($result);
+                if ($level === ACCESS_DISTRICT && $userId > 0) {
+                    $result['district_ops'] = district_ops_fetch($conn, $userId);
+                }
+                return $result;
             }
             $gid = (int) ($override['wdb_group_id'] ?? 0);
             if ($gid > 0) {
@@ -284,7 +482,11 @@ function resolve_staff_access(mysqli $conn, mysqli $conn_wdb, int $userId, strin
 
     // District officials (from warrant posts) also ignore any section on a group warrant.
     if (($result['level'] ?? '') === ACCESS_DISTRICT || ($result['level'] ?? '') === ACCESS_BADGE_SECRETARY) {
-        return access_clear_leader_scope($result);
+        $result = access_clear_leader_scope($result);
+        if (($result['level'] ?? '') === ACCESS_DISTRICT && $userId > 0) {
+            $result['district_ops'] = district_ops_fetch($conn, $userId);
+        }
+        return $result;
     }
     return $result;
 }
@@ -298,7 +500,7 @@ function staff_access_refresh(): array
     $nicLogin = ($_SESSION['login_via'] ?? '') === 'nic' && (int) ($_SESSION['person_id'] ?? 0) > 0;
     if (!($conn instanceof mysqli) || !($conn_wdb instanceof mysqli) || ($userId <= 0 && !$nicLogin)) {
         return ['level' => ACCESS_NONE, 'source' => 'none', 'leader_id' => 0, 'group_ids' => [], 'group_names' => [],
-            'section_code' => '', 'section_name' => '', 'posts' => [], 'computed_at' => time()];
+            'section_code' => '', 'section_name' => '', 'posts' => [], 'district_ops' => district_ops_blank(), 'computed_at' => time()];
     }
     if ($nicLogin) {
         // NIC + PIN sign-in: match a staff account by email when there is one, so a WDB
@@ -344,7 +546,7 @@ function staff_access(): array
 {
     if (($_SESSION['auth_type'] ?? '') !== 'staff') {
         return ['level' => ACCESS_NONE, 'source' => 'none', 'leader_id' => 0, 'group_ids' => [], 'group_names' => [],
-            'section_code' => '', 'section_name' => '', 'posts' => [], 'computed_at' => 0];
+            'section_code' => '', 'section_name' => '', 'posts' => [], 'district_ops' => district_ops_blank(), 'computed_at' => 0];
     }
     $cached = $_SESSION['staff_access'] ?? null;
     if (is_array($cached) && isset($cached['level']) && (time() - (int) ($cached['computed_at'] ?? 0)) < ACCESS_CACHE_SECONDS) {
@@ -386,22 +588,42 @@ function access_sees_all_scouts(): bool
         || in_array(access_level(), [ACCESS_DISTRICT, ACCESS_BADGE_SECRETARY], true);
 }
 
-/** Register / edit scouts, issue PINs, manage catalogue, examiners and events: district level with a write role. */
+/** Register / edit scouts, issue PINs: Administrators, or District Officials with scouts_manage. */
 function access_can_manage(): bool
 {
-    return access_is_district() && (access_is_portal_admin() || role_can_write(app_role()));
+    return access_is_portal_admin() || access_has_district_op('scouts_manage');
 }
 
-/** Record or change awards and proficiencies: Badge Secretary, or district level with a write role. */
+/** Award / proficiency catalogues. */
+function access_can_manage_catalogue(): bool
+{
+    return access_is_portal_admin() || access_has_district_op('catalogue');
+}
+
+/** Badge examiners module. */
+function access_can_manage_examiners(): bool
+{
+    return access_is_portal_admin() || access_has_district_op('examiners');
+}
+
+/** Create / edit events (district). Leaders mark attendance only. */
+function access_can_manage_events(): bool
+{
+    return access_is_portal_admin() || access_has_district_op('events');
+}
+
+/** Record or change awards and proficiencies: Badge Secretary, or District Official with progress_assign. */
 function access_can_edit_progress(): bool
 {
-    return access_is_badge_secretary() || access_can_manage();
+    return access_is_badge_secretary()
+        || access_is_portal_admin()
+        || access_has_district_op('progress_assign');
 }
 
-/** Mark event attendance: leaders (own scouts only) and district level with a write role. */
+/** Mark event attendance: leaders (own scouts only) and District Officials with events. */
 function access_can_mark_attendance(): bool
 {
-    return access_is_leader() || access_can_manage();
+    return access_is_leader() || access_can_manage_events();
 }
 
 /** Open the Events list (leaders read it to pick an event to mark). */
@@ -410,10 +632,40 @@ function access_can_view_events(): bool
     return access_can_mark_attendance();
 }
 
+/** Progress log (district ops or Badge Secretary / admin). */
+function access_can_view_progress_log(): bool
+{
+    return access_is_portal_admin()
+        || access_is_badge_secretary()
+        || access_has_district_op('progress_log');
+}
+
+/** Dashboard for district officials (leaders always keep theirs). */
+function access_can_view_dashboard(): bool
+{
+    if (access_is_portal_admin() || access_is_leader()) {
+        return true;
+    }
+    return access_has_district_op('dashboard');
+}
+
 /** Any scout visibility at all. */
 function access_can_view_scouts(): bool
 {
-    return access_level() !== ACCESS_NONE;
+    $level = access_level();
+    if ($level === ACCESS_NONE) {
+        return false;
+    }
+    if (access_is_portal_admin()) {
+        return true;
+    }
+    if ($level === ACCESS_DISTRICT) {
+        return access_has_district_op('scouts_view')
+            || access_has_district_op('scouts_manage')
+            || access_has_district_op('progress_assign')
+            || access_has_district_op('progress_log');
+    }
+    return true;
 }
 
 /** Whether the person may remove a badge or award from an examiner's allowed list. */
@@ -567,17 +819,38 @@ function require_scout_viewer(): void
     }
 }
 
-/** District-level staff with a write role (register scouts, PINs, catalogue, examiners, events). */
-function require_district_writer($conn = null): string
+/**
+ * District Official (or Admin) with a specific assigned module operation.
+ * Prefer this over require_district_writer for module pages.
+ */
+function require_district_op(string $op): void
 {
-    $role = require_roles($conn, ['administrator', 'operator']);
-    if (!access_is_district()) {
+    require_staff();
+    if (!access_has_district_op($op)) {
         access_deny();
     }
-    return $role;
 }
 
-/** Badge Secretary, or district-level staff with a write role. */
+/** @deprecated Use require_district_op() with a specific module key. */
+function require_district_writer($conn = null): string
+{
+    require_staff();
+    if (access_is_portal_admin()) {
+        return app_role($conn);
+    }
+    if (!access_is_district() || !(
+        access_has_district_op('scouts_manage')
+        || access_has_district_op('catalogue')
+        || access_has_district_op('examiners')
+        || access_has_district_op('events')
+        || access_has_district_op('progress_assign')
+    )) {
+        access_deny();
+    }
+    return app_role($conn);
+}
+
+/** Badge Secretary, Admin, or District Official with progress_assign. */
 function require_progress_editor(): void
 {
     require_staff();
@@ -586,7 +859,7 @@ function require_progress_editor(): void
     }
 }
 
-/** Leaders and district-level writers (event attendance). */
+/** Leaders and District Officials with events. */
 function require_attendance_marker(): void
 {
     require_staff();

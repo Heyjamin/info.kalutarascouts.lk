@@ -14,6 +14,13 @@ if (access_is_badge_secretary()) {
     header('Location: pages/Scout.php');
     exit();
 }
+if (!access_can_view_dashboard()) {
+    if (access_can_view_scouts()) {
+        header('Location: pages/Scout.php');
+        exit();
+    }
+    access_deny();
+}
 // Leaders see their own scout group only (all sections of the group). District level sees everything.
 $sc = access_scout_scope_sql('', false);
 $scIn = $seesAll ? '1=1' : "sc_RegNo IN (SELECT sc_RegNo FROM scout WHERE {$sc})";

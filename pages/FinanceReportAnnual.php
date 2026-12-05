@@ -55,11 +55,11 @@ if ($print) {
             <div class="fp-card">
                 <h3>Receipts by type</h3>
                 <table class="fp-table">
-                    <thead><tr><th>Type</th><th class="num">Amount (Rs.)</th></tr></thead>
+                    <thead><tr><th>Type</th><th class="num">Amount (LKR)</th></tr></thead>
                     <tbody>
                     <?php if ($report['income']): ?>
                         <?php foreach ($report['income'] as $k => $v): ?>
-                            <tr><td><?php echo h($k); ?></td><td class="num"><?php echo h(finance_money($v)); ?></td></tr>
+                            <tr><td><?php echo h($k); ?></td><td class="num finance-amount"><?php echo h(finance_lkr($v)); ?></td></tr>
                         <?php endforeach; ?>
                     <?php else: ?>
                         <tr><td colspan="2">No receipts recorded in this FY.</td></tr>
@@ -71,17 +71,17 @@ if ($print) {
                 <h3>Bank movements</h3>
                 <table class="fp-table">
                     <tbody>
-                        <tr><td>Deposits from cash</td><td class="num"><?php echo h(finance_money($report['deposits'])); ?></td></tr>
-                        <tr><td>General withdrawals</td><td class="num"><?php echo h(finance_money($report['withdrawals'])); ?></td></tr>
-                        <tr><td>NHQ remittances</td><td class="num"><?php echo h(finance_money($report['nhq'])); ?></td></tr>
+                        <tr><td>Deposits from cash</td><td class="num finance-amount"><?php echo h(finance_lkr($report['deposits'])); ?></td></tr>
+                        <tr><td>General withdrawals</td><td class="num finance-amount"><?php echo h(finance_lkr($report['withdrawals'])); ?></td></tr>
+                        <tr><td>NHQ remittances</td><td class="num finance-amount"><?php echo h(finance_lkr($report['nhq'])); ?></td></tr>
                     </tbody>
                 </table>
                 <h3 style="margin-top:0.9rem;">Balances now</h3>
                 <table class="fp-table">
                     <tbody>
-                        <tr><td>Cash on hand</td><td class="num"><?php echo h(finance_money($report['balances']['cash_on_hand'])); ?></td></tr>
-                        <tr><td>Bank</td><td class="num"><?php echo h(finance_money($report['balances']['bank'])); ?></td></tr>
-                        <tr><td>Due to NHQ</td><td class="num"><?php echo h(finance_money($report['balances']['due_to_nhq'])); ?></td></tr>
+                        <tr><td>Cash on hand</td><td class="num finance-amount"><?php echo h(finance_lkr($report['balances']['cash_on_hand'])); ?></td></tr>
+                        <tr><td>Bank</td><td class="num finance-amount"><?php echo h(finance_lkr($report['balances']['bank'])); ?></td></tr>
+                        <tr><td>Due to NHQ</td><td class="num finance-amount"><?php echo h(finance_lkr($report['balances']['due_to_nhq'])); ?></td></tr>
                     </tbody>
                 </table>
             </div>
@@ -97,7 +97,7 @@ if ($print) {
                     <th>Date</th>
                     <th>Payee</th>
                     <th>Type</th>
-                    <th class="num">Amount (Rs.)</th>
+                    <th class="num">Amount (LKR)</th>
                     <th>Status</th>
                 </tr>
             </thead>
@@ -109,7 +109,7 @@ if ($print) {
                         <td><?php echo h(finance_print_fmt_date((string) $v['voucher_date'])); ?></td>
                         <td><?php echo h($v['payee_name']); ?></td>
                         <td><?php echo h($v['purpose_type']); ?></td>
-                        <td class="num"><?php echo h(finance_money($v['amount'])); ?></td>
+                        <td class="num finance-amount"><?php echo h(finance_lkr($v['amount'])); ?></td>
                         <td><?php echo h($v['status']); ?></td>
                     </tr>
                 <?php endforeach; ?>
@@ -161,24 +161,24 @@ if ($print) {
         <h3>Receipts by type</h3>
         <table class="table table-sm">
             <?php foreach ($report['income'] as $k => $v): ?>
-                <tr><td><?php echo h($k); ?></td><td>Rs. <?php echo h(finance_money($v)); ?></td></tr>
+                <tr><td><?php echo h($k); ?></td><td class="finance-amount"><?php echo h(finance_lkr($v)); ?></td></tr>
             <?php endforeach; ?>
         </table>
         <h3>Bank movements</h3>
         <table class="table table-sm">
-            <tr><td>Deposits from cash</td><td>Rs. <?php echo h(finance_money($report['deposits'])); ?></td></tr>
-            <tr><td>General withdrawals</td><td>Rs. <?php echo h(finance_money($report['withdrawals'])); ?></td></tr>
-            <tr><td>NHQ remittances</td><td>Rs. <?php echo h(finance_money($report['nhq'])); ?></td></tr>
+            <tr><td>Deposits from cash</td><td class="finance-amount"><?php echo h(finance_lkr($report['deposits'])); ?></td></tr>
+            <tr><td>General withdrawals</td><td class="finance-amount"><?php echo h(finance_lkr($report['withdrawals'])); ?></td></tr>
+            <tr><td>NHQ remittances</td><td class="finance-amount"><?php echo h(finance_lkr($report['nhq'])); ?></td></tr>
         </table>
         <h3>Balances now</h3>
         <table class="table table-sm">
-            <tr><td>Cash</td><td>Rs. <?php echo h(finance_money($report['balances']['cash_on_hand'])); ?></td></tr>
-            <tr><td>Bank</td><td>Rs. <?php echo h(finance_money($report['balances']['bank'])); ?></td></tr>
-            <tr><td>Due to NHQ</td><td>Rs. <?php echo h(finance_money($report['balances']['due_to_nhq'])); ?></td></tr>
+            <tr><td>Cash</td><td class="finance-amount"><?php echo h(finance_lkr($report['balances']['cash_on_hand'])); ?></td></tr>
+            <tr><td>Bank</td><td class="finance-amount"><?php echo h(finance_lkr($report['balances']['bank'])); ?></td></tr>
+            <tr><td>Due to NHQ</td><td class="finance-amount"><?php echo h(finance_lkr($report['balances']['due_to_nhq'])); ?></td></tr>
         </table>
         <h3>Payment voucher register</h3>
         <table class="table table-striped mb-0" data-ks-table data-ks-search="1" data-export-title="Payment vouchers" data-page-length="25" data-order-col="1" data-order-dir="desc">
-            <thead><tr><th>No.</th><th>Date</th><th>Payee</th><th>Type</th><th>Amount</th><th>Status</th></tr></thead>
+            <thead><tr><th>No.</th><th>Date</th><th>Payee</th><th>Type</th><th class="finance-amount">Amount (LKR)</th><th>Status</th></tr></thead>
             <tbody>
             <?php foreach ($vouchers as $v): ?>
                 <tr>
@@ -186,7 +186,7 @@ if ($print) {
                     <td data-order="<?php echo h($v['voucher_date']); ?>"><?php echo h($v['voucher_date']); ?></td>
                     <td><?php echo h($v['payee_name']); ?></td>
                     <td><?php echo h($v['purpose_type']); ?></td>
-                    <td data-order="<?php echo h((string) $v['amount']); ?>">Rs. <?php echo h(finance_money($v['amount'])); ?></td>
+                    <td class="finance-amount" data-order="<?php echo h((string) $v['amount']); ?>"><?php echo h(finance_lkr($v['amount'])); ?></td>
                     <td><?php echo h($v['status']); ?></td>
                 </tr>
             <?php endforeach; ?>

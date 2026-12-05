@@ -123,7 +123,7 @@ $book = finance_account_balance($conn, 'bank');
         <button class="btn btn-secondary" type="submit">Open</button>
     </form>
 
-    <p>Book bank balance now: <strong>Rs. <?php echo h(finance_money($book)); ?></strong>
+    <p>Book bank balance now: <strong><?php echo h(finance_lkr($book)); ?></strong>
         <?php if ($current): ?> · Status: <strong><?php echo h($current['status']); ?></strong><?php endif; ?></p>
 
     <?php if (finance_can_reconcile($conn)): ?>
@@ -149,7 +149,7 @@ $book = finance_account_balance($conn, 'bank');
         <?php echo csrf_field(); ?>
         <input type="hidden" name="do" value="review">
         <input type="hidden" name="id" value="<?php echo (int) $current['id']; ?>">
-        <p>Prepared by <?php echo h($current['prepared_by']); ?> · Adjusted balance Rs. <?php echo h(finance_money($current['adjusted_balance'])); ?></p>
+        <p>Prepared by <?php echo h($current['prepared_by']); ?> · Adjusted balance <?php echo h(finance_lkr($current['adjusted_balance'])); ?></p>
         <div class="form-security"><?php echo turnstile_widget('finance-recon'); ?></div>
         <button class="btn btn-primary" type="submit">Mark reviewed</button>
     </form>

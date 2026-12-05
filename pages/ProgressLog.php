@@ -2,9 +2,8 @@
 require_once __DIR__ . '/../includes/bootstrap.php';
 
 // Who assigned, changed or removed an award or proficiency badge, and when.
-// Badge Secretary and district-level staff (they see every scout).
 require_staff();
-if (!access_sees_all_scouts()) {
+if (!access_can_view_progress_log()) {
     access_deny();
 }
 

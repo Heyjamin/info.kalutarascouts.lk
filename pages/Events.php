@@ -3,7 +3,7 @@ require_once __DIR__ . '/../includes/bootstrap.php';
 
 require_attendance_marker();
 ensure_events_schema($conn);
-$canManageEvents = access_can_manage();
+$canManageEvents = access_can_manage_events();
 
 $flash = flash_pull();
 $editId = request_int('edit', 0, 'GET');

@@ -304,9 +304,9 @@ $leaderFee = census_fee_for_year($conn, $year, 'leader');
         <p class="hint mb-0 mt-2">
             Section filter applies to scout unpaid lists only. Leader downloads use scout group only.
             Scout fee <?php echo $year; ?>:
-            <strong><?php echo $scoutFee !== null ? ('Rs. ' . h(number_format($scoutFee, 2))) : 'not set'; ?></strong>
+            <strong><?php echo $scoutFee !== null ? h(finance_lkr($scoutFee)) : 'not set'; ?></strong>
             · Leader fee:
-            <strong><?php echo $leaderFee !== null ? ('Rs. ' . h(number_format($leaderFee, 2))) : 'not set'; ?></strong>
+            <strong><?php echo $leaderFee !== null ? h(finance_lkr($leaderFee)) : 'not set'; ?></strong>
         </p>
     </section>
 

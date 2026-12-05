@@ -66,7 +66,7 @@ if ($res) {
 
     <div class="ks-sheet mb-3">
         <p>Current census year <strong><?php echo (int) $year; ?></strong> is <strong><?php echo h($status); ?></strong>.</p>
-        <p>Collected Rs. <?php echo h(finance_money(census_nhq_collected($conn, $year))); ?> · Remitted Rs. <?php echo h(finance_money(census_nhq_remitted($conn, $year))); ?> · Outstanding Rs. <?php echo h(finance_money(census_nhq_outstanding($conn, $year))); ?></p>
+        <p>Collected <?php echo h(finance_lkr(census_nhq_collected($conn, $year))); ?> · Remitted <?php echo h(finance_lkr(census_nhq_remitted($conn, $year))); ?> · Outstanding <?php echo h(finance_lkr(census_nhq_outstanding($conn, $year))); ?></p>
     </div>
 
     <form method="post" class="ks-sheet mb-3">

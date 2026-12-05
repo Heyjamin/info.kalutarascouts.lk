@@ -98,13 +98,13 @@ $censusHistory = function_exists('census_scout_payment_history') ? census_scout_
         <section class="report-section">
             <h2>Census payments</h2>
             <table class="table table-sm">
-                <thead><tr><th>Year</th><th>Paid on</th><th>Amount</th></tr></thead>
+                <thead><tr><th>Year</th><th>Paid on</th><th class="finance-amount">Amount (LKR)</th></tr></thead>
                 <tbody>
                 <?php foreach ($censusHistory as $cp): ?>
                     <tr>
                         <td><?php echo (int) $cp['census_year']; ?></td>
                         <td><?php echo h($cp['paid_date']); ?></td>
-                        <td>Rs. <?php echo h(function_exists('finance_money') ? finance_money($cp['fee_amount']) : number_format((float) $cp['fee_amount'], 2)); ?></td>
+                        <td class="finance-amount"><?php echo h(function_exists('finance_lkr') ? finance_lkr($cp['fee_amount']) : ('LKR ' . number_format((float) $cp['fee_amount'], 2))); ?></td>
                     </tr>
                 <?php endforeach; ?>
                 </tbody>

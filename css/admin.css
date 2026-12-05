@@ -2391,6 +2391,38 @@ select.ts-hidden-accessible {
 }
 .finance-table td { vertical-align: middle; }
 .finance-table .text-end { text-align: right; }
+.finance-amount,
+td.finance-amount,
+th.finance-amount,
+.finance-table .finance-amount,
+.table .finance-amount {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.dash-kpi-value.finance-amount,
+.finance-census-stats .finance-amount {
+  display: block;
+  text-align: right;
+}
+.finance-money-input,
+input.form-control.finance-money-input {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.01em;
+}
+.finance-money-field .form-label {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+.finance-money-field .form-label .finance-money-currency {
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--muted, #5c6b63);
+  letter-spacing: 0.04em;
+}
 .finance-empty {
   color: var(--muted);
   font-size: 0.86rem;

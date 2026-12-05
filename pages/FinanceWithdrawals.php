@@ -90,7 +90,7 @@ $collection = census_collection_status($conn, $year);
         <?php echo csrf_field(); ?>
         <input type="hidden" name="do" value="request">
         <h3 style="margin-top:0;">New request</h3>
-        <p class="hint">Census <?php echo (int) $year; ?> collection is <strong><?php echo h($collection); ?></strong>. NHQ outstanding Rs. <?php echo h(finance_money($nhqOut)); ?>. Unrestricted headroom Rs. <?php echo h(finance_money(finance_unrestricted_headroom($conn))); ?>.</p>
+        <p class="hint">Census <?php echo (int) $year; ?> collection is <strong><?php echo h($collection); ?></strong>. NHQ outstanding <?php echo h(finance_lkr($nhqOut)); ?>. Unrestricted headroom <?php echo h(finance_lkr(finance_unrestricted_headroom($conn))); ?>.</p>
         <div class="row g-3">
             <div class="col-md-3"><label class="form-label">Date</label><input type="date" class="form-control" name="request_date" value="<?php echo h(date('Y-m-d')); ?>" required></div>
             <div class="col-md-3"><label class="form-label">Amount</label><input class="form-control" name="amount" required></div>
@@ -116,7 +116,7 @@ $collection = census_collection_status($conn, $year);
                 <tr>
                     <th>#</th>
                     <th>Date</th>
-                    <th>Amount</th>
+                    <th class="finance-amount">Amount (LKR)</th>
                     <th>Type</th>
                     <th>Status</th>
                     <th>Purpose</th>
@@ -128,7 +128,7 @@ $collection = census_collection_status($conn, $year);
                 <tr>
                     <td data-order="<?php echo (int) $w['id']; ?>"><?php echo (int) $w['id']; ?></td>
                     <td data-order="<?php echo h($w['request_date']); ?>"><?php echo h($w['request_date']); ?></td>
-                    <td data-order="<?php echo h((string) $w['amount']); ?>">Rs. <?php echo h(finance_money($w['amount'])); ?></td>
+                    <td class="finance-amount" data-order="<?php echo h((string) $w['amount']); ?>"><?php echo h(finance_lkr($w['amount'])); ?></td>
                     <td><?php echo h($w['purpose_type']); ?></td>
                     <td><?php echo h($w['status']); ?></td>
                     <td><?php echo h($w['description']); ?></td>

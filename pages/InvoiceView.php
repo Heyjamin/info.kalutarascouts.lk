@@ -10,6 +10,7 @@ if (!$inv) {
 }
 $lines = finance_invoice_lines($conn, $id);
 $flash = flash_pull();
+$payerType = (string) ($inv['payer_type'] ?? 'other');
 ?>
 <!DOCTYPE html>
 <html lang="en">
@@ -27,27 +28,48 @@ $flash = flash_pull();
     <div class="ks-page-head">
         <div>
             <h2><?php echo h($inv['invoice_no']); ?></h2>
-            <p class="lede"><?php echo h($inv['invoice_date']); ?> · <?php echo h($inv['status']); ?> · Rs. <?php echo h(finance_money($inv['total'])); ?></p>
+            <p class="lede"><?php echo h($inv['invoice_date']); ?> · <?php echo h($inv['status']); ?> · <?php echo h(finance_lkr($inv['total'])); ?></p>
         </div>
-        <div class="d-flex gap-2">
+        <div class="ks-page-actions">
             <a class="btn btn-primary" href="InvoicePrint.php?id=<?php echo (int) $id; ?>" target="_blank">Print / PDF</a>
             <a class="btn btn-secondary" href="Finance.php">Finance</a>
         </div>
     </div>
-    <div class="ks-sheet">
-        <p><strong>Payer:</strong> <?php echo h($inv['payer_name']); ?>
-            <?php if ($inv['payer_reg_no']): ?> · <?php echo h($inv['payer_reg_no']); ?><?php endif; ?>
-            <?php if ($inv['payer_group']): ?> · <?php echo h($inv['payer_group']); ?><?php endif; ?></p>
-        <p class="hint">Issued by <?php echo h($inv['issued_by']); ?> · Officer: <?php echo h($inv['officer_name_snapshot'] ?: '—'); ?></p>
+    <div class="ks-sheet mb-3">
+        <h3 style="margin-top:0;font-size:1.05rem;">Received from</h3>
+        <p class="mb-1"><span class="finance-tag"><?php echo h(finance_payer_type_label($payerType)); ?></span></p>
+        <p class="mb-1"><strong><?php echo h($inv['payer_name'] ?: '—'); ?></strong></p>
+        <?php if (!empty($inv['payer_reg_no'])): ?>
+            <p class="mb-1 hint">Reg. No. <?php echo h($inv['payer_reg_no']); ?></p>
+        <?php endif; ?>
+        <?php if (!empty($inv['payer_group'])): ?>
+            <p class="mb-1 hint">Scout group: <?php echo h($inv['payer_group']); ?></p>
+        <?php endif; ?>
+        <?php if (!empty($inv['payer_section'])): ?>
+            <p class="mb-1 hint">Section: <?php echo h($inv['payer_section']); ?></p>
+        <?php endif; ?>
+        <?php if (!empty($inv['payer_address'])): ?>
+            <p class="mb-1 hint">Address: <?php echo h($inv['payer_address']); ?></p>
+        <?php endif; ?>
+        <?php if (!empty($inv['payer_phone'])): ?>
+            <p class="mb-1 hint">Contact: <?php echo h($inv['payer_phone']); ?></p>
+        <?php endif; ?>
+        <?php if (!empty($inv['payer_email'])): ?>
+            <p class="mb-1 hint">Email: <?php echo h($inv['payer_email']); ?></p>
+        <?php endif; ?>
+        <p class="hint mb-0 mt-2">Issued by <?php echo h($inv['issued_by']); ?> · Officer: <?php echo h($inv['officer_name_snapshot'] ?: '—'); ?>
+            <?php if (!empty($inv['notes'])): ?> · Notes: <?php echo h($inv['notes']); ?><?php endif; ?></p>
+    </div>
+    <div class="ks-sheet p-0 overflow-hidden">
         <table class="table table-striped mb-0" data-ks-table data-ks-search="1"
                data-export-title="Invoice <?php echo h($inv['invoice_no']); ?>" data-page-length="25" data-order-col="0" data-order-dir="asc">
-            <thead><tr><th>Description</th><th>Type</th><th>Amount</th></tr></thead>
+            <thead><tr><th>Description</th><th>Type</th><th class="finance-amount">Amount (LKR)</th></tr></thead>
             <tbody>
             <?php foreach ($lines as $ln): ?>
                 <tr>
                     <td><?php echo h($ln['description']); ?></td>
-                    <td><?php echo h($ln['line_type']); ?></td>
-                    <td data-order="<?php echo (float) $ln['line_total']; ?>">Rs. <?php echo h(finance_money($ln['line_total'])); ?></td>
+                    <td><?php echo h(finance_line_type_label((string) $ln['line_type'])); ?></td>
+                    <td class="finance-amount" data-order="<?php echo (float) $ln['line_total']; ?>"><?php echo h(finance_lkr($ln['line_total'])); ?></td>
                 </tr>
             <?php endforeach; ?>
             </tbody>

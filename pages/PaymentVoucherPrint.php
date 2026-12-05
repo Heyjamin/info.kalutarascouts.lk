@@ -28,7 +28,7 @@ finance_print_start([
             <?php if (!empty($v['payee_details'])): ?>
                 <tr><th>Payee details</th><td><?php echo h($v['payee_details']); ?></td></tr>
             <?php endif; ?>
-            <tr><th>Amount</th><td>Rs. <?php echo h(finance_money($v['amount'])); ?></td></tr>
+            <tr><th>Amount</th><td class="finance-amount"><?php echo h(finance_lkr($v['amount'])); ?></td></tr>
             <tr><th>In words</th><td><?php echo h($v['amount_words'] ?: finance_amount_in_words((float) $v['amount'])); ?></td></tr>
             <tr><th>Purpose</th><td><?php echo h($v['purpose'] ?? '—'); ?></td></tr>
             <tr>

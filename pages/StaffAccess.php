@@ -10,6 +10,7 @@ $error = '';
 $levels = access_level_labels();
 $groups = fetch_wdb_groups($conn_wdb, false);
 $sectionChoices = ['' => 'Detect from warrant record', 'Supipi' => 'Supipi', 'Singithi' => 'Singithi', 'Cub' => 'Cub', 'Scout' => 'Scout (Junior and Senior)', 'Rover' => 'Rover'];
+$opsDefs = district_ops_definitions();
 
 $users = [];
 $res = @$conn_wdb->query('SELECT id, full_name, email, username, role, is_active FROM users ORDER BY is_active DESC, full_name');
@@ -32,6 +33,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $del->bind_param('i', $uid);
         $del->execute();
         $del->close();
+        district_ops_clear($conn, $uid);
         log_scout_activity($conn, null, 'access.clear', 'Cleared access override for ' . $users[$uid]['username']);
         flash_set('success', 'Override removed. ' . $users[$uid]['full_name'] . ' now follows the warrant record.');
         header('Location: StaffAccess.php');
@@ -48,10 +50,16 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 break;
             }
         }
+        $opsPayload = [];
+        foreach (district_ops_keys() as $opKey) {
+            $opsPayload[$opKey] = isset($_POST['ops'][$opKey]);
+        }
         if ($level === '') {
             $error = 'Choose an access level.';
         } elseif ($level === ACCESS_LEADER && !$validGroup) {
             $error = 'Choose the scout group this leader may see.';
+        } elseif ($level === ACCESS_DISTRICT && !array_filter($opsPayload)) {
+            $error = 'Select at least one allowed operation for a District Official.';
         } else {
             $gidVal = ($level === ACCESS_LEADER && $validGroup) ? $gid : null;
             $secVal = $level === ACCESS_LEADER && $section !== '' ? $section : null;
@@ -64,9 +72,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $stmt->bind_param('isisss', $uid, $level, $gidVal, $secVal, $note, $by);
                 if ($stmt->execute()) {
                     $stmt->close();
+                    if ($level === ACCESS_DISTRICT) {
+                        district_ops_save($conn, $uid, $opsPayload, $by);
+                    } else {
+                        district_ops_clear($conn, $uid);
+                    }
                     log_scout_activity($conn, null, 'access.set', 'Access for ' . $users[$uid]['username'] . ' set to ' . $level, [
                         'group_id' => $gidVal,
                         'section' => $secVal,
+                        'ops' => $level === ACCESS_DISTRICT ? array_keys(array_filter($opsPayload)) : [],
                     ]);
                     flash_set('success', 'Access saved for ' . $users[$uid]['full_name'] . '. It applies from their next sign-in (or within a few minutes).');
                     header('Location: StaffAccess.php');
@@ -85,12 +99,31 @@ if ($editId <= 0) {
 }
 $editUser = $users[$editId] ?? null;
 $editOverride = $editUser ? access_fetch_override($conn, $editId) : null;
+$editOps = $editUser ? district_ops_fetch($conn, $editId) : district_ops_blank();
+$editLevelPrefill = (string) ($editOverride['access_level'] ?? '');
+if ($editLevelPrefill === '' && $editUser) {
+    $effPreview = resolve_staff_access($conn, $conn_wdb, $editId, (string) $editUser['role'], (string) $editUser['email']);
+    if (($effPreview['level'] ?? '') === ACCESS_DISTRICT && !role_is_admin((string) $editUser['role'])) {
+        $editLevelPrefill = ACCESS_DISTRICT;
+    }
+}
 
 $rows = [];
 foreach ($users as $uid => $u) {
     $detected = access_lookup_leader($conn_wdb, (string) $u['email']);
     $effective = resolve_staff_access($conn, $conn_wdb, $uid, (string) $u['role'], (string) $u['email']);
-    $rows[] = ['user' => $u, 'detected' => $detected, 'effective' => $effective, 'override' => access_fetch_override($conn, $uid)];
+    $rows[] = [
+        'user' => $u,
+        'detected' => $detected,
+        'effective' => $effective,
+        'override' => access_fetch_override($conn, $uid),
+        'ops' => district_ops_fetch($conn, $uid),
+    ];
+}
+
+$opsByGroup = [];
+foreach ($opsDefs as $key => $meta) {
+    $opsByGroup[$meta['group']][$key] = $meta['label'];
 }
 ?>
 <!DOCTYPE html>
@@ -100,6 +133,15 @@ foreach ($users as $uid => $u) {
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Staff access</title>
     <?php portal_styles('../'); ?>
+    <style>
+      .ops-panel { display: none; margin-top: 0.75rem; padding: 0.9rem 1rem; border: 1px solid rgba(74,34,120,.14); border-radius: 12px; background: linear-gradient(180deg,#fcfaff,#f7f2fc); }
+      .ops-panel.is-open { display: block; }
+      .ops-group { margin: 0 0 0.85rem; }
+      .ops-group h4 { margin: 0 0 0.4rem; font-size: 0.82rem; letter-spacing: .04em; text-transform: uppercase; color: #4a2278; }
+      .ops-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 0.35rem 0.85rem; }
+      .ops-grid label { display: flex; gap: 0.45rem; align-items: flex-start; margin: 0; font-size: 0.9rem; font-weight: 500; }
+      .ops-grid input { margin-top: 0.2rem; }
+    </style>
 </head>
 <body class="is-staff">
 <?php include '../components/HeaderNav.php'; ?>
@@ -107,24 +149,31 @@ foreach ($users as $uid => $u) {
     <div class="ks-page-head">
         <div>
             <h2>Staff access</h2>
+            <p class="lede">Administrators keep full access. District Officials only receive the module operations you assign here.</p>
         </div>
     </div>
     <div class="ks-sheet ks-role-guide">
         <ul class="ks-role-list">
             <li>
-                <strong>Administrator and district official</strong>
+                <strong>Administrator (WDB admin role)</strong>
                 <ul>
-                    <li>Sees all scouts and the full dashboard.</li>
-                    <li>Can register and edit scouts, issue PINs, and manage catalogues, examiners and events (administrator or operator account).</li>
-                    <li>Only an administrator can remove a badge or award from an examiner.</li>
+                    <li>Full portal access to all data operations.</li>
+                    <li>Only administrators can open Staff access and System integrity.</li>
+                    <li>Overrides cannot reduce an administrator.</li>
+                </ul>
+            </li>
+            <li>
+                <strong>District Official</strong>
+                <ul>
+                    <li>Sees all scout groups when a module is assigned, but only the operations you tick below.</li>
+                    <li>With no operations assigned, they cannot use district modules.</li>
                 </ul>
             </li>
             <li>
                 <strong>Badge Secretary</strong>
                 <ul>
                     <li>Sees every scout's progress, proficiency badges and awards.</li>
-                    <li>Can assign, edit and remove awards and proficiency badges for any scout. Each change is logged.</li>
-                    <li>No other editing.</li>
+                    <li>Can assign, edit and remove awards and proficiency badges for any scout.</li>
                 </ul>
             </li>
             <li>
@@ -132,7 +181,6 @@ foreach ($users as $uid => $u) {
                 <ul>
                     <li>Sees the dashboard and scout records of their own scout group and section only.</li>
                     <li>Can mark event attendance for those scouts.</li>
-                    <li>Cannot edit scouts, awards or proficiency badges.</li>
                 </ul>
             </li>
             <li>
@@ -147,12 +195,12 @@ foreach ($users as $uid => $u) {
     <?php if ($error !== ''): ?><div class="alert alert-danger"><?php echo h($error); ?></div><?php endif; ?>
 
     <?php if ($editUser): ?>
-        <form method="post" class="ks-sheet">
+        <form method="post" class="ks-sheet" id="staff-access-form">
             <?php echo csrf_field(); ?>
             <input type="hidden" name="user_id" value="<?php echo (int) $editId; ?>">
             <h3 style="margin-top:0;"><?php echo h_upper($editUser['full_name']); ?> <small class="text-muted"><?php echo h($editUser['email']); ?></small></h3>
             <?php if (role_is_admin((string) $editUser['role'])): ?>
-                <p class="hint">This account is a WDB administrator, so it always has district-level access. An override has no effect.</p>
+                <p class="hint">This account is a WDB administrator, so it always has full access. An override has no effect.</p>
             <?php endif; ?>
             <div class="row g-3">
                 <div class="col-md-6">
@@ -160,7 +208,7 @@ foreach ($users as $uid => $u) {
                     <select class="form-select" name="access_level" id="access_level" required>
                         <option value="">Choose an access level…</option>
                         <?php foreach ($levels as $k => $label): ?>
-                            <option value="<?php echo h($k); ?>" <?php echo ($editOverride['access_level'] ?? '') === $k ? 'selected' : ''; ?>><?php echo h($label); ?></option>
+                            <option value="<?php echo h($k); ?>" <?php echo $editLevelPrefill === $k ? 'selected' : ''; ?>><?php echo h($label); ?></option>
                         <?php endforeach; ?>
                     </select>
                 </div>
@@ -168,7 +216,7 @@ foreach ($users as $uid => $u) {
                     <label class="form-label">Note</label>
                     <input class="form-control" name="note" maxlength="200" value="<?php echo h($editOverride['note'] ?? ''); ?>" placeholder="Why this override">
                 </div>
-                <div class="col-md-6">
+                <div class="col-md-6" data-leader-only>
                     <label class="form-label">Scout group (leaders only)</label>
                     <select class="form-select" name="wdb_group_id">
                         <option value="0">— choose a group —</option>
@@ -177,18 +225,39 @@ foreach ($users as $uid => $u) {
                         <?php endforeach; ?>
                     </select>
                 </div>
-                <div class="col-md-6">
+                <div class="col-md-6" data-leader-only>
                     <label class="form-label">Section (leaders only)</label>
                     <select class="form-select" name="section_name">
                         <?php foreach ($sectionChoices as $k => $label): ?>
                             <option value="<?php echo h($k); ?>" <?php echo ($editOverride['section_name'] ?? '') === $k ? 'selected' : ''; ?>><?php echo h($label); ?></option>
                         <?php endforeach; ?>
                     </select>
-                    <p class="hint">Leave on "Detect" to use the section on the leader's warrant record. With no section at all, a leader sees every section of the group.</p>
+                    <p class="hint">Leave on "Detect" to use the section on the leader's warrant record.</p>
                 </div>
+
+                <div class="col-12">
+                    <div class="ops-panel<?php echo $editLevelPrefill === ACCESS_DISTRICT ? ' is-open' : ''; ?>" id="district-ops-panel">
+                        <h3 style="margin:0 0 .55rem;font-size:1.02rem;">Allowed operations</h3>
+                        <p class="hint" style="margin-top:0;">Tick every module this District Official may use. Administrators always have all operations.</p>
+                        <?php foreach ($opsByGroup as $group => $items): ?>
+                            <div class="ops-group">
+                                <h4><?php echo h($group); ?></h4>
+                                <div class="ops-grid">
+                                    <?php foreach ($items as $opKey => $opLabel): ?>
+                                        <label>
+                                            <input type="checkbox" name="ops[<?php echo h($opKey); ?>]" value="1" <?php echo !empty($editOps[$opKey]) ? 'checked' : ''; ?>>
+                                            <span><?php echo h($opLabel); ?></span>
+                                        </label>
+                                    <?php endforeach; ?>
+                                </div>
+                            </div>
+                        <?php endforeach; ?>
+                    </div>
+                </div>
+
                 <div class="col-12 form-security"><?php echo turnstile_widget('staff-access'); ?></div>
                 <div class="col-12 ks-auth-actions">
-                    <button class="btn btn-primary" type="submit" name="do" value="save">Save override</button>
+                    <button class="btn btn-primary" type="submit" name="do" value="save">Save access</button>
                     <?php if ($editOverride): ?><button class="btn btn-outline-danger" type="submit" name="do" value="clear">Remove override</button><?php endif; ?>
                     <a class="btn btn-secondary" href="StaffAccess.php">Close</a>
                 </div>
@@ -205,7 +274,7 @@ foreach ($users as $uid => $u) {
                 <th>From warrant record</th>
                 <th>Override</th>
                 <th>Effective access</th>
-                <th>Group · section</th>
+                <th>Assigned ops</th>
                 <th></th>
             </tr>
             </thead>
@@ -216,18 +285,29 @@ foreach ($users as $uid => $u) {
                         <strong><?php echo h_upper($u['full_name']); ?></strong><br>
                         <small class="text-muted"><?php echo h($u['email']); ?><?php echo (int) $u['is_active'] === 1 ? '' : ' · inactive'; ?></small>
                     </td>
-                    <td><?php echo h($u['role']); ?></td>
+                    <td><?php echo h($u['role']); ?><?php echo role_is_admin((string) $u['role']) ? ' · Admin' : ''; ?></td>
                     <td>
                         <?php echo h(access_level_label($r['detected']['level'])); ?>
                         <?php if ($r['detected']['posts']): ?><br><small class="text-muted"><?php echo h(implode(', ', $r['detected']['posts'])); ?></small><?php endif; ?>
                     </td>
                     <td><?php echo $r['override'] ? h(access_level_label((string) $r['override']['access_level'])) : '—'; ?></td>
-                    <td><strong><?php echo h(access_level_label($eff['level'])); ?></strong></td>
+                    <td><strong><?php echo role_is_admin((string) $u['role']) ? 'Administrator (full access)' : h(access_level_label($eff['level'])); ?></strong></td>
                     <td>
-                        <?php if ($eff['level'] === ACCESS_LEADER): ?>
-                            <?php echo h($eff['group_names'] ? implode(', ', $eff['group_names']) : ($eff['group_ids'] ? 'Group #' . implode(', #', $eff['group_ids']) : 'No group')); ?>
-                            <?php echo $eff['section_name'] !== '' ? ' · ' . h($eff['section_name']) : ' · all sections'; ?>
-                        <?php else: ?>—<?php endif; ?>
+                        <?php
+                        if (role_is_admin((string) $u['role'])) {
+                            echo 'All';
+                        } elseif (($eff['level'] ?? '') === ACCESS_DISTRICT) {
+                            $labels = [];
+                            foreach ($r['ops'] as $opKey => $on) {
+                                if ($on && isset($opsDefs[$opKey])) {
+                                    $labels[] = $opsDefs[$opKey]['label'];
+                                }
+                            }
+                            echo $labels ? h(implode('; ', $labels)) : '<span class="text-muted">None assigned</span>';
+                        } else {
+                            echo '—';
+                        }
+                        ?>
                     </td>
                     <td class="text-nowrap"><a class="btn btn-sm btn-secondary" href="StaffAccess.php?user=<?php echo (int) $u['id']; ?>">Set access</a></td>
                 </tr>
@@ -238,6 +318,23 @@ foreach ($users as $uid => $u) {
 </div>
 <?php include '../components/Footer.php'; ?>
 <?php portal_scripts('../'); ?>
+<script>
+(function () {
+  var level = document.getElementById('access_level');
+  var opsPanel = document.getElementById('district-ops-panel');
+  var leaderBlocks = document.querySelectorAll('[data-leader-only]');
+  function sync() {
+    if (!level) return;
+    var v = level.value;
+    if (opsPanel) opsPanel.classList.toggle('is-open', v === 'district');
+    leaderBlocks.forEach(function (el) { el.style.display = v === 'leader' ? '' : 'none'; });
+  }
+  if (level) {
+    level.addEventListener('change', sync);
+    sync();
+  }
+})();
+</script>
 </body>
 </html>
 <?php

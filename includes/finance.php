@@ -32,9 +32,11 @@ function ensure_finance_schema(mysqli $conn): void
         "CREATE TABLE IF NOT EXISTS `finance_invoice` (
           `id` INT UNSIGNED NOT NULL AUTO_INCREMENT, `invoice_no` VARCHAR(40) NOT NULL,
           `invoice_date` DATE NOT NULL, `fy_label` VARCHAR(20) NOT NULL,
-          `payer_type` ENUM('scout','leader','other') NOT NULL DEFAULT 'other',
+          `payer_type` ENUM('scout','leader','donor','other') NOT NULL DEFAULT 'other',
           `payer_ref` INT UNSIGNED NULL, `payer_name` VARCHAR(200) NULL, `payer_reg_no` VARCHAR(80) NULL,
-          `payer_group` VARCHAR(200) NULL, `subtotal` DECIMAL(12,2) NOT NULL DEFAULT 0,
+          `payer_group` VARCHAR(200) NULL, `payer_section` VARCHAR(80) NULL,
+          `payer_address` VARCHAR(255) NULL, `payer_phone` VARCHAR(40) NULL, `payer_email` VARCHAR(120) NULL,
+          `subtotal` DECIMAL(12,2) NOT NULL DEFAULT 0,
           `total` DECIMAL(12,2) NOT NULL DEFAULT 0, `status` ENUM('issued','void') NOT NULL DEFAULT 'issued',
           `issued_by` VARCHAR(80) NULL, `issued_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
           `officer_name_snapshot` VARCHAR(150) NULL, `officer_title_snapshot` VARCHAR(150) NULL,
@@ -181,6 +183,21 @@ function ensure_finance_schema(mysqli $conn): void
     if (finance_setting($conn, 'census_year') === '') {
         finance_setting_set($conn, 'census_year', (string) (int) date('Y'), 'system', true);
     }
+
+    // Existing installs: widen payer_type and add donor contact columns.
+    @$conn->query("ALTER TABLE `finance_invoice` MODIFY `payer_type` ENUM('scout','leader','donor','other') NOT NULL DEFAULT 'other'");
+    foreach ([
+        ['finance_invoice', 'payer_section', 'VARCHAR(80) NULL DEFAULT NULL AFTER `payer_group`'],
+        ['finance_invoice', 'payer_address', 'VARCHAR(255) NULL DEFAULT NULL AFTER `payer_section`'],
+        ['finance_invoice', 'payer_phone', 'VARCHAR(40) NULL DEFAULT NULL AFTER `payer_address`'],
+        ['finance_invoice', 'payer_email', 'VARCHAR(120) NULL DEFAULT NULL AFTER `payer_phone`'],
+    ] as [$table, $column, $definition]) {
+        if (!column_exists($conn, $table, $column)) {
+            if ($conn->query('ALTER TABLE `' . $table . '` ADD COLUMN `' . $column . '` ' . $definition)) {
+                column_exists($conn, $table, $column, true);
+            }
+        }
+    }
 }
 
 function table_exists(mysqli $conn, string $table): bool
@@ -235,9 +252,31 @@ function finance_setting_set(mysqli $conn, string $key, string $value, string $b
     }
 }
 
+/** Numeric amount with exactly two decimal places (no currency code). */
 function finance_money($amount): string
 {
     return number_format((float) $amount, 2, '.', ',');
+}
+
+/** Display amount as LKR with two decimals, e.g. "LKR 1,250.00". */
+function finance_lkr($amount): string
+{
+    return 'LKR ' . finance_money($amount);
+}
+
+/**
+ * Parse a posted money field. Returns null when the value is not a valid non-negative amount.
+ */
+function finance_parse_money_input(string $raw, bool $allowEmpty = false, float $emptyDefault = 0.0): ?float
+{
+    $raw = trim(str_replace([',', ' '], '', $raw));
+    if ($raw === '') {
+        return $allowEmpty ? $emptyDefault : null;
+    }
+    if (!preg_match('/^\d+(\.\d{1,2})?$/', $raw)) {
+        return null;
+    }
+    return round((float) $raw, 2);
 }
 
 function finance_amount_in_words(float $amount): string
@@ -245,7 +284,7 @@ function finance_amount_in_words(float $amount): string
     $amount = round($amount, 2);
     $rupees = (int) floor($amount);
     $cents = (int) round(($amount - $rupees) * 100);
-    $words = finance_int_to_words($rupees) . ' Rupees';
+    $words = finance_int_to_words($rupees) . ' Sri Lankan Rupees';
     if ($cents > 0) {
         $words .= ' and ' . finance_int_to_words($cents) . ' Cents';
     }
@@ -579,6 +618,9 @@ function finance_can_collect(mysqli $conn): bool
     if (!finance_is_district_staff()) {
         return false;
     }
+    if (function_exists('access_has_district_op') && access_has_district_op('finance_collect')) {
+        return true;
+    }
     $c = finance_capability($conn);
     return !empty($c['collector']) || !empty($c['is_admin']);
 }
@@ -587,6 +629,9 @@ function finance_can_authorize(mysqli $conn): bool
 {
     if (!finance_is_district_staff()) {
         return false;
+    }
+    if (function_exists('access_has_district_op') && access_has_district_op('finance_authorize')) {
+        return true;
     }
     $c = finance_capability($conn);
     return !empty($c['authorizer']) || !empty($c['is_admin']);
@@ -597,6 +642,9 @@ function finance_can_dc_approve(mysqli $conn): bool
     if (!finance_is_district_staff()) {
         return false;
     }
+    if (function_exists('access_has_district_op') && access_has_district_op('finance_dc')) {
+        return true;
+    }
     $c = finance_capability($conn);
     return !empty($c['dc_approver']) || !empty($c['is_admin']);
 }
@@ -606,6 +654,9 @@ function finance_can_reconcile(mysqli $conn): bool
     if (!finance_is_district_staff()) {
         return false;
     }
+    if (function_exists('access_has_district_op') && access_has_district_op('finance_reconcile')) {
+        return true;
+    }
     $c = finance_capability($conn);
     return !empty($c['reconciler']) || !empty($c['is_admin']);
 }
@@ -614,6 +665,15 @@ function finance_can_view(mysqli $conn): bool
 {
     if (!finance_is_district_staff()) {
         return false;
+    }
+    if (function_exists('access_has_district_op') && (
+        access_has_district_op('finance_view')
+        || access_has_district_op('finance_collect')
+        || access_has_district_op('finance_authorize')
+        || access_has_district_op('finance_dc')
+        || access_has_district_op('finance_reconcile')
+    )) {
+        return true;
     }
     $c = finance_capability($conn);
     return !empty($c['collector']) || !empty($c['authorizer']) || !empty($c['dc_approver']) || !empty($c['reconciler']) || !empty($c['is_admin']);
@@ -702,6 +762,132 @@ function finance_ensure_fy(mysqli $conn, string $fyLabel): void
         $stmt->execute();
         $stmt->close();
     }
+}
+
+/** Fetch one FY row by label, or null. */
+function finance_fy_get(mysqli $conn, string $fyLabel): ?array
+{
+    ensure_finance_schema($conn);
+    $stmt = $conn->prepare('SELECT fy_label, start_date, end_date, opening_cash, opening_bank, opening_due_to_nhq, status FROM finance_fy WHERE fy_label = ? LIMIT 1');
+    if (!$stmt) {
+        return null;
+    }
+    $stmt->bind_param('s', $fyLabel);
+    $stmt->execute();
+    $res = $stmt->get_result();
+    $row = $res ? $res->fetch_assoc() : null;
+    $stmt->close();
+    return $row ?: null;
+}
+
+/** Current calendar FY label (open or not yet created). */
+function finance_fy_current_label(mysqli $conn): string
+{
+    return finance_fy_label_for_date($conn, date('Y-m-d'));
+}
+
+/**
+ * Persist opening balances on finance_fy and sync ledger opening/adjustment entries
+ * so cash/bank/NHQ balances reflect the seeded amounts when books allow it.
+ */
+function finance_set_opening_balances(
+    mysqli $conn,
+    string $fyLabel,
+    float $openingCash,
+    float $openingBank,
+    float $openingDueToNhq
+): bool {
+    ensure_finance_schema($conn);
+    $fyLabel = trim($fyLabel);
+    if ($fyLabel === '') {
+        return false;
+    }
+    $openingCash = round(max(0.0, $openingCash), 2);
+    $openingBank = round(max(0.0, $openingBank), 2);
+    $openingDueToNhq = round(max(0.0, $openingDueToNhq), 2);
+
+    finance_ensure_fy($conn, $fyLabel);
+    // Store openings and ensure this FY is open (UPDATE by label only — do not require prior open status).
+    $u = $conn->prepare('UPDATE finance_fy SET opening_cash=?, opening_bank=?, opening_due_to_nhq=?, status=\'open\', closed_by=NULL, closed_at=NULL WHERE fy_label=?');
+    if (!$u) {
+        return false;
+    }
+    $u->bind_param('ddds', $openingCash, $openingBank, $openingDueToNhq, $fyLabel);
+    $ok = $u->execute() && $u->affected_rows >= 0;
+    $u->close();
+    if (!$ok) {
+        return false;
+    }
+
+    $dates = finance_fy_dates($conn, $fyLabel);
+    $entryDate = $dates['start'];
+    // Ledger rows use the date-derived FY label (same as finance_ledger_post).
+    $ledgerFy = finance_fy_label_for_date($conn, $entryDate);
+    finance_ensure_fy($conn, $ledgerFy);
+    finance_sync_opening_ledger($conn, 'cash_on_hand', $openingCash, $ledgerFy, $entryDate, 'Opening cash FY ' . $fyLabel);
+    finance_sync_opening_ledger($conn, 'bank', $openingBank, $ledgerFy, $entryDate, 'Opening bank FY ' . $fyLabel);
+    finance_sync_opening_ledger($conn, 'due_to_nhq', $openingDueToNhq, $ledgerFy, $entryDate, 'Opening Due to NHQ FY ' . $fyLabel);
+    return true;
+}
+
+/** Net amount already booked as opening (+ opening adjustments) for an account in an FY. */
+function finance_opening_ledger_net(mysqli $conn, string $account, string $fyLabel): float
+{
+    $sql = "SELECT COALESCE(SUM(CASE WHEN direction='in' THEN amount ELSE -amount END), 0)
+            FROM finance_ledger_entry
+            WHERE account_code = ?
+              AND fy_label = ?
+              AND (
+                entry_type = 'opening'
+                OR (entry_type = 'adjustment' AND description LIKE 'Opening balance adjustment%')
+              )";
+    $stmt = $conn->prepare($sql);
+    if (!$stmt) {
+        return 0.0;
+    }
+    $stmt->bind_param('ss', $account, $fyLabel);
+    $stmt->execute();
+    $stmt->bind_result($net);
+    $stmt->fetch();
+    $stmt->close();
+    return round((float) $net, 2);
+}
+
+function finance_sync_opening_ledger(
+    mysqli $conn,
+    string $account,
+    float $desired,
+    string $fyLabel,
+    string $entryDate,
+    string $openingDescription
+): void {
+    $desired = round(max(0.0, $desired), 2);
+    $current = finance_opening_ledger_net($conn, $account, $fyLabel);
+    $delta = round($desired - $current, 2);
+    if (abs($delta) < 0.005) {
+        return;
+    }
+
+    // First seed: only post into an empty account so we do not inflate live activity.
+    if (abs($current) < 0.005) {
+        if ($desired > 0 && abs(finance_account_balance($conn, $account)) < 0.005) {
+            finance_ledger_post($conn, $account, 'in', $desired, 'opening', $openingDescription, $entryDate, 'fy', null);
+        }
+        return;
+    }
+
+    $dir = $delta > 0 ? 'in' : 'out';
+    finance_ledger_post(
+        $conn,
+        $account,
+        $dir,
+        abs($delta),
+        'adjustment',
+        'Opening balance adjustment FY ' . $fyLabel,
+        $entryDate,
+        'fy',
+        null
+    );
 }
 
 function finance_account_balance(mysqli $conn, string $code): float
@@ -829,7 +1015,7 @@ function finance_deposit_to_bank(mysqli $conn, float $amount, string $date, stri
         return ['ok' => false, 'error' => 'Enter a positive amount.'];
     }
     if ($amount > $cash + 0.0001) {
-        return ['ok' => false, 'error' => 'Not enough cash on hand (Rs. ' . finance_money($cash) . ').'];
+        return ['ok' => false, 'error' => 'Not enough cash on hand (' . finance_lkr($cash) . ').'];
     }
     $description = trim($description);
     if ($description === '') {
@@ -891,7 +1077,7 @@ function finance_request_withdrawal(
         }
         $outstanding = function_exists('census_nhq_outstanding') ? census_nhq_outstanding($conn, $censusYear) : 0.0;
         if ($amount > $outstanding + 0.0001) {
-            return ['ok' => false, 'error' => 'Amount exceeds outstanding due to NHQ for ' . $censusYear . ' (Rs. ' . finance_money($outstanding) . ').'];
+            return ['ok' => false, 'error' => 'Amount exceeds outstanding due to NHQ for ' . $censusYear . ' (' . finance_lkr($outstanding) . ').'];
         }
     } else {
         $headroom = finance_unrestricted_headroom($conn);
@@ -900,7 +1086,7 @@ function finance_request_withdrawal(
             return ['ok' => false, 'error' => 'Not enough bank balance.'];
         }
         if ($amount > $headroom + 0.0001) {
-            return ['ok' => false, 'error' => 'This would use funds reserved as Due to NHQ. Unrestricted headroom is Rs. ' . finance_money($headroom) . '.'];
+            return ['ok' => false, 'error' => 'This would use funds reserved as Due to NHQ. Unrestricted headroom is ' . finance_lkr($headroom) . '.'];
         }
         $censusYear = null;
     }
@@ -1160,6 +1346,178 @@ function finance_invoice_get(mysqli $conn, int $id): ?array
     return $row ?: null;
 }
 
+function finance_payer_type_label(string $type): string
+{
+    return match ($type) {
+        'scout' => 'Scout',
+        'leader' => 'Scout Leader',
+        'donor' => 'Well Wisher (Non-Scout)',
+        default => 'Other',
+    };
+}
+
+function finance_line_type_label(string $type): string
+{
+    return match ($type) {
+        'census_scout' => 'Scout census',
+        'census_leader' => 'Leader census',
+        'donation' => 'Donation',
+        default => 'Other',
+    };
+}
+
+/** @return list<array{id:int,label:string,name:string,reg:string,group:string,section:string,phone:string}> */
+function finance_search_scouts(mysqli $conn, string $q, int $limit = 25): array
+{
+    $q = trim($q);
+    if (mb_strlen($q) < 2) {
+        return [];
+    }
+    $limit = max(1, min(50, $limit));
+    $scope = access_scout_scope_sql('s', false);
+    $like = '%' . $q . '%';
+    $sql = "SELECT s.sc_Id, s.sc_RegNo, s.sc_firstName, s.sc_lastName, s.sc_Group, s.sc_Section, s.sc_Telephone
+        FROM scout s
+        WHERE ({$scope})
+          AND COALESCE(s.membership_status,'active')='active'
+          AND s.sc_status=1
+          AND (
+            s.sc_RegNo LIKE ?
+            OR CONCAT(COALESCE(s.sc_firstName,''),' ',COALESCE(s.sc_lastName,'')) LIKE ?
+            OR s.sc_Group LIKE ?
+          )
+        ORDER BY s.sc_firstName, s.sc_lastName
+        LIMIT {$limit}";
+    $stmt = $conn->prepare($sql);
+    if (!$stmt) {
+        return [];
+    }
+    $stmt->bind_param('sss', $like, $like, $like);
+    $stmt->execute();
+    $res = $stmt->get_result();
+    $out = [];
+    while ($res && ($row = $res->fetch_assoc())) {
+        $name = trim(($row['sc_firstName'] ?? '') . ' ' . ($row['sc_lastName'] ?? ''));
+        $reg = (string) ($row['sc_RegNo'] ?? '');
+        $group = (string) ($row['sc_Group'] ?? '');
+        $section = (string) ($row['sc_Section'] ?? '');
+        $label = $name;
+        if ($reg !== '') {
+            $label .= ' · ' . $reg;
+        }
+        if ($group !== '') {
+            $label .= ' · ' . $group;
+        }
+        $out[] = [
+            'id' => (int) $row['sc_Id'],
+            'label' => $label,
+            'name' => $name,
+            'reg' => $reg,
+            'group' => $group,
+            'section' => $section,
+            'phone' => (string) ($row['sc_Telephone'] ?? ''),
+        ];
+    }
+    $stmt->close();
+    return $out;
+}
+
+/** @return list<array{id:int,label:string,name:string,reg:string,group:string,group_id:int}> */
+function finance_search_leaders(mysqli $conn_wdb, string $q, int $limit = 25): array
+{
+    if (!$conn_wdb instanceof mysqli) {
+        return [];
+    }
+    $q = trim($q);
+    if (mb_strlen($q) < 2) {
+        return [];
+    }
+    $limit = max(1, min(50, $limit));
+    $like = '%' . $q . '%';
+    $sql = "SELECT l.id, l.registration_number, l.scout_group_id, p.full_name, g.name AS group_name
+        FROM leaders l
+        LEFT JOIN people p ON p.id = l.person_id
+        LEFT JOIN scout_groups g ON g.id = l.scout_group_id
+        WHERE (l.is_active = 1 OR l.is_active IS NULL)
+          AND (
+            l.registration_number LIKE ?
+            OR COALESCE(p.full_name,'') LIKE ?
+            OR COALESCE(g.name,'') LIKE ?
+          )
+        ORDER BY p.full_name, l.registration_number
+        LIMIT {$limit}";
+    $stmt = @$conn_wdb->prepare($sql);
+    if (!$stmt) {
+        return [];
+    }
+    $stmt->bind_param('sss', $like, $like, $like);
+    $stmt->execute();
+    $res = $stmt->get_result();
+    $out = [];
+    while ($res && ($row = $res->fetch_assoc())) {
+        $name = trim((string) ($row['full_name'] ?? ''));
+        $reg = (string) ($row['registration_number'] ?? '');
+        $group = (string) ($row['group_name'] ?? '');
+        $label = $name !== '' ? $name : $reg;
+        if ($reg !== '') {
+            $label .= ' · ' . $reg;
+        }
+        if ($group !== '') {
+            $label .= ' · ' . $group;
+        }
+        $out[] = [
+            'id' => (int) $row['id'],
+            'label' => $label,
+            'name' => $name,
+            'reg' => $reg,
+            'group' => $group,
+            'group_id' => (int) ($row['scout_group_id'] ?? 0),
+        ];
+    }
+    $stmt->close();
+    return $out;
+}
+
+function finance_resolve_scout_by_id(mysqli $conn, int $scId): ?array
+{
+    if ($scId <= 0) {
+        return null;
+    }
+    $stmt = $conn->prepare('SELECT sc_Id, sc_RegNo, sc_firstName, sc_lastName, sc_Group, sc_Section, sc_status, membership_status, wdb_group_id, sc_Telephone
+        FROM scout WHERE sc_Id = ? LIMIT 1');
+    if (!$stmt) {
+        return null;
+    }
+    $stmt->bind_param('i', $scId);
+    $stmt->execute();
+    $res = $stmt->get_result();
+    $row = $res ? $res->fetch_assoc() : null;
+    $stmt->close();
+    return $row ?: null;
+}
+
+function finance_resolve_leader_by_id(mysqli $conn_wdb, int $leaderId): ?array
+{
+    if (!$conn_wdb instanceof mysqli || $leaderId <= 0) {
+        return null;
+    }
+    $sql = 'SELECT l.id, l.registration_number, l.scout_group_id, l.is_active, p.full_name, g.name AS group_name
+        FROM leaders l
+        LEFT JOIN people p ON p.id = l.person_id
+        LEFT JOIN scout_groups g ON g.id = l.scout_group_id
+        WHERE l.id = ? LIMIT 1';
+    $stmt = @$conn_wdb->prepare($sql);
+    if (!$stmt) {
+        return null;
+    }
+    $stmt->bind_param('i', $leaderId);
+    $stmt->execute();
+    $res = $stmt->get_result();
+    $row = $res ? $res->fetch_assoc() : null;
+    $stmt->close();
+    return $row ?: null;
+}
+
 function finance_invoice_lines(mysqli $conn, int $invoiceId): array
 {
     $rows = [];
@@ -1203,15 +1561,24 @@ function finance_create_invoice(mysqli $conn, array $header, array $lines, strin
 
     $conn->begin_transaction();
     $payerType = $header['payer_type'] ?? 'other';
+    if (!in_array($payerType, ['scout', 'leader', 'donor', 'other'], true)) {
+        $payerType = 'other';
+    }
     $payerRef = isset($header['payer_ref']) ? (int) $header['payer_ref'] : null;
     $payerName = (string) ($header['payer_name'] ?? '');
     $payerReg = (string) ($header['payer_reg_no'] ?? '');
     $payerGroup = (string) ($header['payer_group'] ?? '');
+    $payerSection = (string) ($header['payer_section'] ?? '');
+    $payerAddress = (string) ($header['payer_address'] ?? '');
+    $payerPhone = (string) ($header['payer_phone'] ?? '');
+    $payerEmail = (string) ($header['payer_email'] ?? '');
     $notes = (string) ($header['notes'] ?? '');
 
     $payerRefSql = $payerRef !== null && $payerRef > 0 ? (int) $payerRef : 'NULL';
     $invSql = 'INSERT INTO finance_invoice
-        (invoice_no, invoice_date, fy_label, payer_type, payer_ref, payer_name, payer_reg_no, payer_group, subtotal, total, status, issued_by, officer_name_snapshot, officer_title_snapshot, notes)
+        (invoice_no, invoice_date, fy_label, payer_type, payer_ref, payer_name, payer_reg_no, payer_group,
+         payer_section, payer_address, payer_phone, payer_email, subtotal, total, status, issued_by,
+         officer_name_snapshot, officer_title_snapshot, notes)
         VALUES (
         \'' . $conn->real_escape_string($invoiceNo) . '\',
         \'' . $conn->real_escape_string($date) . '\',
@@ -1221,6 +1588,10 @@ function finance_create_invoice(mysqli $conn, array $header, array $lines, strin
         \'' . $conn->real_escape_string($payerName) . '\',
         \'' . $conn->real_escape_string($payerReg) . '\',
         \'' . $conn->real_escape_string($payerGroup) . '\',
+        \'' . $conn->real_escape_string($payerSection) . '\',
+        \'' . $conn->real_escape_string($payerAddress) . '\',
+        \'' . $conn->real_escape_string($payerPhone) . '\',
+        \'' . $conn->real_escape_string($payerEmail) . '\',
         ' . (float) $total . ',
         ' . (float) $total . ',
         \'issued\',

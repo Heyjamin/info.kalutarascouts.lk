@@ -706,7 +706,7 @@ function census_bulk_build_lines(
             $results[] = [
                 'reg' => $scout['sc_RegNo'],
                 'ok' => true,
-                'msg' => trim(($scout['sc_firstName'] ?? '') . ' ' . ($scout['sc_lastName'] ?? '')) . ' · Rs. ' . number_format((float) $fee, 2),
+                'msg' => trim(($scout['sc_firstName'] ?? '') . ' ' . ($scout['sc_lastName'] ?? '')) . ' · ' . finance_lkr($fee),
             ];
         } else {
             if (!$conn_wdb instanceof mysqli) {
@@ -741,7 +741,7 @@ function census_bulk_build_lines(
             $results[] = [
                 'reg' => (string) $leader['registration_number'],
                 'ok' => true,
-                'msg' => (string) ($leader['full_name'] ?? '') . ' · Rs. ' . number_format((float) $fee, 2),
+                'msg' => (string) ($leader['full_name'] ?? '') . ' · ' . finance_lkr($fee),
             ];
         }
     }

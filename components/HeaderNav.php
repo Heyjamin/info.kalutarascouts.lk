@@ -5,10 +5,22 @@ if (!function_exists('brand_logo_url')) {
 $role = normalize_user_role($_SESSION['user_role'] ?? '');
 $isStaff = ($_SESSION['auth_type'] ?? '') === 'staff';
 $canWrite = $isStaff && access_can_manage();
+$canCatalogue = $isStaff && access_can_manage_catalogue();
+$canExaminers = $isStaff && access_can_manage_examiners();
+$canEventsManage = $isStaff && access_can_manage_events();
 $accessLevel = $isStaff ? (access_is_portal_admin() ? 'district' : access_level()) : '';
 $canEditProgress = $isStaff && access_can_edit_progress();
 $canMarkAttendance = $isStaff && access_can_mark_attendance();
-$accessShort = ['district' => 'District', 'badge_secretary' => 'Badge Secretary', 'leader' => 'Scout leader', 'none' => 'No scout access'][$accessLevel] ?? '';
+$canProgressLog = $isStaff && access_can_view_progress_log();
+$canDashboard = $isStaff && access_can_view_dashboard();
+$canViewScouts = $isStaff && access_can_view_scouts();
+$isPortalAdmin = $isStaff && access_is_portal_admin();
+$accessShort = [
+    'district' => $isPortalAdmin ? 'Administrator' : 'District Official',
+    'badge_secretary' => 'Badge Secretary',
+    'leader' => 'Scout leader',
+    'none' => 'No scout access',
+][$accessLevel] ?? '';
 $path = parse_url($_SERVER['REQUEST_URI'] ?? '/', PHP_URL_PATH) ?: '/';
 $active = static function (string $href) use ($path): bool {
     if ($href === '/') {
@@ -165,35 +177,37 @@ $noticeCount = count($mastNotices);
             };
             ?>
             <div class="sidebar-label">Overview</div>
-            <?php if ($accessLevel === 'district' || $accessLevel === 'leader'): ?>
+            <?php if ($canDashboard): ?>
             <a class="<?php echo $active('/') ? 'is-active' : ''; ?>" href="/"><?php echo $navIco('dashboard'); ?> Dashboard</a>
             <?php endif; ?>
-            <?php if ($accessLevel !== 'none'): ?>
+            <?php if ($canViewScouts): ?>
             <a class="<?php echo $active('/pages/Scout.php') || $active('/pages/UpdateScout.php') || $active('/pages/IssuePin.php') ? 'is-active' : ''; ?>" href="/pages/Scout.php"><?php echo $navIco('scouts'); ?> Scout records</a>
-            <?php endif; ?>
-            <?php if (!$canWrite && $canEditProgress): ?>
-                <div class="sidebar-label">Programme</div>
-                <a class="<?php echo $active('/pages/AssignAward.php') || $active('/pages/AssignProficiency.php') || $active('/pages/EditProgress.php') ? 'is-active' : ''; ?>" href="/pages/AssignAward.php"><?php echo $navIco('assign'); ?> Assign award / badge</a>
-            <?php endif; ?>
-            <?php if (!$canWrite && $canMarkAttendance): ?>
-                <div class="sidebar-label">Programme</div>
-                <a class="<?php echo $active('/pages/Events.php') || $active('/pages/EventAttendance.php') ? 'is-active' : ''; ?>" href="/pages/Events.php"><?php echo $navIco('events'); ?> Event attendance</a>
             <?php endif; ?>
             <?php if ($canWrite): ?>
                 <div class="sidebar-label">Membership</div>
                 <a class="<?php echo $active('/pages/CreateScout.php') ? 'is-active' : ''; ?>" href="/pages/CreateScout.php"><?php echo $navIco('register'); ?> Register scout</a>
+            <?php endif; ?>
+            <?php if ($canCatalogue || $canEditProgress || $canExaminers || $canEventsManage || (!$canWrite && $canMarkAttendance)): ?>
                 <div class="sidebar-label">Programme</div>
+                <?php if ($canCatalogue): ?>
                 <a class="<?php echo $active('/pages/Awards.php') ? 'is-active' : ''; ?>" href="/pages/Awards.php"><?php echo $navIco('award'); ?> Award catalogue</a>
                 <a class="<?php echo $active('/pages/Proficiencies.php') ? 'is-active' : ''; ?>" href="/pages/Proficiencies.php"><?php echo $navIco('badge'); ?> Proficiencies</a>
-                <a class="<?php echo $active('/pages/AssignAward.php') || $active('/pages/AssignProficiency.php') ? 'is-active' : ''; ?>" href="/pages/AssignAward.php"><?php echo $navIco('assign'); ?> Assign award / badge</a>
+                <?php endif; ?>
+                <?php if ($canEditProgress): ?>
+                <a class="<?php echo $active('/pages/AssignAward.php') || $active('/pages/AssignProficiency.php') || $active('/pages/EditProgress.php') ? 'is-active' : ''; ?>" href="/pages/AssignAward.php"><?php echo $navIco('assign'); ?> Assign award / badge</a>
+                <?php endif; ?>
+                <?php if ($canExaminers): ?>
                 <a class="<?php echo $active('/pages/BadgeExaminers.php') ? 'is-active' : ''; ?>" href="/pages/BadgeExaminers.php"><?php echo $navIco('examiner'); ?> Badge examiners</a>
-                <a class="<?php echo $active('/pages/Events.php') || $active('/pages/EventAttendance.php') ? 'is-active' : ''; ?>" href="/pages/Events.php"><?php echo $navIco('events'); ?> Events</a>
+                <?php endif; ?>
+                <?php if ($canEventsManage || $canMarkAttendance): ?>
+                <a class="<?php echo $active('/pages/Events.php') || $active('/pages/EventAttendance.php') ? 'is-active' : ''; ?>" href="/pages/Events.php"><?php echo $navIco('events'); ?> <?php echo $canEventsManage ? 'Events' : 'Event attendance'; ?></a>
+                <?php endif; ?>
             <?php endif; ?>
-            <?php if ($accessLevel === 'district' || $accessLevel === 'badge_secretary'): ?>
+            <?php if ($canProgressLog): ?>
                 <div class="sidebar-label">Audit</div>
                 <a class="<?php echo $active('/pages/ProgressLog.php') ? 'is-active' : ''; ?>" href="/pages/ProgressLog.php"><?php echo $navIco('report'); ?> Progress log</a>
             <?php endif; ?>
-            <?php if ($accessLevel !== 'none'): ?>
+            <?php if ($canViewScouts): ?>
             <div class="sidebar-label">Reports</div>
             <a class="<?php echo $active('/pages/ScoutReport.php') ? 'is-active' : ''; ?>" href="/pages/ScoutReport.php"><?php echo $navIco('report'); ?> Scout report</a>
             <?php endif; ?>
@@ -217,12 +231,12 @@ $noticeCount = count($mastNotices);
                     <a class="<?php echo $active('/pages/CensusUnpaid.php') ? 'is-active' : ''; ?>" href="/pages/CensusUnpaid.php"><?php echo $navIco('scouts'); ?> Census unpaid</a>
                 <?php endif; ?>
             <?php endif; ?>
-            <?php if (role_is_admin($role)): ?>
+            <?php if ($isPortalAdmin): ?>
                 <div class="sidebar-label">Administration</div>
                 <a class="<?php echo $active('/pages/StaffAccess.php') ? 'is-active' : ''; ?>" href="/pages/StaffAccess.php"><?php echo $navIco('examiner'); ?> Staff access</a>
                 <a class="<?php echo $active('/pages/Integrity.php') ? 'is-active' : ''; ?>" href="/pages/Integrity.php"><?php echo $navIco('integrity'); ?> System integrity</a>
             <?php endif; ?>
-            <?php if ($accessLevel === 'district'): ?>
+            <?php if ($isPortalAdmin || ($accessLevel === 'district' && $canDashboard)): ?>
             <div class="sidebar-label">District</div>
             <a href="<?php echo htmlspecialchars(WDB_LEADERS_URL, ENT_QUOTES, 'UTF-8'); ?>" target="_blank" rel="noopener"><?php echo $navIco('external'); ?> Leaders &amp; warrants</a>
             <?php endif; ?>
@@ -324,4 +338,4 @@ $noticeCount = count($mastNotices);
     </a>
 </header>
 <?php endif; ?>
-<?php unset($role, $isStaff, $canWrite, $accessLevel, $canEditProgress, $canMarkAttendance, $accessShort, $path, $active, $userLabel, $userInitial, $staffPhotoUrl, $pageTitles, $mastPageTitle, $mastNotices, $noticeCount); ?>
+<?php unset($role, $isStaff, $canWrite, $canCatalogue, $canExaminers, $canEventsManage, $accessLevel, $canEditProgress, $canMarkAttendance, $canProgressLog, $canDashboard, $canViewScouts, $isPortalAdmin, $accessShort, $path, $active, $userLabel, $userInitial, $staffPhotoUrl, $pageTitles, $mastPageTitle, $mastNotices, $noticeCount); ?>

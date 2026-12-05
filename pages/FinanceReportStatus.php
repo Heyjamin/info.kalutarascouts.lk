@@ -64,12 +64,12 @@ if ($print) {
                 $label = $labels[$k] ?? str_replace('_', ' ', $k);
                 $moneyKeys = ['cash', 'bank', 'due_to_nhq', 'headroom', 'collected', 'remitted', 'outstanding'];
                 $display = in_array($k, $moneyKeys, true)
-                    ? ('Rs. ' . finance_money($v))
+                    ? (finance_lkr($v))
                     : (string) $v;
                 ?>
                 <tr>
                     <th><?php echo h($label); ?></th>
-                    <td><?php echo h($display); ?></td>
+                    <td<?php echo in_array($k, $moneyKeys, true) ? ' class="finance-amount"' : ''; ?>><?php echo h($display); ?></td>
                 </tr>
             <?php endforeach; ?>
         </table>
@@ -114,7 +114,7 @@ if ($print) {
                 ?>
                 <tr>
                     <th><?php echo h($label); ?></th>
-                    <td><?php echo in_array($k, $moneyKeys, true) ? ('Rs. ' . h(finance_money($v))) : h((string) $v); ?></td>
+                    <td<?php echo in_array($k, $moneyKeys, true) ? ' class="finance-amount"' : ''; ?>><?php echo in_array($k, $moneyKeys, true) ? h(finance_lkr($v)) : h((string) $v); ?></td>
                 </tr>
             <?php endforeach; ?>
         </table>

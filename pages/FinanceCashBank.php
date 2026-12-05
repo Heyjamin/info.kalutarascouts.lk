@@ -16,7 +16,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && finance_can_collect($conn)) {
         $desc = request_string('description', 200);
         $result = finance_deposit_to_bank($conn, $amount, $date, $desc);
         if (!empty($result['ok'])) {
-            flash_set('success', 'Deposited Rs. ' . finance_money($amount) . ' to the district bank.');
+            flash_set('success', 'Deposited ' . finance_lkr($amount) . ' to the district bank.');
             header('Location: FinanceCashBank.php');
             exit();
         }
@@ -51,9 +51,9 @@ if ($res) {
     <?php if ($error): ?><div class="alert alert-danger"><?php echo h($error); ?></div><?php endif; ?>
 
     <div class="row g-3 mb-3">
-        <div class="col-md-4"><div class="ks-sheet"><div class="hint">Cash on hand</div><strong>Rs. <?php echo h(finance_money($balances['cash_on_hand'])); ?></strong></div></div>
-        <div class="col-md-4"><div class="ks-sheet"><div class="hint">Bank</div><strong>Rs. <?php echo h(finance_money($balances['bank'])); ?></strong></div></div>
-        <div class="col-md-4"><div class="ks-sheet"><div class="hint">Due to NHQ</div><strong>Rs. <?php echo h(finance_money($balances['due_to_nhq'])); ?></strong></div></div>
+        <div class="col-md-4"><div class="ks-sheet"><div class="hint">Cash on hand</div><strong class="finance-amount"><?php echo h(finance_lkr($balances['cash_on_hand'])); ?></strong></div></div>
+        <div class="col-md-4"><div class="ks-sheet"><div class="hint">Bank</div><strong class="finance-amount"><?php echo h(finance_lkr($balances['bank'])); ?></strong></div></div>
+        <div class="col-md-4"><div class="ks-sheet"><div class="hint">Due to NHQ</div><strong class="finance-amount"><?php echo h(finance_lkr($balances['due_to_nhq'])); ?></strong></div></div>
     </div>
 
     <?php if (finance_can_collect($conn)): ?>
@@ -62,7 +62,7 @@ if ($res) {
         <h3 style="margin-top:0;">Deposit cash to bank</h3>
         <div class="row g-3">
             <div class="col-md-3"><label class="form-label">Date</label><input type="date" class="form-control" name="transfer_date" value="<?php echo h(date('Y-m-d')); ?>" required></div>
-            <div class="col-md-3"><label class="form-label">Amount (Rs.)</label><input class="form-control" name="amount" required></div>
+            <div class="col-md-3"><label class="form-label">Amount (LKR)</label><input class="form-control" name="amount" required></div>
             <div class="col-md-6"><label class="form-label">Purpose</label><input class="form-control" name="description" required placeholder="e.g. Banking of census collections"></div>
         </div>
         <div class="form-security mt-2"><?php echo turnstile_widget('finance-deposit'); ?></div>
@@ -81,8 +81,8 @@ if ($res) {
                         <th>Entry</th>
                         <th>Account</th>
                         <th>Dir</th>
-                        <th>Amount</th>
-                        <th>Balance after</th>
+                        <th class="finance-amount">Amount (LKR)</th>
+                        <th class="finance-amount">Balance after (LKR)</th>
                         <th>Description</th>
                     </tr>
                 </thead>
@@ -93,8 +93,8 @@ if ($res) {
                         <td><?php echo h($e['entry_no']); ?></td>
                         <td><?php echo h($e['account_code']); ?></td>
                         <td><?php echo h($e['direction']); ?></td>
-                        <td data-order="<?php echo h((string) $e['amount']); ?>">Rs. <?php echo h(finance_money($e['amount'])); ?></td>
-                        <td data-order="<?php echo h((string) $e['balance_after']); ?>">Rs. <?php echo h(finance_money($e['balance_after'])); ?></td>
+                        <td class="finance-amount" data-order="<?php echo h((string) $e['amount']); ?>"><?php echo h(finance_lkr($e['amount'])); ?></td>
+                        <td class="finance-amount" data-order="<?php echo h((string) $e['balance_after']); ?>"><?php echo h(finance_lkr($e['balance_after'])); ?></td>
                         <td><?php echo h($e['description']); ?></td>
                     </tr>
                 <?php endforeach; ?>

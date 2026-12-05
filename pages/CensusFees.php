@@ -95,7 +95,7 @@ if ($res) {
             <div class="col-md-3"><label class="form-label">Type</label>
                 <select name="member_type" class="form-select"><option value="scout">Scout</option><option value="leader">Leader</option></select>
             </div>
-            <div class="col-md-3"><label class="form-label">Fee (Rs.)</label><input class="form-control" name="fee_amount" required></div>
+            <div class="col-md-3"><label class="form-label">Fee (LKR)</label><input class="form-control" name="fee_amount" required></div>
             <div class="col-md-3"><label class="form-label">Notes</label><input class="form-control" name="notes"></div>
         </div>
         <div class="form-security mt-2"><?php echo turnstile_widget('census-fees'); ?></div>
@@ -106,13 +106,13 @@ if ($res) {
         <h3 style="margin-top:0;">Configured fees</h3>
         <table class="table table-striped mb-0" data-ks-table data-ks-search="1"
                data-export-title="Census fees" data-page-length="25" data-order-col="0" data-order-dir="desc">
-            <thead><tr><th>Year</th><th>Type</th><th>Fee</th><th>Notes</th></tr></thead>
+            <thead><tr><th>Year</th><th>Type</th><th class="finance-amount">Fee (LKR)</th><th>Notes</th></tr></thead>
             <tbody>
             <?php foreach ($fees as $f): ?>
                 <tr>
                     <td data-order="<?php echo (int) $f['census_year']; ?>"><?php echo (int) $f['census_year']; ?></td>
                     <td><?php echo h($f['member_type']); ?></td>
-                    <td data-order="<?php echo h((string) $f['fee_amount']); ?>">Rs. <?php echo h(finance_money($f['fee_amount'])); ?></td>
+                    <td class="finance-amount" data-order="<?php echo h((string) $f['fee_amount']); ?>"><?php echo h(finance_lkr($f['fee_amount'])); ?></td>
                     <td><?php echo h($f['notes']); ?></td>
                 </tr>
             <?php endforeach; ?>
@@ -123,14 +123,14 @@ if ($res) {
         <h3 style="margin-top:0;">Fee change history</h3>
         <table class="table table-striped mb-0" data-ks-table data-ks-search="1"
                data-export-title="Census fee history" data-page-length="25" data-order-col="0" data-order-dir="desc">
-            <thead><tr><th>When</th><th>Year</th><th>Type</th><th>Fee</th><th>By</th></tr></thead>
+            <thead><tr><th>When</th><th>Year</th><th>Type</th><th class="finance-amount">Fee (LKR)</th><th>By</th></tr></thead>
             <tbody>
             <?php foreach ($history as $hrow): ?>
                 <tr>
                     <td data-order="<?php echo h($hrow['changed_at']); ?>"><?php echo h($hrow['changed_at']); ?></td>
                     <td><?php echo (int) $hrow['census_year']; ?></td>
                     <td><?php echo h($hrow['member_type']); ?></td>
-                    <td data-order="<?php echo h((string) $hrow['fee_amount']); ?>">Rs. <?php echo h(finance_money($hrow['fee_amount'])); ?></td>
+                    <td class="finance-amount" data-order="<?php echo h((string) $hrow['fee_amount']); ?>"><?php echo h(finance_lkr($hrow['fee_amount'])); ?></td>
                     <td><?php echo h($hrow['changed_by']); ?></td>
                 </tr>
             <?php endforeach; ?>

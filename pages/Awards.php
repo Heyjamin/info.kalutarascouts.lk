@@ -1,7 +1,7 @@
 <?php
 require_once __DIR__ . '/../includes/bootstrap.php';
 
-require_writer($conn);
+require_district_op('catalogue');
 ensure_programme_schema($conn);
 ensure_examiner_schema($conn);
 

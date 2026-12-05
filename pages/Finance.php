@@ -19,7 +19,7 @@ $remitPct = $collected > 0.009 ? (int) min(100, round(($remitted / $collected) *
 $collectionOpen = $collection === 'open';
 
 $recentInv = [];
-$res = @$conn->query('SELECT id, invoice_no, invoice_date, payer_name, total, status FROM finance_invoice ORDER BY id DESC LIMIT 100');
+$res = @$conn->query('SELECT id, invoice_no, invoice_date, payer_name, payer_type, total, status FROM finance_invoice ORDER BY id DESC LIMIT 100');
 while ($res && ($row = $res->fetch_assoc())) {
     $recentInv[] = $row;
 }
@@ -196,7 +196,7 @@ if ($isAdmin) {
             <div class="finance-banner-icon"><?php echo $finIcon('warn'); ?></div>
             <div class="finance-banner-copy">
                 <strong>Undeposited cash</strong>
-                <p>Rs. <?php echo h(finance_money($undep['cash'])); ?> has been on hand for about <?php echo (int) $undep['days']; ?> days. Deposit to the district bank promptly.</p>
+                <p><?php echo h(finance_lkr($undep['cash'])); ?> has been on hand for about <?php echo (int) $undep['days']; ?> days. Deposit to the district bank promptly.</p>
             </div>
             <?php if ($canCollect): ?>
                 <a class="btn btn-primary" href="FinanceCashBank.php">Deposit now</a>
@@ -216,7 +216,7 @@ if ($isAdmin) {
                         <span class="finance-kpi-icon" aria-hidden="true"><?php echo $finIcon($kpi['icon']); ?></span>
                         <span class="dash-kpi-label"><?php echo h($kpi['label']); ?></span>
                     </div>
-                    <strong class="dash-kpi-value">Rs.&nbsp;<?php echo h(finance_money($kpi['value'])); ?></strong>
+                    <strong class="dash-kpi-value finance-amount"><?php echo h(finance_lkr($kpi['value'])); ?></strong>
                     <span class="dash-kpi-meta"><?php echo h($kpi['meta']); ?></span>
                 </article>
             <?php endforeach; ?>
@@ -232,15 +232,15 @@ if ($isAdmin) {
             <div class="finance-census-stats">
                 <div>
                     <span class="finance-meta-label">Collected</span>
-                    <strong>Rs. <?php echo h(finance_money($collected)); ?></strong>
+                    <strong class="finance-amount"><?php echo h(finance_lkr($collected)); ?></strong>
                 </div>
                 <div>
                     <span class="finance-meta-label">Remitted</span>
-                    <strong>Rs. <?php echo h(finance_money($remitted)); ?></strong>
+                    <strong class="finance-amount"><?php echo h(finance_lkr($remitted)); ?></strong>
                 </div>
                 <div>
                     <span class="finance-meta-label">Outstanding</span>
-                    <strong>Rs. <?php echo h(finance_money($outstanding)); ?></strong>
+                    <strong class="finance-amount"><?php echo h(finance_lkr($outstanding)); ?></strong>
                 </div>
                 <div>
                     <span class="finance-meta-label">Remitted share</span>
@@ -309,7 +309,7 @@ if ($isAdmin) {
                     <table class="table table-sm finance-table mb-0" data-ks-table data-ks-search="1"
                            data-export-title="Recent invoices" data-page-length="10" data-order-col="1" data-order-dir="desc">
                         <thead>
-                            <tr><th>Invoice</th><th>Date</th><th>Payer</th><th class="text-end">Amount</th></tr>
+                            <tr><th>Invoice</th><th>Date</th><th>Payer</th><th class="text-end finance-amount">Amount (LKR)</th></tr>
                         </thead>
                         <tbody>
                         <?php foreach ($recentInv as $inv): ?>
@@ -318,8 +318,12 @@ if ($isAdmin) {
                                     <?php if ($inv['status'] === 'void'): ?><span class="finance-tag is-void">Void</span><?php endif; ?>
                                 </td>
                                 <td data-order="<?php echo h($inv['invoice_date']); ?>"><?php echo h($inv['invoice_date']); ?></td>
-                                <td><?php echo h($inv['payer_name'] ?: '—'); ?></td>
-                                <td class="text-end" data-order="<?php echo h((string) $inv['total']); ?>">Rs.&nbsp;<?php echo h(finance_money($inv['total'])); ?></td>
+                                <td><?php echo h($inv['payer_name'] ?: '—'); ?>
+                                    <?php if (!empty($inv['payer_type'])): ?>
+                                        <span class="hint" style="display:block"><?php echo h(finance_payer_type_label((string) $inv['payer_type'])); ?></span>
+                                    <?php endif; ?>
+                                </td>
+                                <td class="text-end finance-amount" data-order="<?php echo h((string) $inv['total']); ?>"><?php echo h(finance_lkr($inv['total'])); ?></td>
                             </tr>
                         <?php endforeach; ?>
                         </tbody>
@@ -339,13 +343,13 @@ if ($isAdmin) {
                     <table class="table table-sm finance-table mb-0" data-ks-table data-ks-search="1"
                            data-export-title="Pending withdrawals" data-page-length="10" data-order-col="0" data-order-dir="desc">
                         <thead>
-                            <tr><th>#</th><th class="text-end">Amount</th><th>Status</th><th>Purpose</th></tr>
+                            <tr><th>#</th><th class="text-end finance-amount">Amount (LKR)</th><th>Status</th><th>Purpose</th></tr>
                         </thead>
                         <tbody>
                         <?php foreach ($pending as $w): ?>
                             <tr>
                                 <td data-order="<?php echo (int) $w['id']; ?>"><a href="FinanceWithdrawals.php">#<?php echo (int) $w['id']; ?></a></td>
-                                <td class="text-end" data-order="<?php echo h((string) $w['amount']); ?>">Rs.&nbsp;<?php echo h(finance_money($w['amount'])); ?></td>
+                                <td class="text-end finance-amount" data-order="<?php echo h((string) $w['amount']); ?>"><?php echo h(finance_lkr($w['amount'])); ?></td>
                                 <td><span class="finance-tag"><?php echo h($statusLabel((string) $w['status'])); ?></span></td>
                                 <td><?php echo h($w['description']); ?></td>
                             </tr>
