@@ -243,6 +243,7 @@ $fieldLabels = [
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>District bank account</title>
     <?php portal_styles('../'); ?>
+    <?php portal_datatable_styles(); ?>
 </head>
 <body class="is-staff">
 <?php include '../components/HeaderNav.php'; ?>
@@ -393,7 +394,8 @@ $fieldLabels = [
             <div class="ks-sheet mt-3">
                 <h3 style="margin-top:0;font-size:1rem;">Bank account change log</h3>
                 <div class="table-responsive finance-table-wrap">
-                    <table class="table table-sm finance-table">
+                    <table class="table table-sm finance-table mb-0" data-ks-table data-ks-search="1"
+                           data-export-title="Bank account change log" data-page-length="10" data-order-col="0" data-order-dir="desc">
                         <thead>
                             <tr><th>When</th><th>Who</th><th>Action</th><th>Detail</th></tr>
                         </thead>
@@ -504,7 +506,8 @@ $fieldLabels = [
         <div class="ks-sheet mt-3">
             <h3 style="margin-top:0;font-size:1rem;">Current assignments</h3>
             <div class="table-responsive finance-table-wrap">
-                <table class="table table-sm finance-table">
+                <table class="table table-sm finance-table mb-0" data-ks-table data-ks-search="1"
+                       data-export-title="Finance officers" data-page-length="25" data-order-col="0" data-order-dir="asc">
                     <thead>
                         <tr>
                             <th>Officer</th>
@@ -528,9 +531,6 @@ $fieldLabels = [
                             <td><?php echo !empty($c['reconciler']) ? 'Yes' : '—'; ?></td>
                         </tr>
                     <?php endforeach; ?>
-                    <?php if (!$caps): ?>
-                        <tr><td colspan="6" class="finance-empty">No officers assigned yet. Administrators always retain full finance access.</td></tr>
-                    <?php endif; ?>
                     </tbody>
                 </table>
             </div>
@@ -540,6 +540,7 @@ $fieldLabels = [
 </div>
 <?php include '../components/Footer.php'; ?>
 <?php portal_scripts('../'); ?>
+<?php portal_datatable_scripts(); ?>
 </body>
 </html>
 <?php $conn->close(); if (isset($conn_wdb) && $conn_wdb instanceof mysqli) { $conn_wdb->close(); } ?>

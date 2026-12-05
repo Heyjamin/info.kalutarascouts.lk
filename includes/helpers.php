@@ -663,4 +663,5 @@ require_once __DIR__ . '/integrity.php';
 require_once __DIR__ . '/access.php';
 require_once __DIR__ . '/leader_auth.php';
 require_once __DIR__ . '/finance.php';
+require_once __DIR__ . '/finance_print.php';
 require_once __DIR__ . '/census.php';

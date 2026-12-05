@@ -75,6 +75,7 @@ $collection = census_collection_status($conn, $year);
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Withdrawals</title>
     <?php portal_styles('../'); ?>
+    <?php portal_datatable_styles(); ?>
 </head>
 <body class="is-staff">
 <?php include '../components/HeaderNav.php'; ?>
@@ -108,19 +109,30 @@ $collection = census_collection_status($conn, $year);
     </form>
     <?php endif; ?>
 
-    <div class="ks-sheet">
-        <table class="table table-sm">
-            <thead><tr><th>#</th><th>Date</th><th>Amount</th><th>Type</th><th>Status</th><th>Purpose</th><th>Actions</th></tr></thead>
+    <div class="ks-sheet p-0 overflow-hidden">
+        <table class="table table-striped mb-0" data-ks-table data-ks-search="1"
+               data-export-title="Withdrawals" data-page-length="25" data-order-col="0" data-order-dir="desc">
+            <thead>
+                <tr>
+                    <th>#</th>
+                    <th>Date</th>
+                    <th>Amount</th>
+                    <th>Type</th>
+                    <th>Status</th>
+                    <th>Purpose</th>
+                    <th class="no-export no-sort no-print">Actions</th>
+                </tr>
+            </thead>
             <tbody>
             <?php foreach ($rows as $w): ?>
                 <tr>
-                    <td><?php echo (int) $w['id']; ?></td>
-                    <td><?php echo h($w['request_date']); ?></td>
-                    <td>Rs. <?php echo h(finance_money($w['amount'])); ?></td>
+                    <td data-order="<?php echo (int) $w['id']; ?>"><?php echo (int) $w['id']; ?></td>
+                    <td data-order="<?php echo h($w['request_date']); ?>"><?php echo h($w['request_date']); ?></td>
+                    <td data-order="<?php echo h((string) $w['amount']); ?>">Rs. <?php echo h(finance_money($w['amount'])); ?></td>
                     <td><?php echo h($w['purpose_type']); ?></td>
                     <td><?php echo h($w['status']); ?></td>
                     <td><?php echo h($w['description']); ?></td>
-                    <td class="d-flex flex-wrap gap-1">
+                    <td class="no-export no-print text-nowrap">
                         <?php if ($w['voucher_id']): ?>
                             <a class="btn btn-sm btn-secondary" href="PaymentVoucherView.php?id=<?php echo (int) $w['voucher_id']; ?>">Voucher</a>
                         <?php endif; ?>
@@ -143,13 +155,13 @@ $collection = census_collection_status($conn, $year);
                     </td>
                 </tr>
             <?php endforeach; ?>
-            <?php if (!$rows): ?><tr><td colspan="7" class="hint">No withdrawals yet.</td></tr><?php endif; ?>
             </tbody>
         </table>
     </div>
 </div>
 <?php include '../components/Footer.php'; ?>
 <?php portal_scripts('../'); ?>
+<?php portal_datatable_scripts(); ?>
 </body>
 </html>
 <?php $conn->close(); if (isset($conn_wdb) && $conn_wdb instanceof mysqli) { $conn_wdb->close(); } ?>

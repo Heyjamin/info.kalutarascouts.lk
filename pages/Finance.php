@@ -19,7 +19,7 @@ $remitPct = $collected > 0.009 ? (int) min(100, round(($remitted / $collected) *
 $collectionOpen = $collection === 'open';
 
 $recentInv = [];
-$res = @$conn->query('SELECT id, invoice_no, invoice_date, payer_name, total, status FROM finance_invoice ORDER BY id DESC LIMIT 8');
+$res = @$conn->query('SELECT id, invoice_no, invoice_date, payer_name, total, status FROM finance_invoice ORDER BY id DESC LIMIT 100');
 while ($res && ($row = $res->fetch_assoc())) {
     $recentInv[] = $row;
 }
@@ -27,7 +27,7 @@ if ($res) {
     $res->free();
 }
 $pending = [];
-$res = @$conn->query("SELECT id, amount, description, purpose_type, status, requested_by FROM finance_withdrawal WHERE status IN ('pending_auth','pending_dc','authorized') ORDER BY id DESC LIMIT 10");
+$res = @$conn->query("SELECT id, amount, description, purpose_type, status, requested_by FROM finance_withdrawal WHERE status IN ('pending_auth','pending_dc','authorized') ORDER BY id DESC LIMIT 100");
 while ($res && ($row = $res->fetch_assoc())) {
     $pending[] = $row;
 }
@@ -160,6 +160,7 @@ if ($isAdmin) {
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Finance</title>
     <?php portal_styles('../'); ?>
+    <?php portal_datatable_styles(); ?>
 </head>
 <body class="is-staff">
 <?php include '../components/HeaderNav.php'; ?>
@@ -298,14 +299,15 @@ if ($isAdmin) {
                 <div class="dash-panel-head">
                     <div>
                         <h3>Recent invoices</h3>
-                        <p>Last 8 receipts</p>
+                        <p>Latest receipts</p>
                     </div>
                     <?php if ($canCollect): ?>
                         <a class="btn btn-sm btn-primary" href="InvoiceCreate.php">New</a>
                     <?php endif; ?>
                 </div>
                 <div class="table-responsive finance-table-wrap">
-                    <table class="table table-sm finance-table">
+                    <table class="table table-sm finance-table mb-0" data-ks-table data-ks-search="1"
+                           data-export-title="Recent invoices" data-page-length="10" data-order-col="1" data-order-dir="desc">
                         <thead>
                             <tr><th>Invoice</th><th>Date</th><th>Payer</th><th class="text-end">Amount</th></tr>
                         </thead>
@@ -315,14 +317,11 @@ if ($isAdmin) {
                                 <td><a href="InvoiceView.php?id=<?php echo (int) $inv['id']; ?>"><?php echo h($inv['invoice_no']); ?></a>
                                     <?php if ($inv['status'] === 'void'): ?><span class="finance-tag is-void">Void</span><?php endif; ?>
                                 </td>
-                                <td><?php echo h($inv['invoice_date']); ?></td>
+                                <td data-order="<?php echo h($inv['invoice_date']); ?>"><?php echo h($inv['invoice_date']); ?></td>
                                 <td><?php echo h($inv['payer_name'] ?: '—'); ?></td>
-                                <td class="text-end">Rs.&nbsp;<?php echo h(finance_money($inv['total'])); ?></td>
+                                <td class="text-end" data-order="<?php echo h((string) $inv['total']); ?>">Rs.&nbsp;<?php echo h(finance_money($inv['total'])); ?></td>
                             </tr>
                         <?php endforeach; ?>
-                        <?php if (!$recentInv): ?>
-                            <tr><td colspan="4" class="finance-empty">No invoices yet. Issue one when you collect cash.</td></tr>
-                        <?php endif; ?>
                         </tbody>
                     </table>
                 </div>
@@ -337,22 +336,20 @@ if ($isAdmin) {
                     <a class="btn btn-sm btn-secondary" href="FinanceWithdrawals.php">Open queue</a>
                 </div>
                 <div class="table-responsive finance-table-wrap">
-                    <table class="table table-sm finance-table">
+                    <table class="table table-sm finance-table mb-0" data-ks-table data-ks-search="1"
+                           data-export-title="Pending withdrawals" data-page-length="10" data-order-col="0" data-order-dir="desc">
                         <thead>
                             <tr><th>#</th><th class="text-end">Amount</th><th>Status</th><th>Purpose</th></tr>
                         </thead>
                         <tbody>
                         <?php foreach ($pending as $w): ?>
                             <tr>
-                                <td><a href="FinanceWithdrawals.php">#<?php echo (int) $w['id']; ?></a></td>
-                                <td class="text-end">Rs.&nbsp;<?php echo h(finance_money($w['amount'])); ?></td>
+                                <td data-order="<?php echo (int) $w['id']; ?>"><a href="FinanceWithdrawals.php">#<?php echo (int) $w['id']; ?></a></td>
+                                <td class="text-end" data-order="<?php echo h((string) $w['amount']); ?>">Rs.&nbsp;<?php echo h(finance_money($w['amount'])); ?></td>
                                 <td><span class="finance-tag"><?php echo h($statusLabel((string) $w['status'])); ?></span></td>
                                 <td><?php echo h($w['description']); ?></td>
                             </tr>
                         <?php endforeach; ?>
-                        <?php if (!$pending): ?>
-                            <tr><td colspan="4" class="finance-empty">Nothing waiting for authorisation or DC approval.</td></tr>
-                        <?php endif; ?>
                         </tbody>
                     </table>
                 </div>
@@ -362,6 +359,7 @@ if ($isAdmin) {
 </div>
 <?php include '../components/Footer.php'; ?>
 <?php portal_scripts('../'); ?>
+<?php portal_datatable_scripts(); ?>
 </body>
 </html>
 <?php $conn->close(); if (isset($conn_wdb) && $conn_wdb instanceof mysqli) { $conn_wdb->close(); } ?>

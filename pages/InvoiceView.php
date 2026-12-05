@@ -18,6 +18,7 @@ $flash = flash_pull();
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Invoice <?php echo h($inv['invoice_no']); ?></title>
     <?php portal_styles('../'); ?>
+    <?php portal_datatable_styles(); ?>
 </head>
 <body class="is-staff">
 <?php include '../components/HeaderNav.php'; ?>
@@ -38,14 +39,15 @@ $flash = flash_pull();
             <?php if ($inv['payer_reg_no']): ?> · <?php echo h($inv['payer_reg_no']); ?><?php endif; ?>
             <?php if ($inv['payer_group']): ?> · <?php echo h($inv['payer_group']); ?><?php endif; ?></p>
         <p class="hint">Issued by <?php echo h($inv['issued_by']); ?> · Officer: <?php echo h($inv['officer_name_snapshot'] ?: '—'); ?></p>
-        <table class="table table-sm">
+        <table class="table table-striped mb-0" data-ks-table data-ks-search="1"
+               data-export-title="Invoice <?php echo h($inv['invoice_no']); ?>" data-page-length="25" data-order-col="0" data-order-dir="asc">
             <thead><tr><th>Description</th><th>Type</th><th>Amount</th></tr></thead>
             <tbody>
             <?php foreach ($lines as $ln): ?>
                 <tr>
                     <td><?php echo h($ln['description']); ?></td>
                     <td><?php echo h($ln['line_type']); ?></td>
-                    <td>Rs. <?php echo h(finance_money($ln['line_total'])); ?></td>
+                    <td data-order="<?php echo (float) $ln['line_total']; ?>">Rs. <?php echo h(finance_money($ln['line_total'])); ?></td>
                 </tr>
             <?php endforeach; ?>
             </tbody>
@@ -54,6 +56,7 @@ $flash = flash_pull();
 </div>
 <?php include '../components/Footer.php'; ?>
 <?php portal_scripts('../'); ?>
+<?php portal_datatable_scripts(); ?>
 </body>
 </html>
 <?php $conn->close(); if (isset($conn_wdb) && $conn_wdb instanceof mysqli) { $conn_wdb->close(); } ?>

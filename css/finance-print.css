@@ -1,0 +1,514 @@
+/**
+ * Branded finance print / PDF documents (invoices, vouchers, reports).
+ * Designed for A4 “Save as PDF” from the browser.
+ */
+
+:root {
+  --fp-ink: #1e1a24;
+  --fp-muted: #5a5363;
+  --fp-line: rgba(74, 34, 120, 0.16);
+  --fp-paper: #ffffff;
+  --fp-tint: #f8f5fb;
+  --fp-purple: #4a2278;
+  --fp-gold: #c9a227;
+}
+
+@page {
+  size: A4;
+  margin: 12mm 12mm 14mm;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  background: #ece8f0;
+  color: var(--fp-ink);
+  font-family: "DM Sans", "Segoe UI", sans-serif;
+  font-size: 11pt;
+  line-height: 1.45;
+  -webkit-print-color-adjust: exact;
+  print-color-adjust: exact;
+}
+
+.fp-toolbar {
+  position: sticky;
+  top: 0;
+  z-index: 20;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.65rem 1rem;
+  padding: 0.7rem 1rem;
+  background: rgba(255, 255, 255, 0.96);
+  border-bottom: 1px solid var(--fp-line);
+  box-shadow: 0 4px 16px rgba(30, 20, 50, 0.06);
+}
+
+.fp-toolbar-copy {
+  min-width: 0;
+}
+
+.fp-toolbar-copy strong {
+  display: block;
+  font-size: 0.95rem;
+}
+
+.fp-toolbar-copy span {
+  display: block;
+  font-size: 0.78rem;
+  color: var(--fp-muted);
+}
+
+.fp-toolbar-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+}
+
+.fp-btn {
+  appearance: none;
+  border: 1px solid rgba(74, 34, 120, 0.22);
+  background: #fff;
+  color: var(--fp-purple);
+  border-radius: 8px;
+  padding: 0.42rem 0.85rem;
+  font: inherit;
+  font-size: 0.86rem;
+  font-weight: 600;
+  cursor: pointer;
+  text-decoration: none;
+}
+
+.fp-btn-primary {
+  background: var(--fp-purple);
+  border-color: var(--fp-purple);
+  color: #fff;
+}
+
+.fp-sheet {
+  width: min(210mm, calc(100% - 1.5rem));
+  margin: 1rem auto 2rem;
+  background: var(--fp-paper);
+  border: 1px solid var(--fp-line);
+  border-radius: 10px;
+  box-shadow: 0 12px 36px rgba(30, 20, 50, 0.08);
+  padding: 14mm 14mm 12mm;
+}
+
+.finance-doc {
+  min-height: 240mm;
+  display: flex;
+  flex-direction: column;
+}
+
+.finance-doc-body {
+  flex: 1 1 auto;
+}
+
+.finance-doc > .report-official-footer {
+  margin-top: auto;
+  flex: 0 0 auto;
+  padding-top: 1.25rem;
+}
+
+.report-official-header {
+  margin: 0 0 1rem;
+}
+
+.report-official-top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 1rem;
+}
+
+.report-official-brand {
+  display: flex;
+  align-items: center;
+  gap: 0.8rem;
+  min-width: 0;
+}
+
+.report-official-emblem {
+  width: 64px;
+  height: 64px;
+  object-fit: contain;
+  flex: 0 0 auto;
+}
+
+.report-official-titles {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.32rem;
+}
+
+.report-official-national,
+.report-official-district {
+  margin: 0;
+  line-height: 1.2;
+}
+
+.report-official-national {
+  font-size: 0.78rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: #6a3a96;
+  font-weight: 700;
+}
+
+.report-official-district {
+  font-family: Fraunces, Georgia, "Times New Roman", serif;
+  font-size: 1.42rem;
+  font-weight: 700;
+  color: var(--fp-ink);
+}
+
+.report-official-meta {
+  text-align: right;
+  font-size: 0.78rem;
+  color: var(--fp-muted);
+  line-height: 1.4;
+}
+
+.report-official-meta strong {
+  display: block;
+  color: var(--fp-ink);
+  font-size: 1rem;
+  margin-bottom: 0.2rem;
+}
+
+.report-official-meta span {
+  display: block;
+}
+
+.report-official-rule {
+  height: 3px;
+  margin-top: 0.75rem;
+  border-radius: 999px;
+  background: linear-gradient(90deg, var(--fp-purple) 0%, var(--fp-gold) 52%, var(--fp-purple) 100%);
+}
+
+.fp-doc-badge {
+  display: inline-block;
+  margin: 0 0 0.85rem;
+  padding: 0.18rem 0.55rem;
+  border-radius: 999px;
+  border: 1px solid rgba(74, 34, 120, 0.2);
+  background: var(--fp-tint);
+  color: var(--fp-purple);
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.fp-doc-badge.is-void {
+  background: #fff1f1;
+  border-color: #e2a0a0;
+  color: #9b1c1c;
+}
+
+.fp-section {
+  margin: 0 0 1.1rem;
+}
+
+.fp-section-title {
+  margin: 0 0 0.45rem;
+  font-size: 0.78rem;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--fp-purple);
+  font-weight: 700;
+}
+
+.fp-lede {
+  margin: 0 0 0.85rem;
+  color: var(--fp-muted);
+  font-size: 0.92rem;
+}
+
+.fp-party {
+  margin: 0;
+  padding: 0.75rem 0.9rem;
+  border: 1px solid var(--fp-line);
+  border-radius: 8px;
+  background: linear-gradient(180deg, #fcfaff, #f7f2fc);
+}
+
+.fp-party strong {
+  display: block;
+  margin-bottom: 0.15rem;
+}
+
+.fp-party span,
+.fp-party small {
+  display: block;
+  color: var(--fp-muted);
+  font-size: 0.9rem;
+}
+
+.fp-kv {
+  width: 100%;
+  border-collapse: collapse;
+  margin: 0;
+}
+
+.fp-kv th,
+.fp-kv td {
+  padding: 0.42rem 0.35rem;
+  border-bottom: 1px solid rgba(74, 34, 120, 0.1);
+  vertical-align: top;
+  text-align: left;
+}
+
+.fp-kv th {
+  width: 34%;
+  color: var(--fp-muted);
+  font-weight: 600;
+  font-size: 0.86rem;
+}
+
+.fp-kv td {
+  font-weight: 600;
+}
+
+.fp-table {
+  width: 100%;
+  border-collapse: collapse;
+  margin: 0;
+}
+
+.fp-table thead th {
+  background: var(--fp-tint);
+  color: var(--fp-purple);
+  font-size: 0.78rem;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  border-bottom: 2px solid rgba(74, 34, 120, 0.2);
+  padding: 0.5rem 0.4rem;
+  text-align: left;
+}
+
+.fp-table td {
+  border-bottom: 1px solid rgba(74, 34, 120, 0.1);
+  padding: 0.48rem 0.4rem;
+  vertical-align: top;
+}
+
+.fp-table .num,
+.fp-table th.num,
+.fp-table td.num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.fp-table tfoot th,
+.fp-table tfoot td {
+  border-top: 2px solid rgba(74, 34, 120, 0.25);
+  border-bottom: 0;
+  padding-top: 0.65rem;
+  font-size: 1.02rem;
+}
+
+.fp-words {
+  margin: 0.65rem 0 0;
+  padding: 0.55rem 0.7rem;
+  border-left: 3px solid var(--fp-gold);
+  background: var(--fp-tint);
+  font-size: 0.92rem;
+}
+
+.fp-note {
+  margin: 0.75rem 0 0;
+  color: var(--fp-muted);
+  font-size: 0.86rem;
+}
+
+.fp-bank {
+  margin-top: 0.85rem;
+  padding: 0.7rem 0.85rem;
+  border: 1px dashed rgba(74, 34, 120, 0.28);
+  border-radius: 8px;
+  font-size: 0.86rem;
+  color: var(--fp-muted);
+}
+
+.fp-bank strong {
+  color: var(--fp-ink);
+}
+
+.fp-sign {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  gap: 1.1rem 1.25rem;
+  margin-top: 1.75rem;
+}
+
+.fp-sign-box {
+  min-height: 5.2rem;
+  border-top: 1px solid #2a2430;
+  padding-top: 0.45rem;
+  font-size: 0.82rem;
+  color: var(--fp-muted);
+}
+
+.fp-sign-box strong {
+  display: block;
+  color: var(--fp-ink);
+  font-size: 0.9rem;
+  margin-bottom: 0.15rem;
+}
+
+.fp-sign-box span {
+  display: block;
+}
+
+.fp-grid-2 {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.85rem 1rem;
+}
+
+.fp-card {
+  border: 1px solid var(--fp-line);
+  border-radius: 8px;
+  padding: 0.7rem 0.85rem;
+  background: #fff;
+}
+
+.fp-card h3 {
+  margin: 0 0 0.45rem;
+  font-size: 0.78rem;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--fp-purple);
+}
+
+.report-official-footer {
+  margin-top: 1.35rem;
+}
+
+.report-official-foot-grid {
+  display: grid;
+  grid-template-columns: 1.1fr 1.4fr 1fr;
+  gap: 0.65rem 1rem;
+  margin-top: 0.55rem;
+  font-size: 0.72rem;
+  color: var(--fp-muted);
+  line-height: 1.35;
+}
+
+.report-official-foot-grid strong {
+  display: block;
+  color: var(--fp-ink);
+  font-size: 0.78rem;
+}
+
+.report-official-foot-grid span {
+  display: block;
+}
+
+.report-official-foot-center {
+  text-align: center;
+}
+
+.report-official-foot-end {
+  text-align: right;
+}
+
+@media (max-width: 700px) {
+  .fp-sheet {
+    width: calc(100% - 1rem);
+    padding: 1rem;
+    margin: 0.75rem auto 1.5rem;
+  }
+
+  .report-official-top,
+  .fp-grid-2 {
+    grid-template-columns: 1fr;
+    flex-direction: column;
+  }
+
+  .report-official-meta,
+  .report-official-foot-center,
+  .report-official-foot-end {
+    text-align: left;
+  }
+
+  .report-official-foot-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media print {
+  html,
+  body {
+    background: #fff !important;
+  }
+
+  .no-print,
+  .fp-toolbar {
+    display: none !important;
+  }
+
+  .fp-sheet {
+    width: auto;
+    max-width: none;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    border-radius: 0;
+    box-shadow: none;
+  }
+
+  .finance-doc {
+    /* Fill one A4 content area so the branded footer sits at the page bottom */
+    min-height: calc(297mm - 26mm);
+  }
+
+  .finance-doc > .report-official-footer {
+    margin-top: auto;
+  }
+
+  .report-official-header,
+  .fp-party,
+  .fp-bank,
+  .fp-sign,
+  .fp-card,
+  .fp-section {
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+
+  .report-official-header {
+    break-after: avoid;
+    page-break-after: avoid;
+  }
+
+  .report-official-footer {
+    break-before: avoid;
+    page-break-before: avoid;
+  }
+
+  .fp-table thead {
+    display: table-header-group;
+  }
+
+  .fp-table tr {
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+
+  .report-official-rule {
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+}

@@ -66,6 +66,7 @@ if ($res) {
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Census fees</title>
     <?php portal_styles('../'); ?>
+    <?php portal_datatable_styles(); ?>
 </head>
 <body class="is-staff">
 <?php include '../components/HeaderNav.php'; ?>
@@ -103,21 +104,35 @@ if ($res) {
 
     <div class="ks-sheet mb-3">
         <h3 style="margin-top:0;">Configured fees</h3>
-        <table class="table table-sm"><thead><tr><th>Year</th><th>Type</th><th>Fee</th><th>Notes</th></tr></thead>
+        <table class="table table-striped mb-0" data-ks-table data-ks-search="1"
+               data-export-title="Census fees" data-page-length="25" data-order-col="0" data-order-dir="desc">
+            <thead><tr><th>Year</th><th>Type</th><th>Fee</th><th>Notes</th></tr></thead>
             <tbody>
             <?php foreach ($fees as $f): ?>
-                <tr><td><?php echo (int) $f['census_year']; ?></td><td><?php echo h($f['member_type']); ?></td><td>Rs. <?php echo h(finance_money($f['fee_amount'])); ?></td><td><?php echo h($f['notes']); ?></td></tr>
+                <tr>
+                    <td data-order="<?php echo (int) $f['census_year']; ?>"><?php echo (int) $f['census_year']; ?></td>
+                    <td><?php echo h($f['member_type']); ?></td>
+                    <td data-order="<?php echo h((string) $f['fee_amount']); ?>">Rs. <?php echo h(finance_money($f['fee_amount'])); ?></td>
+                    <td><?php echo h($f['notes']); ?></td>
+                </tr>
             <?php endforeach; ?>
-            <?php if (!$fees): ?><tr><td colspan="4" class="hint">No fees yet.</td></tr><?php endif; ?>
             </tbody>
         </table>
     </div>
     <div class="ks-sheet">
         <h3 style="margin-top:0;">Fee change history</h3>
-        <table class="table table-sm"><thead><tr><th>When</th><th>Year</th><th>Type</th><th>Fee</th><th>By</th></tr></thead>
+        <table class="table table-striped mb-0" data-ks-table data-ks-search="1"
+               data-export-title="Census fee history" data-page-length="25" data-order-col="0" data-order-dir="desc">
+            <thead><tr><th>When</th><th>Year</th><th>Type</th><th>Fee</th><th>By</th></tr></thead>
             <tbody>
             <?php foreach ($history as $hrow): ?>
-                <tr><td><?php echo h($hrow['changed_at']); ?></td><td><?php echo (int) $hrow['census_year']; ?></td><td><?php echo h($hrow['member_type']); ?></td><td>Rs. <?php echo h(finance_money($hrow['fee_amount'])); ?></td><td><?php echo h($hrow['changed_by']); ?></td></tr>
+                <tr>
+                    <td data-order="<?php echo h($hrow['changed_at']); ?>"><?php echo h($hrow['changed_at']); ?></td>
+                    <td><?php echo (int) $hrow['census_year']; ?></td>
+                    <td><?php echo h($hrow['member_type']); ?></td>
+                    <td data-order="<?php echo h((string) $hrow['fee_amount']); ?>">Rs. <?php echo h(finance_money($hrow['fee_amount'])); ?></td>
+                    <td><?php echo h($hrow['changed_by']); ?></td>
+                </tr>
             <?php endforeach; ?>
             </tbody>
         </table>
@@ -125,6 +140,7 @@ if ($res) {
 </div>
 <?php include '../components/Footer.php'; ?>
 <?php portal_scripts('../'); ?>
+<?php portal_datatable_scripts(); ?>
 </body>
 </html>
 <?php $conn->close(); if (isset($conn_wdb) && $conn_wdb instanceof mysqli) { $conn_wdb->close(); } ?>

@@ -54,6 +54,7 @@ if ($res) {
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Census collection</title>
     <?php portal_styles('../'); ?>
+    <?php portal_datatable_styles(); ?>
 </head>
 <body class="is-staff">
 <?php include '../components/HeaderNav.php'; ?>
@@ -92,14 +93,16 @@ if ($res) {
 
     <div class="ks-sheet">
         <h3 style="margin-top:0;">Periods</h3>
-        <table class="table table-sm"><thead><tr><th>Year</th><th>Status</th><th>Finished</th><th>Reopened</th></tr></thead>
+        <table class="table table-striped mb-0" data-ks-table data-ks-search="1"
+               data-export-title="Census collection periods" data-page-length="25" data-order-col="0" data-order-dir="desc">
+            <thead><tr><th>Year</th><th>Status</th><th>Finished</th><th>Reopened</th></tr></thead>
             <tbody>
             <?php foreach ($periods as $p): ?>
                 <tr>
-                    <td><?php echo (int) $p['census_year']; ?></td>
+                    <td data-order="<?php echo (int) $p['census_year']; ?>"><?php echo (int) $p['census_year']; ?></td>
                     <td><?php echo h($p['status']); ?></td>
-                    <td><?php echo h(($p['finished_at'] ?? '') . ' ' . ($p['finished_by'] ?? '')); ?></td>
-                    <td><?php echo h(($p['reopened_at'] ?? '') . ' ' . ($p['reopen_reason'] ?? '')); ?></td>
+                    <td><?php echo h(trim(($p['finished_at'] ?? '') . ' ' . ($p['finished_by'] ?? ''))); ?></td>
+                    <td><?php echo h(trim(($p['reopened_at'] ?? '') . ' ' . ($p['reopen_reason'] ?? ''))); ?></td>
                 </tr>
             <?php endforeach; ?>
             </tbody>
@@ -108,6 +111,7 @@ if ($res) {
 </div>
 <?php include '../components/Footer.php'; ?>
 <?php portal_scripts('../'); ?>
+<?php portal_datatable_scripts(); ?>
 </body>
 </html>
 <?php $conn->close(); if (isset($conn_wdb) && $conn_wdb instanceof mysqli) { $conn_wdb->close(); } ?>

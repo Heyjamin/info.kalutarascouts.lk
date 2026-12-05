@@ -11,6 +11,22 @@ $mode = request_enum('mode', ['csv', 'paste'], 'csv');
 $defaultPaid = date('Y-m-d');
 $headers = census_bulk_csv_headers();
 
+$groups = ($conn_wdb instanceof mysqli) ? fetch_wdb_groups($conn_wdb, true) : [];
+$sectionOptions = scout_section_filter_options();
+$dlGroupId = request_int('group_id', 0, 'GET');
+$dlSection = request_string('section', 40, 'GET');
+if ($dlSection === '' || !array_key_exists($dlSection, $sectionOptions)) {
+    $dlSection = 'all';
+}
+// Keep selected group within access scope when staff are group-scoped.
+$allowedGroupIds = [];
+if (!access_sees_all_scouts()) {
+    $allowedGroupIds = array_map('intval', staff_access()['group_ids'] ?? []);
+    if ($dlGroupId > 0 && $allowedGroupIds && !in_array($dlGroupId, $allowedGroupIds, true)) {
+        $dlGroupId = 0;
+    }
+}
+
 // --- CSV downloads (GET) ---
 $download = request_enum('download', ['', 'template', 'unpaid'], '', 'GET');
 if ($download === 'template' || $download === 'unpaid') {
@@ -19,9 +35,39 @@ if ($download === 'template' || $download === 'unpaid') {
         $dlYear = $year;
     }
     $dlTab = request_enum('member_type', ['scout', 'leader'], $tab, 'GET');
+    $groupId = request_int('group_id', 0, 'GET');
+    $section = request_string('section', 40, 'GET');
+    if ($section === '' || !array_key_exists($section, $sectionOptions)) {
+        $section = 'all';
+    }
+    if (!access_sees_all_scouts()) {
+        $allowed = array_map('intval', staff_access()['group_ids'] ?? []);
+        if ($groupId > 0 && $allowed && !in_array($groupId, $allowed, true)) {
+            $groupId = 0;
+        }
+    }
+
+    $groupName = '';
+    if ($groupId > 0) {
+        foreach ($groups as $g) {
+            if ((int) $g['id'] === $groupId) {
+                $groupName = (string) ($g['name'] ?? '');
+                break;
+            }
+        }
+    }
+
+    $slugParts = ['census-unpaid', $dlTab, (string) $dlYear];
+    if ($groupName !== '') {
+        $slugParts[] = preg_replace('/\W+/', '-', strtolower($groupName)) ?: 'group';
+    }
+    if ($dlTab === 'scout' && $section !== 'all') {
+        $slugParts[] = preg_replace('/\W+/', '-', strtolower($section)) ?: 'section';
+    }
     $filename = $download === 'template'
         ? 'census-bulk-template.csv'
-        : ('census-unpaid-' . $dlTab . '-' . $dlYear . '.csv');
+        : (implode('-', $slugParts) . '.csv');
+
     header('Content-Type: text/csv; charset=utf-8');
     header('Content-Disposition: attachment; filename="' . $filename . '"');
     echo "\xEF\xBB\xBF";
@@ -29,15 +75,25 @@ if ($download === 'template' || $download === 'unpaid') {
     fputcsv($out, $headers);
 
     if ($download === 'template') {
-        fputcsv($out, ['scout', 'KA/S/0001', (string) $dlYear, $defaultPaid, 'Example Scout Name', 'Example Group']);
-        fputcsv($out, ['leader', 'KA/L/0001', (string) $dlYear, $defaultPaid, 'Example Leader Name', 'Example Group']);
-        fputcsv($out, ['scout', '', (string) $dlYear, $defaultPaid, '', '']);
-        fputcsv($out, ['scout', '', (string) $dlYear, $defaultPaid, '', '']);
-        fputcsv($out, ['scout', '', (string) $dlYear, $defaultPaid, '', '']);
+        fputcsv($out, ['scout', 'KA/S/0001', (string) $dlYear, $defaultPaid, 'Example Scout Name', 'Example Group', 'Cub']);
+        fputcsv($out, ['leader', 'KA/L/0001', (string) $dlYear, $defaultPaid, 'Example Leader Name', 'Example Group', '']);
+        fputcsv($out, ['scout', '', (string) $dlYear, $defaultPaid, '', '', '']);
+        fputcsv($out, ['scout', '', (string) $dlYear, $defaultPaid, '', '', '']);
+        fputcsv($out, ['scout', '', (string) $dlYear, $defaultPaid, '', '', '']);
     } else {
+        $filters = [];
+        if ($groupId > 0) {
+            $filters['group_id'] = $groupId;
+            if ($groupName !== '') {
+                $filters['group_name'] = $groupName;
+            }
+        }
         if ($dlTab === 'scout') {
+            if ($section !== 'all') {
+                $filters['section'] = $section;
+            }
             $scope = access_scout_scope_sql('s', false);
-            foreach (census_unpaid_scouts($conn, $dlYear, $scope) as $s) {
+            foreach (census_unpaid_scouts($conn, $dlYear, $scope, $filters) as $s) {
                 fputcsv($out, [
                     'scout',
                     $s['sc_RegNo'],
@@ -45,10 +101,11 @@ if ($download === 'template' || $download === 'unpaid') {
                     $defaultPaid,
                     trim(($s['sc_firstName'] ?? '') . ' ' . ($s['sc_lastName'] ?? '')),
                     (string) ($s['sc_Group'] ?? ''),
+                    (string) ($s['sc_Section'] ?? ''),
                 ]);
             }
         } elseif ($conn_wdb instanceof mysqli) {
-            foreach (census_unpaid_leaders($conn, $conn_wdb, $dlYear) as $l) {
+            foreach (census_unpaid_leaders($conn, $conn_wdb, $dlYear, $filters) as $l) {
                 fputcsv($out, [
                     'leader',
                     $l['registration_number'],
@@ -56,6 +113,7 @@ if ($download === 'template' || $download === 'unpaid') {
                     $defaultPaid,
                     (string) ($l['full_name'] ?? ''),
                     (string) ($l['group_name'] ?? ''),
+                    '',
                 ]);
             }
         }
@@ -175,6 +233,7 @@ $leaderFee = census_fee_for_year($conn, $year, 'leader');
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Bulk census collect</title>
     <?php portal_styles('../'); ?>
+    <?php portal_datatable_styles(); ?>
 </head>
 <body class="is-staff">
 <?php include '../components/HeaderNav.php'; ?>
@@ -196,26 +255,54 @@ $leaderFee = census_fee_for_year($conn, $year, 'leader');
     <section class="ks-sheet mb-3">
         <h3 style="margin-top:0;font-size:1.05rem;">1. Download CSV format</h3>
         <p class="hint">Columns: <code><?php echo h(implode(', ', $headers)); ?></code>.
-            <code>name</code> and <code>group_name</code> are optional labels for your worksheet — only <code>register_no</code> is required to collect.
-            Leave <code>paid_date</code> blank to use the date you enter on upload.</p>
-        <form method="get" class="row g-3 align-items-end">
-            <div class="col-md-3">
+            <code>name</code>, <code>group_name</code> and <code>section</code> are optional labels for your worksheet — only <code>register_no</code> is required to collect.
+            Filter unpaid downloads by scout group and section, then fill paid dates and upload.</p>
+        <form method="get" class="row g-3 align-items-end finance-filter-panel" style="margin-bottom:0;padding:0;border:0;background:transparent;box-shadow:none;">
+            <div class="col-md-2">
                 <label class="form-label" for="dl_year">Census year</label>
                 <input type="number" class="form-control" id="dl_year" name="year" value="<?php echo (int) $year; ?>">
             </div>
-            <div class="col-md-3">
-                <label class="form-label" for="dl_type">Member type (for unpaid list)</label>
+            <div class="col-md-2">
+                <label class="form-label" for="dl_type">Member type</label>
                 <select class="form-select" id="dl_type" name="member_type">
                     <option value="scout" <?php echo $tab === 'scout' ? 'selected' : ''; ?>>Scouts</option>
                     <option value="leader" <?php echo $tab === 'leader' ? 'selected' : ''; ?>>Leaders</option>
                 </select>
             </div>
-            <div class="col-md-6 d-flex flex-wrap gap-2">
-                <button class="btn btn-primary" type="submit" name="download" value="template">Download blank template</button>
-                <button class="btn btn-secondary" type="submit" name="download" value="unpaid">Download unpaid as CSV</button>
+            <div class="col-md-4">
+                <label class="form-label" for="dl_group">Scout group</label>
+                <select class="form-select" id="dl_group" name="group_id">
+                    <option value="0">All groups</option>
+                    <?php foreach ($groups as $g):
+                        $gid = (int) $g['id'];
+                        if ($allowedGroupIds && !in_array($gid, $allowedGroupIds, true)) {
+                            continue;
+                        }
+                        ?>
+                        <option value="<?php echo $gid; ?>" <?php echo $dlGroupId === $gid ? 'selected' : ''; ?>>
+                            <?php echo h(wdb_group_option_label($g)); ?>
+                        </option>
+                    <?php endforeach; ?>
+                </select>
+            </div>
+            <div class="col-md-4">
+                <label class="form-label" for="dl_section">Section (scouts)</label>
+                <select class="form-select" id="dl_section" name="section">
+                    <?php foreach ($sectionOptions as $val => $label): ?>
+                        <option value="<?php echo h($val); ?>" <?php echo $dlSection === (string) $val ? 'selected' : ''; ?>>
+                            <?php echo h($label); ?>
+                        </option>
+                    <?php endforeach; ?>
+                </select>
+            </div>
+            <div class="col-md-12 finance-filter-actions">
+                <button class="btn btn-primary" type="submit" name="download" value="unpaid">Download unpaid CSV</button>
+                <button class="btn btn-secondary" type="submit" name="download" value="template">Download blank template</button>
+                <a class="btn btn-secondary" href="CensusUnpaid.php?year=<?php echo (int) $year; ?>&amp;tab=<?php echo urlencode($tab); ?>&amp;group_id=<?php echo (int) $dlGroupId; ?>&amp;section=<?php echo urlencode($dlSection); ?>">View unpaid list</a>
             </div>
         </form>
         <p class="hint mb-0 mt-2">
+            Section filter applies to scout unpaid lists only. Leader downloads use scout group only.
             Scout fee <?php echo $year; ?>:
             <strong><?php echo $scoutFee !== null ? ('Rs. ' . h(number_format($scoutFee, 2))) : 'not set'; ?></strong>
             · Leader fee:
@@ -288,25 +375,25 @@ $leaderFee = census_fee_for_year($conn, $year, 'leader');
     <?php if ($results): ?>
         <div class="ks-sheet">
             <h3 style="margin-top:0;font-size:1.05rem;">Row report</h3>
-            <div class="table-responsive">
-                <table class="table table-sm">
-                    <thead><tr><th>Register</th><th>Status</th><th>Detail</th></tr></thead>
-                    <tbody>
-                    <?php foreach ($results as $r): ?>
-                        <tr>
-                            <td><?php echo h($r['reg']); ?></td>
-                            <td><?php echo !empty($r['ok']) ? 'OK' : 'Skipped'; ?></td>
-                            <td><?php echo h($r['msg']); ?></td>
-                        </tr>
-                    <?php endforeach; ?>
-                    </tbody>
-                </table>
-            </div>
+            <table class="table table-striped mb-0" data-ks-table data-ks-search="1"
+                   data-export-title="Bulk census row report" data-page-length="25" data-order-col="1" data-order-dir="asc">
+                <thead><tr><th>Register</th><th>Status</th><th>Detail</th></tr></thead>
+                <tbody>
+                <?php foreach ($results as $r): ?>
+                    <tr>
+                        <td><?php echo h($r['reg']); ?></td>
+                        <td><?php echo !empty($r['ok']) ? 'OK' : 'Skipped'; ?></td>
+                        <td><?php echo h($r['msg']); ?></td>
+                    </tr>
+                <?php endforeach; ?>
+                </tbody>
+            </table>
         </div>
     <?php endif; ?>
 </div>
 <?php include '../components/Footer.php'; ?>
 <?php portal_scripts('../'); ?>
+<?php portal_datatable_scripts(); ?>
 </body>
 </html>
 <?php $conn->close(); if (isset($conn_wdb) && $conn_wdb instanceof mysqli) { $conn_wdb->close(); } ?>

@@ -25,7 +25,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && finance_can_collect($conn)) {
 }
 
 $ledger = [];
-$res = @$conn->query("SELECT * FROM finance_ledger_entry WHERE account_code IN ('cash_on_hand','bank') ORDER BY id DESC LIMIT 50");
+$res = @$conn->query("SELECT * FROM finance_ledger_entry WHERE account_code IN ('cash_on_hand','bank') ORDER BY id DESC LIMIT 200");
 while ($res && ($row = $res->fetch_assoc())) {
     $ledger[] = $row;
 }
@@ -40,6 +40,7 @@ if ($res) {
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Cash &amp; bank</title>
     <?php portal_styles('../'); ?>
+    <?php portal_datatable_styles(); ?>
 </head>
 <body class="is-staff">
 <?php include '../components/HeaderNav.php'; ?>
@@ -71,25 +72,40 @@ if ($res) {
 
     <div class="ks-sheet">
         <h3 style="margin-top:0;">Recent cash / bank ledger</h3>
-        <table class="table table-sm"><thead><tr><th>Date</th><th>Entry</th><th>Account</th><th>Dir</th><th>Amount</th><th>Balance after</th><th>Description</th></tr></thead>
-            <tbody>
-            <?php foreach ($ledger as $e): ?>
-                <tr>
-                    <td><?php echo h($e['entry_date']); ?></td>
-                    <td><?php echo h($e['entry_no']); ?></td>
-                    <td><?php echo h($e['account_code']); ?></td>
-                    <td><?php echo h($e['direction']); ?></td>
-                    <td>Rs. <?php echo h(finance_money($e['amount'])); ?></td>
-                    <td>Rs. <?php echo h(finance_money($e['balance_after'])); ?></td>
-                    <td><?php echo h($e['description']); ?></td>
-                </tr>
-            <?php endforeach; ?>
-            </tbody>
-        </table>
+        <div class="table-responsive">
+            <table class="table table-striped mb-0" data-ks-table data-ks-search="1"
+                   data-export-title="Cash bank ledger" data-page-length="25" data-order-col="0" data-order-dir="desc">
+                <thead>
+                    <tr>
+                        <th>Date</th>
+                        <th>Entry</th>
+                        <th>Account</th>
+                        <th>Dir</th>
+                        <th>Amount</th>
+                        <th>Balance after</th>
+                        <th>Description</th>
+                    </tr>
+                </thead>
+                <tbody>
+                <?php foreach ($ledger as $e): ?>
+                    <tr>
+                        <td data-order="<?php echo h($e['entry_date']); ?>"><?php echo h($e['entry_date']); ?></td>
+                        <td><?php echo h($e['entry_no']); ?></td>
+                        <td><?php echo h($e['account_code']); ?></td>
+                        <td><?php echo h($e['direction']); ?></td>
+                        <td data-order="<?php echo h((string) $e['amount']); ?>">Rs. <?php echo h(finance_money($e['amount'])); ?></td>
+                        <td data-order="<?php echo h((string) $e['balance_after']); ?>">Rs. <?php echo h(finance_money($e['balance_after'])); ?></td>
+                        <td><?php echo h($e['description']); ?></td>
+                    </tr>
+                <?php endforeach; ?>
+                </tbody>
+            </table>
+        </div>
     </div>
 </div>
 <?php include '../components/Footer.php'; ?>
 <?php portal_scripts('../'); ?>
+<?php portal_datatable_scripts(); ?>
 </body>
 </html>
 <?php $conn->close(); if (isset($conn_wdb) && $conn_wdb instanceof mysqli) { $conn_wdb->close(); } ?>

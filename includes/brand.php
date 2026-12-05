@@ -92,7 +92,6 @@ function render_scout_report_brand_header(array $opts = []): void
                 <div class="report-official-titles">
                     <p class="report-official-national"><?php echo h(brand_national_line()); ?></p>
                     <p class="report-official-district"><?php echo h(brand_district_line()); ?></p>
-                    <p class="report-official-product"><?php echo h(brand_product_name()); ?></p>
                 </div>
             </div>
             <div class="report-official-meta">
@@ -170,7 +169,6 @@ function render_scout_report_brand_footer(string $note = ''): void
                 <span><?php echo h($note); ?></span>
             </div>
             <div class="report-official-foot-end">
-                <span><?php echo h(brand_product_name()); ?></span>
                 <span>Scout Data Portal</span>
             </div>
         </div>

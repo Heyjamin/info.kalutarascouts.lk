@@ -21,6 +21,20 @@ $summary = [
     'undeposited_days' => $undep['days'],
 ];
 
+$labels = [
+    'as_at' => 'As at',
+    'cash' => 'Cash on hand',
+    'bank' => 'Bank balance',
+    'due_to_nhq' => 'Due to NHQ',
+    'headroom' => 'Unrestricted headroom',
+    'census_year' => 'Census year',
+    'collection' => 'Collection status',
+    'collected' => 'NHQ collected',
+    'remitted' => 'NHQ remitted',
+    'outstanding' => 'NHQ outstanding',
+    'undeposited_days' => 'Undeposited cash (days)',
+];
+
 if ($export === 'csv') {
     header('Content-Type: text/csv; charset=utf-8');
     header('Content-Disposition: attachment; filename="finance-status-' . date('Ymd') . '.csv"');
@@ -34,6 +48,41 @@ if ($export === 'csv') {
 }
 
 $print = isset($_GET['print']);
+
+if ($print) {
+    finance_print_start([
+        'title' => 'Current financial status',
+        'doc_title' => 'Current financial status',
+        'doc_code' => 'FY ' . $fy,
+        'issued' => date('d M Y H:i'),
+        'close_href' => 'FinanceReportStatus.php',
+    ]);
+    ?>
+    <section class="fp-section">
+        <table class="fp-kv">
+            <?php foreach ($summary as $k => $v):
+                $label = $labels[$k] ?? str_replace('_', ' ', $k);
+                $moneyKeys = ['cash', 'bank', 'due_to_nhq', 'headroom', 'collected', 'remitted', 'outstanding'];
+                $display = in_array($k, $moneyKeys, true)
+                    ? ('Rs. ' . finance_money($v))
+                    : (string) $v;
+                ?>
+                <tr>
+                    <th><?php echo h($label); ?></th>
+                    <td><?php echo h($display); ?></td>
+                </tr>
+            <?php endforeach; ?>
+        </table>
+        <?php finance_print_bank_strip($conn); ?>
+    </section>
+    <?php
+    finance_print_end('Internal Use Only · Generated for district finance oversight');
+    $conn->close();
+    if (isset($conn_wdb) && $conn_wdb instanceof mysqli) {
+        $conn_wdb->close();
+    }
+    exit();
+}
 ?>
 <!DOCTYPE html>
 <html lang="en">
@@ -41,42 +90,39 @@ $print = isset($_GET['print']);
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Finance status</title>
-    <?php if (!$print) {
-        portal_styles('../');
-    } else {
-        echo '<style>body{font-family:Georgia,serif;margin:24px} table{border-collapse:collapse;width:100%} td,th{border-bottom:1px solid #ccc;padding:.4rem;text-align:left}@media print{.no-print{display:none}}</style>';
-    } ?>
+    <?php portal_styles('../'); ?>
 </head>
-<body class="<?php echo $print ? '' : 'is-staff'; ?>">
-<?php if (!$print) {
-    include '../components/HeaderNav.php';
-} ?>
+<body class="is-staff">
+<?php include '../components/HeaderNav.php'; ?>
 <div class="container my-4">
-    <?php if (!$print): ?>
-    <div class="ks-page-head"><div><h2>Current financial status</h2><p class="lede">As-at snapshot for DC / board packs.</p></div>
-        <div class="d-flex gap-2">
+    <div class="ks-page-head">
+        <div>
+            <h2>Current financial status</h2>
+            <p class="lede">As-at snapshot for DC / board packs.</p>
+        </div>
+        <div class="ks-page-actions">
             <a class="btn btn-secondary" href="?export=csv">CSV</a>
             <a class="btn btn-secondary" href="?print=1" target="_blank">Print / PDF</a>
             <a class="btn btn-secondary" href="Finance.php">Finance</a>
         </div>
     </div>
-    <?php else: ?>
-        <p class="no-print"><button onclick="window.print()">Print</button></p>
-        <h1>Current financial status</h1>
-    <?php endif; ?>
-    <div class="<?php echo $print ? '' : 'ks-sheet'; ?>">
+    <div class="ks-sheet">
         <table class="table table-sm">
-            <?php foreach ($summary as $k => $v): ?>
-                <tr><th><?php echo h(str_replace('_', ' ', $k)); ?></th><td><?php echo is_numeric($v) && !in_array($k, ['census_year', 'undeposited_days'], true) ? ('Rs. ' . h(finance_money($v))) : h((string) $v); ?></td></tr>
+            <?php foreach ($summary as $k => $v):
+                $label = $labels[$k] ?? str_replace('_', ' ', $k);
+                $moneyKeys = ['cash', 'bank', 'due_to_nhq', 'headroom', 'collected', 'remitted', 'outstanding'];
+                ?>
+                <tr>
+                    <th><?php echo h($label); ?></th>
+                    <td><?php echo in_array($k, $moneyKeys, true) ? ('Rs. ' . h(finance_money($v))) : h((string) $v); ?></td>
+                </tr>
             <?php endforeach; ?>
         </table>
-        <p class="hint">FY in view: <?php echo h($fy); ?>. Retention: <?php echo h(finance_setting($conn, 'finance_retention_note')); ?></p>
+        <p class="hint">FY in view: <?php echo h($fy); ?>.</p>
     </div>
 </div>
-<?php if (!$print) {
-    include '../components/Footer.php';
-    portal_scripts('../');
-} ?>
+<?php include '../components/Footer.php'; ?>
+<?php portal_scripts('../'); ?>
 </body>
 </html>
 <?php $conn->close(); if (isset($conn_wdb) && $conn_wdb instanceof mysqli) { $conn_wdb->close(); } ?>

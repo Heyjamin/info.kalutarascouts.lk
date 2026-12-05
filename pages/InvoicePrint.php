@@ -9,52 +9,76 @@ if (!$inv) {
     exit();
 }
 $lines = finance_invoice_lines($conn, $id);
-$bankName = finance_setting($conn, 'finance_bank_name', '');
-$bankBranch = finance_setting($conn, 'finance_bank_branch', '');
-$bankAcc = finance_setting($conn, 'finance_bank_account_no', '');
-$org = finance_setting($conn, 'finance_bank_account_name', 'Kalutara District Scout Association');
+$isVoid = ($inv['status'] ?? '') === 'void';
+$issued = finance_print_fmt_date((string) ($inv['invoice_date'] ?? ''));
+
+$fyLabel = trim((string) ($inv['fy_label'] ?? ''));
+finance_print_start([
+    'title' => (string) $inv['invoice_no'],
+    'doc_title' => 'Official receipt / invoice',
+    'doc_code' => trim((string) $inv['invoice_no'] . ($fyLabel !== '' ? ' · FY ' . $fyLabel : '')),
+    'issued' => $issued,
+    'void' => $isVoid,
+    'close_href' => 'InvoiceView.php?id=' . (int) $id,
+]);
 ?>
-<!DOCTYPE html>
-<html lang="en">
-<head>
-    <meta charset="UTF-8">
-    <title><?php echo h($inv['invoice_no']); ?></title>
-    <style>
-        body { font-family: Georgia, "Times New Roman", serif; color: #1a1a1a; margin: 24px; }
-        h1 { font-size: 1.4rem; margin: 0 0 .25rem; }
-        .meta { color: #444; margin-bottom: 1.5rem; }
-        table { width: 100%; border-collapse: collapse; margin: 1rem 0; }
-        th, td { border-bottom: 1px solid #ccc; padding: .45rem .25rem; text-align: left; }
-        .sign { display: flex; justify-content: space-between; margin-top: 3rem; gap: 2rem; }
-        .sign div { flex: 1; border-top: 1px solid #333; padding-top: .5rem; font-size: .9rem; }
-        @media print { .no-print { display: none; } body { margin: 12mm; } }
-    </style>
-</head>
-<body>
-<p class="no-print"><button onclick="window.print()">Print / Save as PDF</button></p>
-<h1><?php echo h($org); ?></h1>
-<p class="meta">Official receipt / invoice<br>
-<strong><?php echo h($inv['invoice_no']); ?></strong> · <?php echo h($inv['invoice_date']); ?> · FY <?php echo h($inv['fy_label']); ?>
-<?php if ($inv['status'] === 'void'): ?> · <strong>VOID</strong><?php endif; ?></p>
-<p><strong>Received from:</strong> <?php echo h($inv['payer_name'] ?: '—'); ?><br>
-<?php if ($inv['payer_reg_no']): ?>Reg. No. <?php echo h($inv['payer_reg_no']); ?><br><?php endif; ?>
-<?php if ($inv['payer_group']): ?>Group: <?php echo h($inv['payer_group']); ?><?php endif; ?></p>
-<table>
-    <thead><tr><th>Description</th><th>Amount (Rs.)</th></tr></thead>
-    <tbody>
-    <?php foreach ($lines as $ln): ?>
-        <tr><td><?php echo h($ln['description']); ?></td><td><?php echo h(finance_money($ln['line_total'])); ?></td></tr>
-    <?php endforeach; ?>
-    <tr><th>Total</th><th><?php echo h(finance_money($inv['total'])); ?></th></tr>
-    </tbody>
-</table>
-<p>Amount in words: <?php echo h(finance_amount_in_words((float) $inv['total'])); ?></p>
-<p class="meta">Census collections are held for remittance to National Headquarters.
-    Bank: <?php echo h($bankName ?: '—'); ?><?php echo $bankBranch ? ' · ' . h($bankBranch) : ''; ?><?php echo $bankAcc ? ' · A/C ' . h($bankAcc) : ''; ?></p>
-<div class="sign">
-    <div>Issued by<br><?php echo h($inv['issued_by']); ?></div>
-    <div>Authorized Census Officer<br><?php echo h($inv['officer_name_snapshot'] ?: '________________'); ?><br><span style="font-size:.85em"><?php echo h($inv['officer_title_snapshot'] ?: ''); ?></span></div>
-</div>
-</body>
-</html>
-<?php $conn->close(); ?>
+    <section class="fp-section">
+        <div class="fp-party">
+            <strong>Received from</strong>
+            <span><?php echo h($inv['payer_name'] ?: '—'); ?></span>
+            <?php if (!empty($inv['payer_reg_no'])): ?><small>Reg. No. <?php echo h($inv['payer_reg_no']); ?></small><?php endif; ?>
+            <?php if (!empty($inv['payer_group'])): ?><small>Scout group: <?php echo h($inv['payer_group']); ?></small><?php endif; ?>
+        </div>
+    </section>
+
+    <section class="fp-section">
+        <h2 class="fp-section-title">Particulars</h2>
+        <table class="fp-table">
+            <thead>
+                <tr>
+                    <th>Description</th>
+                    <th>Type</th>
+                    <th class="num">Amount (Rs.)</th>
+                </tr>
+            </thead>
+            <tbody>
+            <?php foreach ($lines as $ln): ?>
+                <tr>
+                    <td><?php echo h($ln['description']); ?></td>
+                    <td><?php echo h($ln['line_type']); ?></td>
+                    <td class="num"><?php echo h(finance_money($ln['line_total'])); ?></td>
+                </tr>
+            <?php endforeach; ?>
+            </tbody>
+            <tfoot>
+                <tr>
+                    <th colspan="2">Total</th>
+                    <th class="num"><?php echo h(finance_money($inv['total'])); ?></th>
+                </tr>
+            </tfoot>
+        </table>
+        <p class="fp-words"><strong>Amount in words:</strong> <?php echo h(finance_amount_in_words((float) $inv['total'])); ?></p>
+        <?php
+        finance_print_bank_strip($conn, 'Census collections are held for remittance to National Headquarters.');
+        ?>
+    </section>
+
+    <?php
+    finance_print_signatures([
+        [
+            'label' => 'Issued by',
+            'name' => (string) ($inv['issued_by'] ?? ''),
+            'detail' => $issued,
+        ],
+        [
+            'label' => 'Authorized Census Officer',
+            'name' => (string) ($inv['officer_name_snapshot'] ?? ''),
+            'detail' => (string) ($inv['officer_title_snapshot'] ?? ''),
+        ],
+    ]);
+
+    finance_print_end('Official receipt · Retain with district finance records');
+    $conn->close();
+    if (isset($conn_wdb) && $conn_wdb instanceof mysqli) {
+        $conn_wdb->close();
+    }

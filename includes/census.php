@@ -352,14 +352,72 @@ function census_sync_all_membership_years(mysqli $conn, array &$step): void
     $res->free();
 }
 
-function census_unpaid_scouts(mysqli $conn, int $year, string $scopeSql = '1=1'): array
+/**
+ * Unpaid active scouts for a census year.
+ *
+ * @param array{group_id?:int,section?:string} $filters Optional scout group (wdb_group_id) and section name/filter
+ */
+function census_unpaid_scouts(mysqli $conn, int $year, string $scopeSql = '1=1', array $filters = []): array
 {
     $rows = [];
-    $sql = "SELECT s.sc_Id, s.sc_RegNo, s.sc_firstName, s.sc_lastName, s.sc_Group, s.sc_Section, s.sc_Telephone
-        FROM scout s
-        LEFT JOIN scout_census_payment p ON p.sc_Id = s.sc_Id AND p.census_year = " . (int) $year . "
-        WHERE {$scopeSql} AND COALESCE(s.membership_status,'active')='active' AND s.sc_status=1 AND p.id IS NULL
-        ORDER BY s.sc_Group, s.sc_lastName, s.sc_firstName LIMIT 2000";
+    $where = [
+        $scopeSql,
+        "COALESCE(s.membership_status,'active')='active'",
+        's.sc_status=1',
+        'p.id IS NULL',
+    ];
+    $types = '';
+    $bind = [];
+
+    $groupId = (int) ($filters['group_id'] ?? 0);
+    $groupName = trim((string) ($filters['group_name'] ?? ''));
+    if ($groupId > 0 && column_exists($conn, 'scout', 'wdb_group_id')) {
+        $where[] = 's.wdb_group_id = ?';
+        $types .= 'i';
+        $bind[] = $groupId;
+    } elseif ($groupName !== '') {
+        $where[] = 's.sc_Group = ?';
+        $types .= 's';
+        $bind[] = $groupName;
+    }
+
+    $section = trim((string) ($filters['section'] ?? ''));
+    if ($section !== '' && strcasecmp($section, 'all') !== 0) {
+        $sectionValues = function_exists('scout_section_filter_values')
+            ? scout_section_filter_values($section)
+            : [$section];
+        if ($sectionValues) {
+            $placeholders = implode(',', array_fill(0, count($sectionValues), '?'));
+            $where[] = "s.sc_Section IN ({$placeholders})";
+            foreach ($sectionValues as $sv) {
+                $types .= 's';
+                $bind[] = $sv;
+            }
+        }
+    }
+
+    $sql = 'SELECT s.sc_Id, s.sc_RegNo, s.sc_firstName, s.sc_lastName, s.sc_Group, s.sc_Section, s.sc_Telephone'
+        . (column_exists($conn, 'scout', 'wdb_group_id') ? ', s.wdb_group_id' : '')
+        . ' FROM scout s
+        LEFT JOIN scout_census_payment p ON p.sc_Id = s.sc_Id AND p.census_year = ' . (int) $year . '
+        WHERE ' . implode(' AND ', $where) . '
+        ORDER BY s.sc_Group, s.sc_Section, s.sc_lastName, s.sc_firstName LIMIT 5000';
+
+    if ($types !== '') {
+        $stmt = $conn->prepare($sql);
+        if (!$stmt) {
+            return [];
+        }
+        $stmt->bind_param($types, ...$bind);
+        $stmt->execute();
+        $res = $stmt->get_result();
+        while ($res && ($row = $res->fetch_assoc())) {
+            $rows[] = $row;
+        }
+        $stmt->close();
+        return $rows;
+    }
+
     $res = @$conn->query($sql);
     while ($res && ($row = $res->fetch_assoc())) {
         $rows[] = $row;
@@ -370,7 +428,12 @@ function census_unpaid_scouts(mysqli $conn, int $year, string $scopeSql = '1=1')
     return $rows;
 }
 
-function census_unpaid_leaders(mysqli $conn, mysqli $conn_wdb, int $year): array
+/**
+ * Unpaid active leaders for a census year.
+ *
+ * @param array{group_id?:int} $filters Optional scout_group_id filter
+ */
+function census_unpaid_leaders(mysqli $conn, mysqli $conn_wdb, int $year, array $filters = []): array
 {
     $paid = [];
     $res = @$conn->query('SELECT wdb_leader_id FROM leader_census_payment WHERE census_year=' . (int) $year);
@@ -381,12 +444,16 @@ function census_unpaid_leaders(mysqli $conn, mysqli $conn_wdb, int $year): array
         $res->free();
     }
     $out = [];
+    $groupId = (int) ($filters['group_id'] ?? 0);
     $sql = 'SELECT l.id, l.registration_number, l.scout_group_id, p.full_name, g.name AS group_name
         FROM leaders l
         LEFT JOIN people p ON p.id = l.person_id
         LEFT JOIN scout_groups g ON g.id = l.scout_group_id
-        WHERE l.is_active = 1
-        ORDER BY g.name, p.full_name LIMIT 3000';
+        WHERE l.is_active = 1';
+    if ($groupId > 0) {
+        $sql .= ' AND l.scout_group_id = ' . $groupId;
+    }
+    $sql .= ' ORDER BY g.name, p.full_name LIMIT 5000';
     $r = @$conn_wdb->query($sql);
     while ($r && ($row = $r->fetch_assoc())) {
         $id = (int) $row['id'];
@@ -419,7 +486,7 @@ function census_scout_payment_history(mysqli $conn, int $scId): array
 /** Canonical header row for bulk census CSV import/export. */
 function census_bulk_csv_headers(): array
 {
-    return ['member_type', 'register_no', 'census_year', 'paid_date', 'name', 'group_name'];
+    return ['member_type', 'register_no', 'census_year', 'paid_date', 'name', 'group_name', 'section'];
 }
 
 /**
@@ -449,6 +516,8 @@ function census_bulk_csv_normalize_header(string $raw): string
         'group_name' => 'group_name',
         'group' => 'group_name',
         'scout_group' => 'group_name',
+        'section' => 'section',
+        'sc_section' => 'section',
     ];
     return $aliases[$h] ?? $h;
 }
@@ -514,6 +583,7 @@ function census_parse_bulk_csv(string $path): array
             'paid_date' => '',
             'name' => '',
             'group_name' => '',
+            'section' => '',
             '_line' => (string) $lineNo,
         ];
         foreach ($map as $i => $key) {
