@@ -7,7 +7,7 @@
 **Version:** 1.6  
 **Date:** 3 December 2026  
 
-This document describes what the Scout Data Portal must do. The companion build contract is `spec.md`. Schema updates for youth data are applied manually with `sql/kalutar1_info.sql`. The Warrant DB shape used for read-only binds is documented in `sql/Leaders_schema.sql` (reference copy of `kalutar1_wdb`). The live Scout Leaders / Warrant application on `adm.kalutarascouts.lk` (`kalutar1_wdb`, files in `public_html/adm.kalutarascouts.lk`) is a **read-only bind** for this product. The only exception is the warrant photo write-back in FR-47, which needs an owner decision (see §5.11).
+This document describes what the Scout Data Portal must do. The companion build contract is `docs/spec.md`. Schema updates for youth data are applied manually with `sql/kalutar1_info.sql`. The Warrant DB shape used for read-only binds is documented in `sql/Leaders_schema.sql` (reference copy of `kalutar1_wdb`). The live Scout Leaders / Warrant application on `adm.kalutarascouts.lk` (`kalutar1_wdb`, files in `public_html/adm.kalutarascouts.lk`) is a **read-only bind** for this product. The only exception is the warrant photo write-back in FR-47, which needs an owner decision (see §5.11).
 
 ## 1. Purpose
 
@@ -137,7 +137,7 @@ The WDB role sets whether district-level staff can write. What a person can see,
 
 ### 5.2 Scout (youth) access
 
-- **FR-8.** A scout signs in with registration number (`sc_RegNo`) and an access PIN issued by staff. The UI does not advertise PIN length. A scout who has no PIN or has forgotten it is told to ask their scout leader to contact ADC Admin; a scout cannot reset a PIN.
+- **FR-8.** A scout signs in with registration number (`sc_RegNo` or, when set, `OLD_Reg_No`) and an access PIN issued by staff. The session always uses the current `sc_RegNo`. The UI does not advertise PIN length. A scout who has no PIN or has forgotten it is told to ask their scout leader to contact ADC Admin; a scout cannot reset a PIN.
 - **FR-9.** The PIN is stored hashed (or encrypted with a documented scheme). Plain PIN is shown to staff **once** at issue/reset time.
 - **FR-10.** After scout sign-in, the session may open only that scout’s profile/report (and own attendance). Staff routes are blocked.
 - **FR-11.** Failed PIN attempts are rate-limited by IP and registration number.
@@ -244,6 +244,7 @@ The Warrant site is at `public_html/adm.kalutarascouts.lk`, a sibling of this po
 
 - **FR-51.** Only administrators can run System integrity from the staff sidebar. The run is protected by CSRF and Turnstile and is recorded in the activity log.
 - **FR-52.** The run fills **blank** values only, from data the portal already holds (for example award and proficiency ages from the completion date and birthday, group links from a unique group name or the register number, section and other parent ids, examiner details from the live warrant leader, and event nights). It never overwrites a filled value and never deletes a row. It does not change PIN, consent, staff notes, blood group, allergies, NIC, investiture, or pathway step numbers.
+- **FR-52a.** Registration numbers that do not match `District/Group/Serial/Year/Section/Gender` are converted to that format. The previous value is stored in `scout.OLD_Reg_No` and linked child rows that key on `sc_RegNo` are rekeyed. Numbers that already match the pattern are left unchanged (`OLD_Reg_No` stays null). New serials for converted rows are assigned in seniority order (join date, then date of birth, then name), starting after the highest existing correct serial.
 - **FR-52a.** The same run archives an **active** scout who has passed the age ceiling: 18 completed years for Supipi, Singithi, Cub and Scout (Junior and Senior), and 26 completed years for Rover. The membership becomes `aged_out`, `sc_status` becomes 0, and `archived_at` is set. Scouts already inactive, transferred, aged out or left are not changed. A scout still inside that ceiling but outside the section’s own age band is listed, not archived. The same rule is in `sql/archive_over_age.sql`. An administrator can archive or restore any scout at any time from the scout profile (Membership status).
 - **FR-53.** When a guardian or contact phone is blank, the default is `000000000`. When an address is blank, the default is `TO BE CONFIRMED`. Names and addresses written by the run are uppercase (FR-15a). Ambiguous matches are reported and not guessed.
 - **FR-54.** The page reports the number of rows changed, and lists the notes per step. At most 25 notes are shown per step, and the full total is stated.
@@ -369,8 +370,8 @@ Obsolete local tables (`users`, `sc_master`, `sc_grouplist`, leader qualificatio
 
 | Document | Role |
 | --- | --- |
-| `SRS.md` (this file) | Requirements — what the portal must do |
-| `spec.md` | Build contract — architecture, schema shape, phases, theme |
+| `docs/SRS.md` (this file) | Requirements — what the portal must do |
+| `docs/spec.md` | Build contract — architecture, schema shape, phases, theme |
 | `sql/kalutar1_info.sql` | Manual schema update for `kalutar1_info` only |
 | `sql/Leaders_schema.sql` | Reference copy of Warrant DB (`kalutar1_wdb`) tables for read-bind mapping |
 | `Kalutara_Scout_Warrant_DB/Docs/SRS.md` | Requirements for the Leaders / Warrant app |

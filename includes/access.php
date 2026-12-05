@@ -12,12 +12,14 @@
  *
  * The level is worked out from the Warrant/Leaders database (kalutar1_wdb), matched by the staff
  * member's email address:
- *   - WDB administrators are always `district`.
+ *   - WDB administrators are always `district` and see every scout. A section or group on their
+ *     own warrant / leader record is ignored for filtering.
  *   - a current district appointment (district_posts) or a district-level warrant post -> `district`
  *   - a district post or warrant post named "Badge Secretary" -> `badge_secretary`
  *   - an active leader record -> `leader` (group = leader/warrant scout group, section = leader section)
  * An administrator can override this per staff account in Staff access (portal_staff_access, in
- * kalutar1_info). That table is portal data; kalutar1_wdb is only ever read.
+ * kalutar1_info). That table is portal data; kalutar1_wdb is only ever read. An override cannot
+ * lower a WDB administrator.
  */
 
 const ACCESS_DISTRICT = 'district';
@@ -223,6 +225,21 @@ function access_fetch_override(mysqli $conn, int $userId): ?array
 }
 
 /**
+ * Drop group / section scope from a district-level result so a warrant section never filters data.
+ *
+ * @param array<string,mixed> $result
+ * @return array<string,mixed>
+ */
+function access_clear_leader_scope(array $result): array
+{
+    $result['group_ids'] = [];
+    $result['group_names'] = [];
+    $result['section_code'] = '';
+    $result['section_name'] = '';
+    return $result;
+}
+
+/**
  * Work out the effective access of a staff account.
  *
  * @return array{level:string,source:string,leader_id:int,group_ids:list<int>,group_names:list<string>,section_code:string,section_name:string,posts:list<string>,computed_at:int}
@@ -233,9 +250,10 @@ function resolve_staff_access(mysqli $conn, mysqli $conn_wdb, int $userId, strin
     $result = $found + ['source' => 'wdb', 'computed_at' => time()];
 
     if (role_is_admin($role)) {
+        // Administrators always see the whole district. Ignore group/section on their leader record.
         $result['level'] = ACCESS_DISTRICT;
         $result['source'] = 'administrator';
-        return $result;
+        return access_clear_leader_scope($result);
     }
 
     $override = access_fetch_override($conn, $userId);
@@ -244,6 +262,9 @@ function resolve_staff_access(mysqli $conn, mysqli $conn_wdb, int $userId, strin
         if (isset(access_level_labels()[$level])) {
             $result['level'] = $level;
             $result['source'] = 'override';
+            if ($level === ACCESS_DISTRICT || $level === ACCESS_BADGE_SECRETARY) {
+                return access_clear_leader_scope($result);
+            }
             $gid = (int) ($override['wdb_group_id'] ?? 0);
             if ($gid > 0) {
                 $result['group_ids'] = [$gid];
@@ -260,6 +281,11 @@ function resolve_staff_access(mysqli $conn, mysqli $conn_wdb, int $userId, strin
             }
         }
     }
+
+    // District officials (from warrant posts) also ignore any section on a group warrant.
+    if (($result['level'] ?? '') === ACCESS_DISTRICT || ($result['level'] ?? '') === ACCESS_BADGE_SECRETARY) {
+        return access_clear_leader_scope($result);
+    }
     return $result;
 }
 
@@ -275,24 +301,31 @@ function staff_access_refresh(): array
             'section_code' => '', 'section_name' => '', 'posts' => [], 'computed_at' => time()];
     }
     if ($nicLogin) {
-        // NIC + PIN sign-in: the person is known, never an administrator. An override saved for the
-        // staff account with the same email address still applies.
+        // NIC + PIN sign-in: match a staff account by email when there is one, so a WDB
+        // administrator who also holds a section warrant still gets full district access.
         $personId = (int) $_SESSION['person_id'];
         $email = trim((string) ($_SESSION['staff_email'] ?? ''));
         $overrideUser = 0;
+        $linkedRole = 'viewer';
         if ($email !== '') {
-            $ustmt = @$conn_wdb->prepare('SELECT id FROM users WHERE LOWER(email) = LOWER(?) ORDER BY is_active DESC LIMIT 1');
+            $ustmt = @$conn_wdb->prepare('SELECT id, role FROM users WHERE LOWER(email) = LOWER(?) ORDER BY is_active DESC LIMIT 1');
             if ($ustmt) {
                 $ustmt->bind_param('s', $email);
                 $ustmt->execute();
-                $ustmt->bind_result($uid);
+                $ustmt->bind_result($uid, $urow);
                 if ($ustmt->fetch()) {
                     $overrideUser = (int) $uid;
+                    $linkedRole = normalize_user_role((string) $urow);
+                    if (role_is_admin($linkedRole)) {
+                        $_SESSION['user_role'] = 'administrator';
+                    } elseif (in_array($linkedRole, ['operator', 'viewer'], true)) {
+                        $_SESSION['user_role'] = $linkedRole;
+                    }
                 }
                 $ustmt->close();
             }
         }
-        $access = resolve_staff_access($conn, $conn_wdb, $overrideUser, 'viewer', $email, $personId);
+        $access = resolve_staff_access($conn, $conn_wdb, $overrideUser, $linkedRole, $email, $personId);
         $_SESSION['staff_access'] = $access;
         return $access;
     }
@@ -325,31 +358,38 @@ function access_level(): string
     return (string) staff_access()['level'];
 }
 
+/** True when the signed-in WDB role is administrator (full district, no section filter). */
+function access_is_portal_admin(): bool
+{
+    return function_exists('role_is_admin') && role_is_admin(app_role());
+}
+
 function access_is_district(): bool
 {
-    return access_level() === ACCESS_DISTRICT;
+    return access_is_portal_admin() || access_level() === ACCESS_DISTRICT;
 }
 
 function access_is_badge_secretary(): bool
 {
-    return access_level() === ACCESS_BADGE_SECRETARY;
+    return !access_is_portal_admin() && access_level() === ACCESS_BADGE_SECRETARY;
 }
 
 function access_is_leader(): bool
 {
-    return access_level() === ACCESS_LEADER;
+    return !access_is_portal_admin() && access_level() === ACCESS_LEADER;
 }
 
-/** District officials and the Badge Secretary see every scout. */
+/** Administrators, district officials and the Badge Secretary see every scout (no section filter). */
 function access_sees_all_scouts(): bool
 {
-    return in_array(access_level(), [ACCESS_DISTRICT, ACCESS_BADGE_SECRETARY], true);
+    return access_is_portal_admin()
+        || in_array(access_level(), [ACCESS_DISTRICT, ACCESS_BADGE_SECRETARY], true);
 }
 
 /** Register / edit scouts, issue PINs, manage catalogue, examiners and events: district level with a write role. */
 function access_can_manage(): bool
 {
-    return access_is_district() && role_can_write(app_role());
+    return access_is_district() && (access_is_portal_admin() || role_can_write(app_role()));
 }
 
 /** Record or change awards and proficiencies: Badge Secretary, or district level with a write role. */
@@ -422,10 +462,12 @@ function access_scout_scope_sql(string $alias = '', bool $withSection = true): s
 {
     global $conn;
     $a = $alias !== '' ? rtrim($alias, '.') . '.' : '';
-    $acc = staff_access();
-    if (in_array($acc['level'], [ACCESS_DISTRICT, ACCESS_BADGE_SECRETARY], true)) {
+    // Administrators and district / Badge Secretary accounts always see every scout.
+    // A section on the admin's own warrant must never restrict the dashboard or lists.
+    if (access_sees_all_scouts()) {
         return '1=1';
     }
+    $acc = staff_access();
     if ($acc['level'] !== ACCESS_LEADER || !($conn instanceof mysqli)) {
         return '0=1';
     }
@@ -494,19 +536,18 @@ function access_reg_in_scope(mysqli $conn, string $reg, bool $withSection = true
 /** Short description of what the signed-in person can see, for banners. */
 function access_scope_description(): string
 {
-    $acc = staff_access();
-    switch ($acc['level']) {
-        case ACCESS_DISTRICT:
-            return 'All scouts in the district';
-        case ACCESS_BADGE_SECRETARY:
-            return 'All scouts (progress, proficiency and awards)';
-        case ACCESS_LEADER:
-            $group = $acc['group_names'] ? implode(', ', $acc['group_names']) : 'your scout group';
-            $section = $acc['section_name'] !== '' ? $acc['section_name'] : '';
-            return $group . ($section !== '' ? ' · ' . $section . ' section' : '');
-        default:
-            return 'No scout data';
+    if (access_sees_all_scouts()) {
+        return access_is_badge_secretary()
+            ? 'All scouts (progress, proficiency and awards)'
+            : 'All scouts in the district';
     }
+    $acc = staff_access();
+    if ($acc['level'] === ACCESS_LEADER) {
+        $group = $acc['group_names'] ? implode(', ', $acc['group_names']) : 'your scout group';
+        $section = $acc['section_name'] !== '' ? $acc['section_name'] : '';
+        return $group . ($section !== '' ? ' · ' . $section . ' section' : '');
+    }
+    return 'No scout data';
 }
 
 /* ---------- Page guards ---------- */

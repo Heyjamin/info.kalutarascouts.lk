@@ -1,0 +1,1003 @@
+<?php
+/**
+ * District finance: accounts, invoices, cash/bank, vouchers, withdrawals, NHQ, reconciliation.
+ */
+
+function ensure_finance_schema(mysqli $conn): void
+{
+    static $done = false;
+    if ($done) {
+        return;
+    }
+    $done = true;
+    $sqlFile = __DIR__ . '/../sql/census_finance.sql';
+    if (!is_readable($sqlFile)) {
+        return;
+    }
+    // Create tables via individual statements if missing (avoid USE/multi issues).
+    $tables = [
+        'census_fee', 'census_fee_history', 'census_collection_period', 'finance_invoice',
+        'finance_invoice_line', 'scout_census_payment', 'leader_census_payment', 'finance_account',
+        'finance_fy', 'finance_ledger_entry', 'finance_bank_transfer', 'finance_withdrawal',
+        'finance_payment_voucher', 'census_nhq_remittance', 'finance_bank_reconciliation',
+        'finance_bank_reconciliation_line', 'finance_staff_capability', 'finance_audit_log',
+    ];
+    $missing = false;
+    foreach ($tables as $t) {
+        if (!table_exists($conn, $t)) {
+            $missing = true;
+            break;
+        }
+    }
+    if ($missing) {
+        $raw = file_get_contents($sqlFile);
+        $raw = preg_replace('/^USE\s+`?[^`;]+`?\s*;/mi', '', $raw);
+        foreach (preg_split('/;\s*\n/', $raw) as $stmt) {
+            $stmt = trim($stmt);
+            if ($stmt === '' || str_starts_with($stmt, '--')) {
+                continue;
+            }
+            @$conn->query($stmt);
+        }
+    }
+    // Seed accounts / settings if empty.
+    @$conn->query("INSERT IGNORE INTO finance_account (code, name, account_kind, current_balance, is_active) VALUES
+        ('cash_on_hand','Cash on hand','asset',0,1),
+        ('bank','District scout bank','asset',0,1),
+        ('due_to_nhq','Due to NHQ (census)','liability',0,1)");
+    foreach ([
+        'finance_fy_end_month' => '12',
+        'finance_census_officer_title' => 'Authorized Census Officer',
+        'finance_bank_account_name' => 'Kalutara District Scout Association',
+        'finance_nhq_payee_name' => 'National Headquarters — Sri Lanka Scout Association',
+        'finance_undeposited_warn_days' => '3',
+        'finance_retention_note' => 'Retain finance records for at least 7 years for audit.',
+    ] as $k => $v) {
+        finance_setting_set($conn, $k, $v, 'system', false);
+    }
+    if (finance_setting($conn, 'census_year') === '') {
+        finance_setting_set($conn, 'census_year', (string) (int) date('Y'), 'system', true);
+    }
+}
+
+function table_exists(mysqli $conn, string $table): bool
+{
+    static $cache = [];
+    if (isset($cache[$table])) {
+        return $cache[$table];
+    }
+    $t = $conn->real_escape_string($table);
+    $res = @$conn->query("SHOW TABLES LIKE '{$t}'");
+    $cache[$table] = $res && $res->num_rows > 0;
+    if ($res) {
+        $res->free();
+    }
+    return $cache[$table];
+}
+
+function finance_setting(mysqli $conn, string $key, string $default = ''): string
+{
+    if (!column_exists($conn, 'info_settings', 'setting_key')) {
+        return $default;
+    }
+    $stmt = $conn->prepare('SELECT setting_value FROM info_settings WHERE setting_key = ? LIMIT 1');
+    if (!$stmt) {
+        return $default;
+    }
+    $stmt->bind_param('s', $key);
+    $stmt->execute();
+    $stmt->bind_result($val);
+    $ok = $stmt->fetch();
+    $stmt->close();
+    if (!$ok || $val === null || $val === '') {
+        return $default;
+    }
+    return (string) $val;
+}
+
+function finance_setting_set(mysqli $conn, string $key, string $value, string $by = '', bool $overwrite = true): void
+{
+    if (!column_exists($conn, 'info_settings', 'setting_key')) {
+        return;
+    }
+    if (!$overwrite && finance_setting($conn, $key, '') !== '') {
+        return;
+    }
+    $stmt = $conn->prepare('INSERT INTO info_settings (setting_key, setting_value, updated_by) VALUES (?,?,?)
+        ON DUPLICATE KEY UPDATE setting_value = VALUES(setting_value), updated_by = VALUES(updated_by)');
+    if ($stmt) {
+        $stmt->bind_param('sss', $key, $value, $by);
+        $stmt->execute();
+        $stmt->close();
+    }
+}
+
+function finance_money($amount): string
+{
+    return number_format((float) $amount, 2, '.', ',');
+}
+
+function finance_amount_in_words(float $amount): string
+{
+    $amount = round($amount, 2);
+    $rupees = (int) floor($amount);
+    $cents = (int) round(($amount - $rupees) * 100);
+    $words = finance_int_to_words($rupees) . ' Rupees';
+    if ($cents > 0) {
+        $words .= ' and ' . finance_int_to_words($cents) . ' Cents';
+    }
+    return $words . ' Only';
+}
+
+function finance_int_to_words(int $n): string
+{
+    if ($n === 0) {
+        return 'Zero';
+    }
+    $ones = ['', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine', 'Ten', 'Eleven', 'Twelve', 'Thirteen', 'Fourteen', 'Fifteen', 'Sixteen', 'Seventeen', 'Eighteen', 'Nineteen'];
+    $tens = ['', '', 'Twenty', 'Thirty', 'Forty', 'Fifty', 'Sixty', 'Seventy', 'Eighty', 'Ninety'];
+    $out = '';
+    $scales = [[10000000, 'Crore'], [100000, 'Lakh'], [1000, 'Thousand'], [100, 'Hundred']];
+    foreach ($scales as [$div, $label]) {
+        if ($n >= $div) {
+            $q = intdiv($n, $div);
+            $n %= $div;
+            $out .= finance_int_to_words($q) . ' ' . $label . ' ';
+        }
+    }
+    if ($n >= 20) {
+        $out .= $tens[intdiv($n, 10)] . ($n % 10 ? ' ' . $ones[$n % 10] : '');
+    } elseif ($n > 0) {
+        $out .= $ones[$n];
+    }
+    return trim(preg_replace('/\s+/', ' ', $out));
+}
+
+function finance_actor(): string
+{
+    if (function_exists('current_username')) {
+        $u = current_username();
+        if ($u !== '') {
+            return $u;
+        }
+    }
+    return (string) ($_SESSION['username'] ?? $_SESSION['full_name'] ?? 'staff');
+}
+
+function finance_wdb_user_id(): int
+{
+    return (int) ($_SESSION['user_id'] ?? $_SESSION['wdb_user_id'] ?? 0);
+}
+
+function finance_audit(mysqli $conn, string $action, ?string $refType = null, ?int $refId = null, $detail = null): void
+{
+    if (!table_exists($conn, 'finance_audit_log')) {
+        return;
+    }
+    $actor = finance_actor();
+    $json = $detail === null ? null : json_encode($detail, JSON_UNESCAPED_UNICODE);
+    $stmt = $conn->prepare('INSERT INTO finance_audit_log (actor, action, ref_type, ref_id, detail_json) VALUES (?,?,?,?,?)');
+    if ($stmt) {
+        $stmt->bind_param('sssis', $actor, $action, $refType, $refId, $json);
+        $stmt->execute();
+        $stmt->close();
+    }
+}
+
+function finance_capability(mysqli $conn, int $userId = 0): array
+{
+    ensure_finance_schema($conn);
+    $caps = ['collector' => false, 'authorizer' => false, 'dc_approver' => false, 'reconciler' => false];
+    if (function_exists('role_is_admin') && role_is_admin(app_role())) {
+        return ['collector' => true, 'authorizer' => true, 'dc_approver' => true, 'reconciler' => true, 'is_admin' => true];
+    }
+    $uid = $userId > 0 ? $userId : finance_wdb_user_id();
+    if ($uid > 0 && table_exists($conn, 'finance_staff_capability')) {
+        $stmt = $conn->prepare('SELECT collector, authorizer, dc_approver, reconciler FROM finance_staff_capability WHERE wdb_user_id = ? LIMIT 1');
+        if ($stmt) {
+            $stmt->bind_param('i', $uid);
+            $stmt->execute();
+            $res = $stmt->get_result();
+            if ($row = $res->fetch_assoc()) {
+                $caps['collector'] = (int) $row['collector'] === 1;
+                $caps['authorizer'] = (int) $row['authorizer'] === 1;
+                $caps['dc_approver'] = (int) $row['dc_approver'] === 1;
+                $caps['reconciler'] = (int) $row['reconciler'] === 1;
+            }
+            $stmt->close();
+        }
+    }
+    // Operators default to collector if no row.
+    if (!$caps['collector'] && function_exists('normalize_user_role') && normalize_user_role(app_role()) === 'operator') {
+        $caps['collector'] = true;
+    }
+    $caps['is_admin'] = false;
+    return $caps;
+}
+
+function finance_can_collect(mysqli $conn): bool
+{
+    $c = finance_capability($conn);
+    return !empty($c['collector']) || !empty($c['is_admin']);
+}
+
+function finance_can_authorize(mysqli $conn): bool
+{
+    $c = finance_capability($conn);
+    return !empty($c['authorizer']) || !empty($c['is_admin']);
+}
+
+function finance_can_dc_approve(mysqli $conn): bool
+{
+    $c = finance_capability($conn);
+    return !empty($c['dc_approver']) || !empty($c['is_admin']);
+}
+
+function finance_can_reconcile(mysqli $conn): bool
+{
+    $c = finance_capability($conn);
+    return !empty($c['reconciler']) || !empty($c['is_admin']);
+}
+
+function finance_can_view(mysqli $conn): bool
+{
+    $c = finance_capability($conn);
+    return !empty($c['collector']) || !empty($c['authorizer']) || !empty($c['dc_approver']) || !empty($c['reconciler']) || !empty($c['is_admin']);
+}
+
+function require_finance_view(mysqli $conn): void
+{
+    require_staff();
+    ensure_finance_schema($conn);
+    if (!finance_can_view($conn) && !(function_exists('role_is_admin') && role_is_admin(app_role()))) {
+        header('Location: /pages/unauthorized.php');
+        exit();
+    }
+}
+
+function require_finance_collect(mysqli $conn): void
+{
+    require_finance_view($conn);
+    if (!finance_can_collect($conn)) {
+        header('Location: /pages/unauthorized.php');
+        exit();
+    }
+}
+
+function finance_fy_end_month(mysqli $conn): int
+{
+    $m = (int) finance_setting($conn, 'finance_fy_end_month', '12');
+    return max(1, min(12, $m));
+}
+
+/** FY label = calendar year of the closing month containing $date. */
+function finance_fy_label_for_date(mysqli $conn, string $date): string
+{
+    $ts = strtotime($date) ?: time();
+    $y = (int) date('Y', $ts);
+    $m = (int) date('n', $ts);
+    $end = finance_fy_end_month($conn);
+    if ($end === 12) {
+        return (string) $y;
+    }
+    // FY ending in month $end of year Y runs from (end+1 of Y-1) to end of Y.
+    if ($m > $end) {
+        return (string) ($y + 1);
+    }
+    return (string) $y;
+}
+
+function finance_fy_dates(mysqli $conn, string $fyLabel): array
+{
+    $y = (int) $fyLabel;
+    $endM = finance_fy_end_month($conn);
+    if ($endM === 12) {
+        return ['start' => sprintf('%04d-01-01', $y), 'end' => sprintf('%04d-12-31', $y)];
+    }
+    $startY = $y - 1;
+    $startM = $endM + 1;
+    $start = sprintf('%04d-%02d-01', $startY, $startM);
+    $end = date('Y-m-t', strtotime(sprintf('%04d-%02d-01', $y, $endM)));
+    return ['start' => $start, 'end' => $end];
+}
+
+function finance_ensure_fy(mysqli $conn, string $fyLabel): void
+{
+    ensure_finance_schema($conn);
+    $dates = finance_fy_dates($conn, $fyLabel);
+    $stmt = $conn->prepare('INSERT IGNORE INTO finance_fy (fy_label, start_date, end_date, status) VALUES (?,?,?,\'open\')');
+    if ($stmt) {
+        $stmt->bind_param('sss', $fyLabel, $dates['start'], $dates['end']);
+        $stmt->execute();
+        $stmt->close();
+    }
+}
+
+function finance_account_balance(mysqli $conn, string $code): float
+{
+    ensure_finance_schema($conn);
+    $stmt = $conn->prepare('SELECT current_balance FROM finance_account WHERE code = ? LIMIT 1');
+    if (!$stmt) {
+        return 0.0;
+    }
+    $stmt->bind_param('s', $code);
+    $stmt->execute();
+    $stmt->bind_result($bal);
+    $ok = $stmt->fetch();
+    $stmt->close();
+    return $ok ? (float) $bal : 0.0;
+}
+
+function finance_balances(mysqli $conn): array
+{
+    return [
+        'cash_on_hand' => finance_account_balance($conn, 'cash_on_hand'),
+        'bank' => finance_account_balance($conn, 'bank'),
+        'due_to_nhq' => finance_account_balance($conn, 'due_to_nhq'),
+    ];
+}
+
+function finance_unrestricted_headroom(mysqli $conn): float
+{
+    $b = finance_balances($conn);
+    return max(0.0, $b['bank'] - $b['due_to_nhq']);
+}
+
+function finance_next_doc_no(mysqli $conn, string $prefix, string $table, string $column): string
+{
+    $year = date('Y');
+    $like = $prefix . '-' . $year . '-%';
+    $sql = "SELECT {$column} FROM {$table} WHERE {$column} LIKE ? ORDER BY {$column} DESC LIMIT 1";
+    $stmt = $conn->prepare($sql);
+    $seq = 1;
+    if ($stmt) {
+        $stmt->bind_param('s', $like);
+        $stmt->execute();
+        $stmt->bind_result($last);
+        if ($stmt->fetch() && preg_match('/-(\d+)$/', (string) $last, $m)) {
+            $seq = (int) $m[1] + 1;
+        }
+        $stmt->close();
+    }
+    return sprintf('%s-%s-%05d', $prefix, $year, $seq);
+}
+
+/**
+ * Post to one account and update cached balance. Returns entry id or 0.
+ * Liability due_to_nhq: direction 'in' increases amount owed; 'out' decreases.
+ */
+function finance_ledger_post(
+    mysqli $conn,
+    string $account,
+    string $direction,
+    float $amount,
+    string $entryType,
+    string $description,
+    string $entryDate,
+    ?string $refType = null,
+    ?int $refId = null,
+    ?int $reversesId = null
+): int {
+    ensure_finance_schema($conn);
+    $amount = round($amount, 2);
+    if ($amount <= 0) {
+        return 0;
+    }
+    $fy = finance_fy_label_for_date($conn, $entryDate);
+    finance_ensure_fy($conn, $fy);
+    $bal = finance_account_balance($conn, $account);
+    if ($direction === 'in') {
+        $bal += $amount;
+    } else {
+        $bal -= $amount;
+    }
+    $entryNo = finance_next_doc_no($conn, 'KS-LE', 'finance_ledger_entry', 'entry_no');
+    $by = finance_actor();
+    $stmt = $conn->prepare('INSERT INTO finance_ledger_entry
+        (entry_no, entry_date, fy_label, account_code, direction, amount, balance_after, entry_type, ref_type, ref_id, reverses_entry_id, description, recorded_by)
+        VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)');
+    if (!$stmt) {
+        return 0;
+    }
+    $stmt->bind_param(
+        'sssssddssisis',
+        $entryNo,
+        $entryDate,
+        $fy,
+        $account,
+        $direction,
+        $amount,
+        $bal,
+        $entryType,
+        $refType,
+        $refId,
+        $reversesId,
+        $description,
+        $by
+    );
+    if (!$stmt->execute()) {
+        $stmt->close();
+        return 0;
+    }
+    $id = (int) $stmt->insert_id;
+    $stmt->close();
+    $upd = $conn->prepare('UPDATE finance_account SET current_balance = ? WHERE code = ?');
+    if ($upd) {
+        $upd->bind_param('ds', $bal, $account);
+        $upd->execute();
+        $upd->close();
+    }
+    return $id;
+}
+
+function finance_deposit_to_bank(mysqli $conn, float $amount, string $date, string $description): array
+{
+    ensure_finance_schema($conn);
+    $amount = round($amount, 2);
+    $cash = finance_account_balance($conn, 'cash_on_hand');
+    if ($amount <= 0) {
+        return ['ok' => false, 'error' => 'Enter a positive amount.'];
+    }
+    if ($amount > $cash + 0.0001) {
+        return ['ok' => false, 'error' => 'Not enough cash on hand (Rs. ' . finance_money($cash) . ').'];
+    }
+    $description = trim($description);
+    if ($description === '') {
+        return ['ok' => false, 'error' => 'Enter the purpose of this bank deposit.'];
+    }
+    $conn->begin_transaction();
+    $cashId = finance_ledger_post($conn, 'cash_on_hand', 'out', $amount, 'bank_deposit', $description, $date, 'bank_transfer', null);
+    $bankId = finance_ledger_post($conn, 'bank', 'in', $amount, 'bank_deposit', $description, $date, 'bank_transfer', null);
+    if ($cashId <= 0 || $bankId <= 0) {
+        $conn->rollback();
+        return ['ok' => false, 'error' => 'Could not post the deposit.'];
+    }
+    $by = finance_actor();
+    $stmt = $conn->prepare('INSERT INTO finance_bank_transfer (transfer_date, amount, description, cash_entry_id, bank_entry_id, recorded_by) VALUES (?,?,?,?,?,?)');
+    if (!$stmt) {
+        $conn->rollback();
+        return ['ok' => false, 'error' => 'Could not save the deposit.'];
+    }
+    $stmt->bind_param('sdsiis', $date, $amount, $description, $cashId, $bankId, $by);
+    if (!$stmt->execute()) {
+        $stmt->close();
+        $conn->rollback();
+        return ['ok' => false, 'error' => 'Could not save the deposit.'];
+    }
+    $tid = (int) $stmt->insert_id;
+    $stmt->close();
+    $conn->query('UPDATE finance_ledger_entry SET ref_id = ' . (int) $tid . ' WHERE id IN (' . (int) $cashId . ',' . (int) $bankId . ')');
+    $conn->commit();
+    finance_audit($conn, 'bank.deposit', 'bank_transfer', $tid, ['amount' => $amount, 'description' => $description]);
+    return ['ok' => true, 'id' => $tid];
+}
+
+function finance_request_withdrawal(
+    mysqli $conn,
+    float $amount,
+    string $date,
+    string $description,
+    string $purposeType,
+    ?int $censusYear = null
+): array {
+    ensure_finance_schema($conn);
+    $amount = round($amount, 2);
+    $description = trim($description);
+    if ($amount <= 0) {
+        return ['ok' => false, 'error' => 'Enter a positive amount.'];
+    }
+    if ($description === '') {
+        return ['ok' => false, 'error' => 'Enter the purpose of this payment.'];
+    }
+    if (!in_array($purposeType, ['general', 'nhq_census', 'other_payment'], true)) {
+        return ['ok' => false, 'error' => 'Invalid purpose type.'];
+    }
+    if ($purposeType === 'nhq_census') {
+        if ($censusYear === null || $censusYear < 1900) {
+            return ['ok' => false, 'error' => 'Choose the census year for the NHQ remittance.'];
+        }
+        if (function_exists('census_collection_status') && census_collection_status($conn, $censusYear) !== 'finished') {
+            return ['ok' => false, 'error' => 'NHQ remittance is allowed only after census collection for that year is finished.'];
+        }
+        $outstanding = function_exists('census_nhq_outstanding') ? census_nhq_outstanding($conn, $censusYear) : 0.0;
+        if ($amount > $outstanding + 0.0001) {
+            return ['ok' => false, 'error' => 'Amount exceeds outstanding due to NHQ for ' . $censusYear . ' (Rs. ' . finance_money($outstanding) . ').'];
+        }
+    } else {
+        $headroom = finance_unrestricted_headroom($conn);
+        $bank = finance_account_balance($conn, 'bank');
+        if ($amount > $bank + 0.0001) {
+            return ['ok' => false, 'error' => 'Not enough bank balance.'];
+        }
+        if ($amount > $headroom + 0.0001) {
+            return ['ok' => false, 'error' => 'This would use funds reserved as Due to NHQ. Unrestricted headroom is Rs. ' . finance_money($headroom) . '.'];
+        }
+        $censusYear = null;
+    }
+    $by = finance_actor();
+    $stmt = $conn->prepare('INSERT INTO finance_withdrawal
+        (request_date, amount, description, purpose_type, census_year, status, requested_by)
+        VALUES (?,?,?,?,?,\'pending_auth\',?)');
+    if (!$stmt) {
+        return ['ok' => false, 'error' => 'Could not create the request.'];
+    }
+    $stmt->bind_param('sdssis', $date, $amount, $description, $purposeType, $censusYear, $by);
+    if (!$stmt->execute()) {
+        $stmt->close();
+        return ['ok' => false, 'error' => 'Could not create the request.'];
+    }
+    $id = (int) $stmt->insert_id;
+    $stmt->close();
+    finance_audit($conn, 'withdrawal.request', 'withdrawal', $id, ['amount' => $amount, 'purpose' => $purposeType]);
+    return ['ok' => true, 'id' => $id];
+}
+
+function finance_authorize_withdrawal(mysqli $conn, int $id): array
+{
+    $row = finance_withdrawal_get($conn, $id);
+    if (!$row) {
+        return ['ok' => false, 'error' => 'Withdrawal not found.'];
+    }
+    if ($row['status'] !== 'pending_auth') {
+        return ['ok' => false, 'error' => 'This request is not waiting for authorization.'];
+    }
+    if (strcasecmp((string) $row['requested_by'], finance_actor()) === 0 && !(function_exists('role_is_admin') && role_is_admin(app_role()))) {
+        return ['ok' => false, 'error' => 'You cannot authorize your own request.'];
+    }
+    $by = finance_actor();
+    $label = 'Authorizer';
+    $stmt = $conn->prepare('UPDATE finance_withdrawal SET status=\'authorized\', authorized_by=?, authorized_at=NOW(), authorizer_role_label=? WHERE id=? AND status=\'pending_auth\'');
+    $stmt->bind_param('ssi', $by, $label, $id);
+    $stmt->execute();
+    $ok = $stmt->affected_rows > 0;
+    $stmt->close();
+    if (!$ok) {
+        return ['ok' => false, 'error' => 'Could not authorize.'];
+    }
+    // Move to pending_dc
+    $conn->query('UPDATE finance_withdrawal SET status=\'pending_dc\' WHERE id=' . (int) $id);
+    finance_audit($conn, 'withdrawal.authorize', 'withdrawal', $id, null);
+    return ['ok' => true];
+}
+
+function finance_reject_withdrawal(mysqli $conn, int $id, string $reason): array
+{
+    $row = finance_withdrawal_get($conn, $id);
+    if (!$row) {
+        return ['ok' => false, 'error' => 'Not found.'];
+    }
+    if (!in_array($row['status'], ['pending_auth', 'authorized', 'pending_dc'], true)) {
+        return ['ok' => false, 'error' => 'Cannot reject in this status.'];
+    }
+    $by = finance_actor();
+    $stmt = $conn->prepare('UPDATE finance_withdrawal SET status=\'rejected\', rejected_by=?, rejected_at=NOW(), reject_reason=? WHERE id=?');
+    $stmt->bind_param('ssi', $by, $reason, $id);
+    $stmt->execute();
+    $stmt->close();
+    finance_audit($conn, 'withdrawal.reject', 'withdrawal', $id, ['reason' => $reason]);
+    return ['ok' => true];
+}
+
+function finance_approve_withdrawal(mysqli $conn, int $id): array
+{
+    $row = finance_withdrawal_get($conn, $id);
+    if (!$row) {
+        return ['ok' => false, 'error' => 'Not found.'];
+    }
+    if ($row['status'] !== 'pending_dc' && $row['status'] !== 'authorized') {
+        return ['ok' => false, 'error' => 'This request is not waiting for DC approval.'];
+    }
+    $actor = finance_actor();
+    if (strcasecmp((string) $row['requested_by'], $actor) === 0 && !(function_exists('role_is_admin') && role_is_admin(app_role()))) {
+        return ['ok' => false, 'error' => 'You cannot approve your own request.'];
+    }
+    if (!empty($row['authorized_by']) && strcasecmp((string) $row['authorized_by'], $actor) === 0 && !(function_exists('role_is_admin') && role_is_admin(app_role()))) {
+        return ['ok' => false, 'error' => 'The authorizer cannot also be the DC approver on the same payment.'];
+    }
+    $amount = (float) $row['amount'];
+    $bank = finance_account_balance($conn, 'bank');
+    if ($amount > $bank + 0.0001) {
+        return ['ok' => false, 'error' => 'Bank balance is insufficient.'];
+    }
+    $purpose = (string) $row['purpose_type'];
+    $censusYear = $row['census_year'] !== null ? (int) $row['census_year'] : null;
+    if ($purpose === 'nhq_census') {
+        $outstanding = function_exists('census_nhq_outstanding') ? census_nhq_outstanding($conn, (int) $censusYear) : 0.0;
+        if ($amount > $outstanding + 0.0001) {
+            return ['ok' => false, 'error' => 'Exceeds outstanding Due to NHQ.'];
+        }
+    } else {
+        if ($amount > finance_unrestricted_headroom($conn) + 0.0001) {
+            return ['ok' => false, 'error' => 'Would spend funds reserved as Due to NHQ.'];
+        }
+    }
+
+    $date = date('Y-m-d');
+    $fy = finance_fy_label_for_date($conn, $date);
+    $conn->begin_transaction();
+    $entryType = $purpose === 'nhq_census' ? 'nhq_payment' : 'bank_withdrawal';
+    $bankEntry = finance_ledger_post($conn, 'bank', 'out', $amount, $entryType, (string) $row['description'], $date, 'withdrawal', $id);
+    $nhqEntry = 0;
+    if ($purpose === 'nhq_census') {
+        $nhqEntry = finance_ledger_post($conn, 'due_to_nhq', 'out', $amount, 'nhq_payment', 'NHQ remittance ' . $censusYear, $date, 'withdrawal', $id);
+        if ($nhqEntry <= 0) {
+            $conn->rollback();
+            return ['ok' => false, 'error' => 'Could not clear Due to NHQ.'];
+        }
+    }
+    if ($bankEntry <= 0) {
+        $conn->rollback();
+        return ['ok' => false, 'error' => 'Could not post bank withdrawal.'];
+    }
+
+    $payee = $purpose === 'nhq_census'
+        ? finance_setting($conn, 'finance_nhq_payee_name', 'National Headquarters')
+        : 'Payee as described';
+    $payeeDetails = $purpose === 'nhq_census' ? finance_setting($conn, 'finance_nhq_payee_details', '') : '';
+    $voucherNo = finance_next_doc_no($conn, 'KS-PV', 'finance_payment_voucher', 'voucher_no');
+    $words = finance_amount_in_words($amount);
+    $officer = finance_setting($conn, 'finance_census_officer_name', '');
+    $officerTitle = finance_setting($conn, 'finance_census_officer_title', 'Authorized Census Officer');
+    $authName = (string) ($row['authorized_by'] ?? '');
+    $authAt = (string) ($row['authorized_at'] ?? date('Y-m-d H:i:s'));
+    $by = $actor;
+    $purposeText = (string) $row['description'];
+    $vStmt = $conn->prepare('INSERT INTO finance_payment_voucher
+        (voucher_no, voucher_date, fy_label, payee_name, payee_details, amount, amount_words, purpose, purpose_type, census_year,
+         withdrawal_id, status, authorized_by_name, authorized_at, approved_by_name, approved_at, officer_name, officer_title, issued_by)
+        VALUES (?,?,?,?,?,?,?,?,?,?,?,\'issued\',?,?,?,?,?,?,?,?)');
+    if (!$vStmt) {
+        $conn->rollback();
+        return ['ok' => false, 'error' => 'Could not create payment voucher.'];
+    }
+    $vStmt->bind_param(
+        'sssssdsssissssssss',
+        $voucherNo,
+        $date,
+        $fy,
+        $payee,
+        $payeeDetails,
+        $amount,
+        $words,
+        $purposeText,
+        $purpose,
+        $censusYear,
+        $id,
+        $authName,
+        $authAt,
+        $by,
+        $date,
+        $officer,
+        $officerTitle,
+        $by
+    );
+    // Fix bind: approved_at should be datetime string NOW - use date time
+    // Actually bind types wrong - let me fix by closing and using simpler approach
+    $vStmt->close();
+
+    $authAtSql = $conn->real_escape_string($authAt);
+    $sql = 'INSERT INTO finance_payment_voucher
+        (voucher_no, voucher_date, fy_label, payee_name, payee_details, amount, amount_words, purpose, purpose_type, census_year,
+         withdrawal_id, status, authorized_by_name, authorized_at, approved_by_name, approved_at, officer_name, officer_title, issued_by)
+        VALUES (
+        \'' . $conn->real_escape_string($voucherNo) . '\',
+        \'' . $conn->real_escape_string($date) . '\',
+        \'' . $conn->real_escape_string($fy) . '\',
+        \'' . $conn->real_escape_string($payee) . '\',
+        \'' . $conn->real_escape_string($payeeDetails) . '\',
+        ' . (float) $amount . ',
+        \'' . $conn->real_escape_string($words) . '\',
+        \'' . $conn->real_escape_string($purposeText) . '\',
+        \'' . $conn->real_escape_string($purpose) . '\',
+        ' . ($censusYear === null ? 'NULL' : (int) $censusYear) . ',
+        ' . (int) $id . ',
+        \'issued\',
+        \'' . $conn->real_escape_string($authName) . '\',
+        \'' . $authAtSql . '\',
+        \'' . $conn->real_escape_string($by) . '\',
+        NOW(),
+        \'' . $conn->real_escape_string($officer) . '\',
+        \'' . $conn->real_escape_string($officerTitle) . '\',
+        \'' . $conn->real_escape_string($by) . '\'
+        )';
+    if (!$conn->query($sql)) {
+        $conn->rollback();
+        return ['ok' => false, 'error' => 'Could not create payment voucher.'];
+    }
+    $voucherId = (int) $conn->insert_id;
+
+    if ($purpose === 'nhq_census') {
+        $rSql = 'INSERT INTO census_nhq_remittance (census_year, amount, remitted_on, withdrawal_id, voucher_id, recorded_by)
+            VALUES (' . (int) $censusYear . ', ' . (float) $amount . ', \'' . $conn->real_escape_string($date) . '\', '
+            . (int) $id . ', ' . (int) $voucherId . ', \'' . $conn->real_escape_string($by) . '\')';
+        if (!$conn->query($rSql)) {
+            $conn->rollback();
+            return ['ok' => false, 'error' => 'Could not record NHQ remittance.'];
+        }
+    }
+
+    $u = $conn->prepare('UPDATE finance_withdrawal SET status=\'approved\', approved_by=?, approved_at=NOW(), voucher_id=?, bank_entry_id=?, nhq_entry_id=? WHERE id=?');
+    $u->bind_param('siiii', $by, $voucherId, $bankEntry, $nhqEntry, $id);
+    $u->execute();
+    $u->close();
+    $conn->commit();
+    finance_audit($conn, 'withdrawal.approve', 'withdrawal', $id, ['voucher_id' => $voucherId]);
+    return ['ok' => true, 'voucher_id' => $voucherId];
+}
+
+function finance_withdrawal_get(mysqli $conn, int $id): ?array
+{
+    $stmt = $conn->prepare('SELECT * FROM finance_withdrawal WHERE id = ? LIMIT 1');
+    if (!$stmt) {
+        return null;
+    }
+    $stmt->bind_param('i', $id);
+    $stmt->execute();
+    $res = $stmt->get_result();
+    $row = $res ? $res->fetch_assoc() : null;
+    $stmt->close();
+    return $row ?: null;
+}
+
+function finance_voucher_get(mysqli $conn, int $id): ?array
+{
+    $stmt = $conn->prepare('SELECT * FROM finance_payment_voucher WHERE id = ? LIMIT 1');
+    if (!$stmt) {
+        return null;
+    }
+    $stmt->bind_param('i', $id);
+    $stmt->execute();
+    $res = $stmt->get_result();
+    $row = $res ? $res->fetch_assoc() : null;
+    $stmt->close();
+    return $row ?: null;
+}
+
+function finance_invoice_get(mysqli $conn, int $id): ?array
+{
+    $stmt = $conn->prepare('SELECT * FROM finance_invoice WHERE id = ? LIMIT 1');
+    if (!$stmt) {
+        return null;
+    }
+    $stmt->bind_param('i', $id);
+    $stmt->execute();
+    $res = $stmt->get_result();
+    $row = $res ? $res->fetch_assoc() : null;
+    $stmt->close();
+    return $row ?: null;
+}
+
+function finance_invoice_lines(mysqli $conn, int $invoiceId): array
+{
+    $rows = [];
+    $stmt = $conn->prepare('SELECT * FROM finance_invoice_line WHERE invoice_id = ? ORDER BY id');
+    if ($stmt) {
+        $stmt->bind_param('i', $invoiceId);
+        $stmt->execute();
+        $res = $stmt->get_result();
+        while ($res && ($r = $res->fetch_assoc())) {
+            $rows[] = $r;
+        }
+        $stmt->close();
+    }
+    return $rows;
+}
+
+/**
+ * Create invoice with lines. Each line: line_type, description, unit_amount, qty?, census_year?, sc_Id?, wdb_leader_id?, scout_reg?, leader_reg?, leader_name?, group_id?
+ */
+function finance_create_invoice(mysqli $conn, array $header, array $lines, string $source = 'manual'): array
+{
+    ensure_finance_schema($conn);
+    if (!$lines) {
+        return ['ok' => false, 'error' => 'Add at least one line.'];
+    }
+    $date = $header['invoice_date'] ?? date('Y-m-d');
+    $fy = finance_fy_label_for_date($conn, $date);
+    finance_ensure_fy($conn, $fy);
+    $invoiceNo = finance_next_doc_no($conn, 'KS-INV', 'finance_invoice', 'invoice_no');
+    $officer = finance_setting($conn, 'finance_census_officer_name', '');
+    $officerTitle = finance_setting($conn, 'finance_census_officer_title', 'Authorized Census Officer');
+    $by = finance_actor();
+    $total = 0.0;
+    foreach ($lines as $ln) {
+        $total += round(((float) ($ln['qty'] ?? 1)) * (float) ($ln['unit_amount'] ?? 0), 2);
+    }
+    $total = round($total, 2);
+    if ($total <= 0) {
+        return ['ok' => false, 'error' => 'Invoice total must be greater than zero.'];
+    }
+
+    $conn->begin_transaction();
+    $payerType = $header['payer_type'] ?? 'other';
+    $payerRef = isset($header['payer_ref']) ? (int) $header['payer_ref'] : null;
+    $payerName = (string) ($header['payer_name'] ?? '');
+    $payerReg = (string) ($header['payer_reg_no'] ?? '');
+    $payerGroup = (string) ($header['payer_group'] ?? '');
+    $notes = (string) ($header['notes'] ?? '');
+
+    $payerRefSql = $payerRef !== null && $payerRef > 0 ? (int) $payerRef : 'NULL';
+    $invSql = 'INSERT INTO finance_invoice
+        (invoice_no, invoice_date, fy_label, payer_type, payer_ref, payer_name, payer_reg_no, payer_group, subtotal, total, status, issued_by, officer_name_snapshot, officer_title_snapshot, notes)
+        VALUES (
+        \'' . $conn->real_escape_string($invoiceNo) . '\',
+        \'' . $conn->real_escape_string($date) . '\',
+        \'' . $conn->real_escape_string($fy) . '\',
+        \'' . $conn->real_escape_string($payerType) . '\',
+        ' . $payerRefSql . ',
+        \'' . $conn->real_escape_string($payerName) . '\',
+        \'' . $conn->real_escape_string($payerReg) . '\',
+        \'' . $conn->real_escape_string($payerGroup) . '\',
+        ' . (float) $total . ',
+        ' . (float) $total . ',
+        \'issued\',
+        \'' . $conn->real_escape_string($by) . '\',
+        \'' . $conn->real_escape_string($officer) . '\',
+        \'' . $conn->real_escape_string($officerTitle) . '\',
+        \'' . $conn->real_escape_string($notes) . '\'
+        )';
+    if (!$conn->query($invSql)) {
+        $conn->rollback();
+        return ['ok' => false, 'error' => 'Could not create invoice.'];
+    }
+    $invoiceId = (int) $conn->insert_id;
+
+    $censusTotal = 0.0;
+    foreach ($lines as $ln) {
+        $qty = (float) ($ln['qty'] ?? 1);
+        $unit = (float) ($ln['unit_amount'] ?? 0);
+        $lineTotal = round($qty * $unit, 2);
+        $lineType = (string) ($ln['line_type'] ?? 'other');
+        $desc = (string) ($ln['description'] ?? $lineType);
+        $cy = isset($ln['census_year']) ? (int) $ln['census_year'] : null;
+        $scId = isset($ln['sc_Id']) ? (int) $ln['sc_Id'] : null;
+        $lid = isset($ln['wdb_leader_id']) ? (int) $ln['wdb_leader_id'] : null;
+        $ls = $conn->prepare('INSERT INTO finance_invoice_line
+            (invoice_id, line_type, census_year, description, qty, unit_amount, line_total, sc_Id, wdb_leader_id)
+            VALUES (?,?,?,?,?,?,?,?,?)');
+        $ls->bind_param('isisiddii', $invoiceId, $lineType, $cy, $desc, $qty, $unit, $lineTotal, $scId, $lid);
+        if (!$ls->execute()) {
+            $ls->close();
+            $conn->rollback();
+            return ['ok' => false, 'error' => 'Could not save invoice lines.'];
+        }
+        $lineId = (int) $ls->insert_id;
+        $ls->close();
+
+        if ($lineType === 'census_scout' && $scId) {
+            $censusTotal += $lineTotal;
+            if (!census_mark_scout_paid_row($conn, $scId, (string) ($ln['scout_reg'] ?? ''), $cy, $date, $lineTotal, $invoiceId, $lineId, $source, $by)) {
+                $conn->rollback();
+                return ['ok' => false, 'error' => 'Could not record scout census payment.'];
+            }
+        } elseif ($lineType === 'census_leader' && $lid) {
+            $censusTotal += $lineTotal;
+            if (!census_mark_leader_paid_row(
+                $conn,
+                $lid,
+                (string) ($ln['leader_reg'] ?? ''),
+                (string) ($ln['leader_name'] ?? ''),
+                isset($ln['group_id']) ? (int) $ln['group_id'] : null,
+                $cy,
+                $date,
+                $lineTotal,
+                $invoiceId,
+                $lineId,
+                $source,
+                $by
+            )) {
+                $conn->rollback();
+                return ['ok' => false, 'error' => 'Could not record leader census payment.'];
+            }
+        }
+    }
+
+    // Cash in
+    $cashId = finance_ledger_post($conn, 'cash_on_hand', 'in', $total, 'invoice_receipt', 'Invoice ' . $invoiceNo, $date, 'invoice', $invoiceId);
+    if ($cashId <= 0) {
+        $conn->rollback();
+        return ['ok' => false, 'error' => 'Could not post cash receipt.'];
+    }
+    if ($censusTotal > 0) {
+        $nhqId = finance_ledger_post($conn, 'due_to_nhq', 'in', $censusTotal, 'invoice_receipt', 'Census due NHQ ' . $invoiceNo, $date, 'invoice', $invoiceId);
+        if ($nhqId <= 0) {
+            $conn->rollback();
+            return ['ok' => false, 'error' => 'Could not post Due to NHQ.'];
+        }
+    }
+    $conn->commit();
+    finance_audit($conn, 'invoice.issue', 'invoice', $invoiceId, ['invoice_no' => $invoiceNo, 'total' => $total]);
+    return ['ok' => true, 'id' => $invoiceId, 'invoice_no' => $invoiceNo];
+}
+
+function finance_undeposited_info(mysqli $conn): array
+{
+    $cash = finance_account_balance($conn, 'cash_on_hand');
+    $oldest = null;
+    $res = @$conn->query("SELECT MIN(entry_date) d FROM finance_ledger_entry WHERE account_code='cash_on_hand' AND entry_type='invoice_receipt' AND direction='in'");
+    if ($res && ($row = $res->fetch_assoc())) {
+        $oldest = $row['d'];
+    }
+    if ($res) {
+        $res->free();
+    }
+    $days = 0;
+    if ($oldest && $cash > 0.009) {
+        $days = (int) floor((time() - strtotime($oldest)) / 86400);
+    }
+    $warn = (int) finance_setting($conn, 'finance_undeposited_warn_days', '3');
+    return ['cash' => $cash, 'oldest' => $oldest, 'days' => $days, 'warn_days' => $warn, 'warning' => $cash > 0.009 && $days >= $warn];
+}
+
+function finance_save_capability(mysqli $conn, int $userId, array $flags, string $by): bool
+{
+    ensure_finance_schema($conn);
+    $c = !empty($flags['collector']) ? 1 : 0;
+    $a = !empty($flags['authorizer']) ? 1 : 0;
+    $d = !empty($flags['dc_approver']) ? 1 : 0;
+    $r = !empty($flags['reconciler']) ? 1 : 0;
+    $stmt = $conn->prepare('INSERT INTO finance_staff_capability (wdb_user_id, collector, authorizer, dc_approver, reconciler, updated_by)
+        VALUES (?,?,?,?,?,?) ON DUPLICATE KEY UPDATE collector=VALUES(collector), authorizer=VALUES(authorizer),
+        dc_approver=VALUES(dc_approver), reconciler=VALUES(reconciler), updated_by=VALUES(updated_by)');
+    if (!$stmt) {
+        return false;
+    }
+    $stmt->bind_param('iiiiis', $userId, $c, $a, $d, $r, $by);
+    $ok = $stmt->execute();
+    $stmt->close();
+    return $ok;
+}
+
+function finance_report_summary(mysqli $conn, string $fyLabel): array
+{
+    finance_ensure_fy($conn, $fyLabel);
+    $dates = finance_fy_dates($conn, $fyLabel);
+    $start = $dates['start'];
+    $end = $dates['end'];
+    $income = ['census_scout' => 0.0, 'census_leader' => 0.0, 'donation' => 0.0, 'other' => 0.0];
+    $sql = "SELECT l.line_type, SUM(l.line_total) t FROM finance_invoice_line l
+        INNER JOIN finance_invoice i ON i.id = l.invoice_id
+        WHERE i.status='issued' AND i.invoice_date BETWEEN ? AND ?
+        GROUP BY l.line_type";
+    $stmt = $conn->prepare($sql);
+    if ($stmt) {
+        $stmt->bind_param('ss', $start, $end);
+        $stmt->execute();
+        $res = $stmt->get_result();
+        while ($res && ($row = $res->fetch_assoc())) {
+            $income[(string) $row['line_type']] = (float) $row['t'];
+        }
+        $stmt->close();
+    }
+    $deposits = 0.0;
+    $withdrawals = 0.0;
+    $nhq = 0.0;
+    $q = $conn->prepare("SELECT entry_type, direction, SUM(amount) t FROM finance_ledger_entry WHERE account_code='bank' AND entry_date BETWEEN ? AND ? GROUP BY entry_type, direction");
+    if ($q) {
+        $q->bind_param('ss', $start, $end);
+        $q->execute();
+        $res = $q->get_result();
+        while ($res && ($row = $res->fetch_assoc())) {
+            if ($row['entry_type'] === 'bank_deposit' && $row['direction'] === 'in') {
+                $deposits += (float) $row['t'];
+            }
+            if ($row['entry_type'] === 'bank_withdrawal' && $row['direction'] === 'out') {
+                $withdrawals += (float) $row['t'];
+            }
+            if ($row['entry_type'] === 'nhq_payment' && $row['direction'] === 'out') {
+                $nhq += (float) $row['t'];
+            }
+        }
+        $q->close();
+    }
+    return [
+        'fy' => $fyLabel,
+        'start' => $start,
+        'end' => $end,
+        'income' => $income,
+        'deposits' => $deposits,
+        'withdrawals' => $withdrawals,
+        'nhq' => $nhq,
+        'balances' => finance_balances($conn),
+    ];
+}

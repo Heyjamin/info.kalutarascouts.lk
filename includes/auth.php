@@ -214,14 +214,27 @@ function scout_attempt(mysqli $conn, string $regNo, string $pin): bool
         return false;
     }
 
-    $sql = 'SELECT sc_Id, sc_RegNo, access_pin, sc_status, membership_status
-            FROM scout WHERE sc_RegNo = ? LIMIT 1';
-    $stmt = $conn->prepare($sql);
-    if (!$stmt) {
-        error_log('scout_attempt prepare: ' . $conn->error);
-        return false;
+    // Accept current sc_RegNo or previous OLD_Reg_No (session always stores current reg).
+    if (function_exists('column_exists') && column_exists($conn, 'scout', 'OLD_Reg_No')) {
+        $sql = 'SELECT sc_Id, sc_RegNo, access_pin, sc_status, membership_status
+                FROM scout WHERE sc_RegNo = ? OR (OLD_Reg_No IS NOT NULL AND OLD_Reg_No <> \'\' AND OLD_Reg_No = ?)
+                LIMIT 1';
+        $stmt = $conn->prepare($sql);
+        if (!$stmt) {
+            error_log('scout_attempt prepare: ' . $conn->error);
+            return false;
+        }
+        $stmt->bind_param('ss', $regNo, $regNo);
+    } else {
+        $sql = 'SELECT sc_Id, sc_RegNo, access_pin, sc_status, membership_status
+                FROM scout WHERE sc_RegNo = ? LIMIT 1';
+        $stmt = $conn->prepare($sql);
+        if (!$stmt) {
+            error_log('scout_attempt prepare: ' . $conn->error);
+            return false;
+        }
+        $stmt->bind_param('s', $regNo);
     }
-    $stmt->bind_param('s', $regNo);
     $stmt->execute();
     $stmt->bind_result($id, $dbReg, $hash, $status, $membership);
     $found = $stmt->fetch();

@@ -1927,7 +1927,8 @@ function render_examiner_eligibility_checklist(
     string $labelKey,
     string $metaKey = '',
     string $emptyText = 'No catalogue items found.',
-    ?bool $canRemove = null
+    ?bool $canRemove = null,
+    string $currentLabel = 'Currently allowed'
 ): void {
     static $seq = 0;
     $seq++;
@@ -1974,7 +1975,7 @@ function render_examiner_eligibility_checklist(
         }
         $hidden = in_array($it['id'], $selectedIds, true) ? ' hidden' : '';
         $search = strtolower($it['label'] . ' ' . $it['meta']);
-        echo '<li role="option"' . $hidden . ' data-id="' . (int) $it['id'] . '" data-label="' . h($it['label']) . '" data-meta="' . h($it['meta']) . '" data-search="' . h($search) . '">';
+        echo '<li role="option"' . $hidden . ' data-id="' . (int) $it['id'] . '" data-label="' . h($it['label']) . '" data-meta="' . h($it['meta']) . '" data-section="' . h($it['meta']) . '" data-search="' . h($search) . '">';
         echo '<button type="button" class="ks-picker-opt" data-picker-add="' . (int) $it['id'] . '">';
         echo '<span>' . h($it['label']) . '</span>';
         if ($it['meta'] !== '') {
@@ -1986,11 +1987,11 @@ function render_examiner_eligibility_checklist(
     echo '</ul></div>';
 
     echo '<div class="ks-picker-current">';
-    echo '<div class="ks-picker-current-head"><strong>Currently allowed</strong> <span class="ks-picker-count" data-picker-count>' . count($selectedIds) . '</span></div>';
+    echo '<div class="ks-picker-current-head"><strong>' . h($currentLabel) . '</strong> <span class="ks-picker-count" data-picker-count>' . count($selectedIds) . '</span></div>';
     echo '<ul class="ks-picker-list" data-picker-list>';
     foreach ($selectedIds as $sid) {
         $it = $items[$sid];
-        echo '<li class="ks-picker-item" data-id="' . (int) $sid . '"' . ($canRemove ? '' : ' data-locked="1"') . '>';
+        echo '<li class="ks-picker-item" data-id="' . (int) $sid . '" data-section="' . h($it['meta']) . '"' . ($canRemove ? '' : ' data-locked="1"') . '>';
         echo '<span class="ks-picker-name">' . h($it['label']) . '</span>';
         if ($it['meta'] !== '') {
             echo '<small class="ks-picker-meta">' . h($it['meta']) . '</small>';

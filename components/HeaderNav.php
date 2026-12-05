@@ -5,7 +5,7 @@ if (!function_exists('brand_logo_url')) {
 $role = normalize_user_role($_SESSION['user_role'] ?? '');
 $isStaff = ($_SESSION['auth_type'] ?? '') === 'staff';
 $canWrite = $isStaff && access_can_manage();
-$accessLevel = $isStaff ? access_level() : '';
+$accessLevel = $isStaff ? (access_is_portal_admin() ? 'district' : access_level()) : '';
 $canEditProgress = $isStaff && access_can_edit_progress();
 $canMarkAttendance = $isStaff && access_can_mark_attendance();
 $accessShort = ['district' => 'District', 'badge_secretary' => 'Badge Secretary', 'leader' => 'Scout leader', 'none' => 'No scout access'][$accessLevel] ?? '';

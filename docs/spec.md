@@ -227,7 +227,7 @@ The Warrant site is a sibling folder on the same server: `public_html/adm.kaluta
 
 **Examiner portrait order:** local upload (when the file exists) → live `leaders.photo_path` in `storage/leader-photos` → live `people` profile photo in `storage/profiles` → stored value. A manual examiner with no photo gets an upload field. An upload is saved locally, copied to `storage/leader-photos` on this server when the sibling folder exists, and written to `leaders.photo_path` for a linked warrant leader.
 
-**Exception to the read-only rule:** the photo write-back above is the only write to `kalutar1_wdb` (an `UPDATE` on `leaders.photo_path`). It is attempted on upload; if it fails, the upload is still saved and the page reports that the warrant registry was not updated. This needs an explicit owner decision because §3.1 and FR-42/FR-43 in `SRS.md` say the portal never writes to `kalutar1_wdb`.
+**Exception to the read-only rule:** the photo write-back above is the only write to `kalutar1_wdb` (an `UPDATE` on `leaders.photo_path`). It is attempted on upload; if it fails, the upload is still saved and the page reports that the warrant registry was not updated. This needs an explicit owner decision because §3.1 and FR-42/FR-43 in `docs/SRS.md` say the portal never writes to `kalutar1_wdb`.
 
 ---
 
@@ -538,6 +538,7 @@ Junior/Senior labels are retired for new data (map historically into Scout/`SC` 
 - The run fills **blank** values only, from data the portal already has. It never overwrites a value that is filled, never deletes a row, and does not change PIN, consent, staff notes, blood group, allergies, NIC, investiture, or pathway step numbers.
 - It also archives an active scout past the age ceiling: Supipi, Singithi, Cub and Scout (Junior and Senior) at 18 completed years, Rover at 26. Membership becomes `aged_out`, `sc_status` becomes 0, `archived_at` is set, and each scout is logged as `scout.archive`. The same statements are in `sql/archive_over_age.sql` (SELECT, then UPDATE). From the scout profile an administrator can set any non-active membership to archive a scout, or set Active to restore them.
 - Examples of fills: award and proficiency `age` and `age_years` from the completion date and the scout’s birthday; `scout.wdb_group_id` from a unique group name or the group number in the register number; `section_id` and other parent ids; examiner details and photo paths from the live warrant leader; event nights; guardian phone `000000000` and address `TO BE CONFIRMED` when blank.
+- Registration numbers that do not match `District/Group/Serial/Year/Section/Gender` are converted; the previous value is saved in `scout.OLD_Reg_No` and dependent tables keyed on `sc_RegNo` are updated. Correct patterned numbers are not changed. Converted serials follow seniority (join date → DOB → name) after the highest existing correct serial.
 - Ambiguous matches are listed for a person to check, not guessed. The page shows the count of rows changed and the list of notes, capped at 25 shown per step, with the full total stated.
 - The integrity run only **reads** the warrant database. Photo copying is a separate path (§4.1).
 
@@ -578,7 +579,7 @@ Junior/Senior labels are retired for new data (map historically into Scout/`SC` 
 
 | Document / path | Why |
 |-----------------|-----|
-| `SRS.md` | Software requirements (what the portal must do) |
+| `docs/SRS.md` | Software requirements (what the portal must do) |
 | `sql/Leaders_schema.sql` | Warrant DB table reference for read-bind / examiner mapping |
 | `sql/kalutar1_info.sql` | Scout youth schema dump for this portal |
 | `includes/examiners.php` | Examiner schema ensure, WDB candidate fetch, warrant image resolution (`wdb_media_url`, `wdb_profile_media_url`, `wdb_group_media_url`, `warrant_photo_public_url`), staff profile picture |

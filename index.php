@@ -338,17 +338,19 @@ $sectionKpis = [
     ['key' => 'scout', 'label' => 'Scout Section', 'tone' => 'scout', 'names' => ['Scout', 'Junior Scout', 'Senior Scout']],
     ['key' => 'rover', 'label' => 'Rover Section', 'tone' => 'rover', 'names' => ['Rover']],
 ];
+// Roll counts up by section code so "Singithi Scout", "SI", etc. still land on the Singithi card.
 $sectionCountMap = [];
 foreach ($bySection as $row) {
-    $sectionCountMap[strtolower(trim((string) $row['s']))] = (int) $row['c'];
+    $label = trim((string) $row['s']);
+    $kpiKey = scout_section_kpi_key($label);
+    if ($kpiKey === '') {
+        $kpiKey = strtolower($label);
+    }
+    $sectionCountMap[$kpiKey] = (int) ($sectionCountMap[$kpiKey] ?? 0) + (int) $row['c'];
 }
 foreach ($sectionKpis as &$kpi) {
-    $count = 0;
-    foreach ($kpi['names'] as $name) {
-        $count += (int) ($sectionCountMap[strtolower($name)] ?? 0);
-    }
-    $kpi['count'] = $count;
-    $kpi['share'] = $stats['active'] > 0 ? (int) round(($count / $stats['active']) * 100) : 0;
+    $kpi['count'] = (int) ($sectionCountMap[$kpi['key']] ?? 0);
+    $kpi['share'] = $stats['active'] > 0 ? (int) round(($kpi['count'] / $stats['active']) * 100) : 0;
 }
 unset($kpi);
 $logoUrl = brand_logo_url('192');

@@ -1,0 +1,82 @@
+<?php
+require_once __DIR__ . '/../includes/bootstrap.php';
+require_finance_view($conn);
+
+$export = request_enum('export', ['', 'csv'], '');
+$balances = finance_balances($conn);
+$year = census_current_year($conn);
+$undep = finance_undeposited_info($conn);
+$fy = finance_fy_label_for_date($conn, date('Y-m-d'));
+$summary = [
+    'as_at' => date('Y-m-d H:i'),
+    'cash' => $balances['cash_on_hand'],
+    'bank' => $balances['bank'],
+    'due_to_nhq' => $balances['due_to_nhq'],
+    'headroom' => finance_unrestricted_headroom($conn),
+    'census_year' => $year,
+    'collection' => census_collection_status($conn, $year),
+    'collected' => census_nhq_collected($conn, $year),
+    'remitted' => census_nhq_remitted($conn, $year),
+    'outstanding' => census_nhq_outstanding($conn, $year),
+    'undeposited_days' => $undep['days'],
+];
+
+if ($export === 'csv') {
+    header('Content-Type: text/csv; charset=utf-8');
+    header('Content-Disposition: attachment; filename="finance-status-' . date('Ymd') . '.csv"');
+    $out = fopen('php://output', 'w');
+    fputcsv($out, ['key', 'value']);
+    foreach ($summary as $k => $v) {
+        fputcsv($out, [$k, $v]);
+    }
+    fclose($out);
+    exit();
+}
+
+$print = isset($_GET['print']);
+?>
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Finance status</title>
+    <?php if (!$print) {
+        portal_styles('../');
+    } else {
+        echo '<style>body{font-family:Georgia,serif;margin:24px} table{border-collapse:collapse;width:100%} td,th{border-bottom:1px solid #ccc;padding:.4rem;text-align:left}@media print{.no-print{display:none}}</style>';
+    } ?>
+</head>
+<body class="<?php echo $print ? '' : 'is-staff'; ?>">
+<?php if (!$print) {
+    include '../components/HeaderNav.php';
+} ?>
+<div class="container my-4">
+    <?php if (!$print): ?>
+    <div class="ks-page-head"><div><h2>Current financial status</h2><p class="lede">As-at snapshot for DC / board packs.</p></div>
+        <div class="d-flex gap-2">
+            <a class="btn btn-secondary" href="?export=csv">CSV</a>
+            <a class="btn btn-secondary" href="?print=1" target="_blank">Print / PDF</a>
+            <a class="btn btn-secondary" href="Finance.php">Finance</a>
+        </div>
+    </div>
+    <?php else: ?>
+        <p class="no-print"><button onclick="window.print()">Print</button></p>
+        <h1>Current financial status</h1>
+    <?php endif; ?>
+    <div class="<?php echo $print ? '' : 'ks-sheet'; ?>">
+        <table class="table table-sm">
+            <?php foreach ($summary as $k => $v): ?>
+                <tr><th><?php echo h(str_replace('_', ' ', $k)); ?></th><td><?php echo is_numeric($v) && !in_array($k, ['census_year', 'undeposited_days'], true) ? ('Rs. ' . h(finance_money($v))) : h((string) $v); ?></td></tr>
+            <?php endforeach; ?>
+        </table>
+        <p class="hint">FY in view: <?php echo h($fy); ?>. Retention: <?php echo h(finance_setting($conn, 'finance_retention_note')); ?></p>
+    </div>
+</div>
+<?php if (!$print) {
+    include '../components/Footer.php';
+    portal_scripts('../');
+} ?>
+</body>
+</html>
+<?php $conn->close(); if (isset($conn_wdb) && $conn_wdb instanceof mysqli) { $conn_wdb->close(); } ?>

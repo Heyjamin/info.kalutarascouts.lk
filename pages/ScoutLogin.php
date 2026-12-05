@@ -55,13 +55,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             </div>
             <p class="auth-switch"><a href="Login.php">← Staff sign in</a></p>
             <h1>View my record</h1>
-            <p class="lede">Enter your registration number and your access PIN to view your record and update your details.</p>
+            <p class="lede">Enter your registration number (current or previous) and your access PIN to view your record and update your details.</p>
             <form method="post" autocomplete="off" novalidate>
                 <?php echo csrf_field(); ?>
                 <div class="mb-3">
                     <label for="sc_RegNo" class="form-label">Registration number</label>
                     <input type="text" class="form-control" id="sc_RegNo" name="sc_RegNo" maxlength="80" required autocapitalize="characters" autocorrect="off" spellcheck="false"
-                           value="<?php echo h($regNo); ?>" placeholder="e.g. 14/10/001/2026/SC/M">
+                           value="<?php echo h($regNo); ?>" placeholder="Current or previous register number">
+                    <div class="form-text">You can use either your new register number or the previous one kept after a format update.</div>
                     <?php if (isset($errors['sc_RegNo'])): ?><div class="text-danger"><?php echo h($errors['sc_RegNo']); ?></div><?php endif; ?>
                 </div>
                 <div class="mb-3">

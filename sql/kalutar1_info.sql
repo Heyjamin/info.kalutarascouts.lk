@@ -176,6 +176,10 @@ CALL info_add_column_if_missing('scout', 'membership_status', "ENUM('active','in
 CALL info_add_column_if_missing('scout', 'transfer_to_group', 'VARCHAR(200) NULL DEFAULT NULL');
 CALL info_add_column_if_missing('scout', 'archived_at', 'DATETIME NULL DEFAULT NULL');
 
+-- Previous registration number when System integrity converts an old / non-standard reg to the current format
+CALL info_add_column_if_missing('scout', 'OLD_Reg_No', "VARCHAR(50) NULL DEFAULT NULL COMMENT 'Previous registration number before current-format conversion'");
+CALL info_add_index_if_missing('scout', 'idx_scout_old_reg', 'INDEX `idx_scout_old_reg` (`OLD_Reg_No`)');
+
 -- Safety / consent (store flags & dates only — not full medical records)
 CALL info_add_column_if_missing('scout', 'blood_group', 'VARCHAR(8) NULL DEFAULT NULL');
 CALL info_add_column_if_missing('scout', 'allergies_note', 'VARCHAR(255) NULL DEFAULT NULL COMMENT ''Short note only; no full medical file''');

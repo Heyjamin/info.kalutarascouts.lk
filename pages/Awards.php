@@ -58,13 +58,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['save_award'])) {
         if ($form['sc_AwardPic'] !== '' && !preg_match('#^uploads/awards/[A-Za-z0-9._-]+$#', $form['sc_AwardPic'])) {
             $form['sc_AwardPic'] = '';
         }
-        $selectedReq = [];
-        foreach ((array) ($_POST['required_prof'] ?? []) as $rid) {
-            $rid = filter_var($rid, FILTER_VALIDATE_INT);
-            if ($rid) {
-                $selectedReq[] = (int) $rid;
-            }
-        }
+        $selectedReq = request_id_list('required_prof');
         $form['age_min_y'] = request_string('age_min_y', 3);
         $form['age_min_m'] = request_string('age_min_m', 2);
         $form['age_max_y'] = request_string('age_max_y', 3);
@@ -293,22 +287,12 @@ if ($res) {
                         <input type="file" name="badge_image" accept="image/jpeg,image/png,image/webp,image/gif" data-file-preview="#awardPreview" <?php echo $form['sc_AwardPic'] === '' ? 'required' : ''; ?>>
                     </div>
                 </div>
-                <div class="col-md-6">
+                <div class="col-12">
                     <label class="form-label">Mandatory proficiency badges</label>
-                    <div class="req-box" id="reqList">
-                        <?php if (!$profs): ?>
-                            <p class="hint">Add proficiency badges in the catalogue before linking them to an award.</p>
-                        <?php endif; ?>
-                        <?php foreach ($profs as $p):
-                            $profSection = normalize_scout_section((string) ($p['Section'] ?? ''));
-                        ?>
-                            <label class="req-item" data-section="<?php echo h($profSection); ?>">
-                                <input type="checkbox" name="required_prof[]" value="<?php echo (int) $p['scf_Id']; ?>" <?php echo in_array((int) $p['scf_Id'], $selectedReq, true) ? 'checked' : ''; ?>>
-                                <span><?php echo h($p['scf_Name']); ?></span>
-                            </label>
-                        <?php endforeach; ?>
+                    <p class="hint">Search and add the proficiency badges that must be held before this award. Only badges in the selected section can be added. Use Remove to take one off the list.</p>
+                    <div id="awardRequiredPicker">
+                        <?php render_examiner_eligibility_checklist('required_prof', $profs, $selectedReq, 'scf_Id', 'scf_Name', 'Section', 'Add proficiency badges in the catalogue before linking them to an award.', true, 'Currently required'); ?>
                     </div>
-                    <p class="hint">Only badges in the selected section can be required.</p>
                 </div>
                 <div class="col-12">
                     <label class="form-label">Examiners who may pass this award</label>
@@ -435,23 +419,75 @@ if ($res) {
 <?php portal_datatable_scripts(); ?>
 <script>
 (function () {
-  var section = document.getElementById('award_section');
-  var list = document.getElementById('reqList');
-  if (!section || !list) return;
-  function sync() {
-    var wanted = (section.value || '').toLowerCase();
-    list.querySelectorAll('.req-item').forEach(function (item) {
-      var own = (item.getAttribute('data-section') || '').toLowerCase();
-      var show = own === wanted;
-      item.classList.toggle('is-hidden', !show);
-      if (!show) {
-        var box = item.querySelector('input');
-        if (box) box.checked = false;
-      }
-    });
+  function sectionCode(name) {
+    name = String(name || '').toLowerCase().trim();
+    if (name.indexOf('supipi') !== -1) return 'SU';
+    if (name.indexOf('singithi') !== -1) return 'SI';
+    if (/\bcub\b/.test(name)) return 'CU';
+    if (name.indexOf('rover') !== -1) return 'RO';
+    if (name.indexOf('scout') !== -1) return 'SC';
+    return '';
   }
-  section.addEventListener('change', sync);
-  sync();
+  function sectionSub(name) {
+    name = String(name || '').toLowerCase().trim();
+    if (name.indexOf('junior') !== -1) return 'junior';
+    if (name.indexOf('senior') !== -1) return 'senior';
+    return 'general';
+  }
+  window.ksSectionsMatch = function (a, b) {
+    a = String(a || '').trim();
+    b = String(b || '').trim();
+    if (!a || !b) return false;
+    if (a.toLowerCase() === b.toLowerCase()) return true;
+    var ca = sectionCode(a), cb = sectionCode(b);
+    if (!ca || !cb || ca !== cb) return false;
+    if (ca === 'SC') {
+      var sa = sectionSub(a), sb = sectionSub(b);
+      if (sa === 'general' || sb === 'general') return true;
+      return sa === sb;
+    }
+    return true;
+  };
+
+  var section = document.getElementById('award_section');
+  var wrap = document.getElementById('awardRequiredPicker');
+  if (!section || !wrap) return;
+  var picker = wrap.querySelector('[data-ks-picker]');
+  if (!picker) return;
+
+  function refreshCount() {
+    var list = picker.querySelector('[data-picker-list]');
+    var count = picker.querySelector('[data-picker-count]');
+    var empty = picker.querySelector('[data-picker-empty]');
+    var n = list ? list.querySelectorAll('li.ks-picker-item').length : 0;
+    if (count) count.textContent = String(n);
+    if (empty) empty.hidden = n > 0;
+  }
+
+  function applyWanted() {
+    picker.setAttribute('data-section-wanted', section.value || '');
+    var search = picker.querySelector('[data-picker-search]');
+    if (search) search.dispatchEvent(new Event('input'));
+  }
+
+  function dropWrongSection() {
+    var wanted = section.value || '';
+    var list = picker.querySelector('[data-picker-list]');
+    if (!list) return;
+    list.querySelectorAll('li.ks-picker-item').forEach(function (item) {
+      if (window.ksSectionsMatch(wanted, item.getAttribute('data-section') || '')) return;
+      var id = item.getAttribute('data-id');
+      item.parentNode.removeChild(item);
+      var opt = picker.querySelector('[data-picker-menu] li[data-id="' + id + '"]');
+      if (opt) opt.removeAttribute('data-taken');
+    });
+    refreshCount();
+    applyWanted();
+  }
+
+  // Keep every saved badge on first paint; only limit what can be newly added.
+  applyWanted();
+  section.addEventListener('change', dropWrongSection);
 })();
 </script>
 </body>

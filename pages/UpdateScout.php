@@ -255,6 +255,12 @@ $scoutPhotoPath = fetch_scout_photo_path($conn, (string) ($scout['sc_RegNo'] ?? 
                 <input class="form-control" name="sc_RegNo" value="<?php echo h($scout['sc_RegNo']); ?>" required>
                 <div class="form-text">New format: <code>14/129/3042/2026/SI/M</code> (District/Group/Serial/Year/Section/Gender)</div>
                 <?php if (isset($errors['sc_RegNo'])): ?><div class="text-danger"><?php echo h($errors['sc_RegNo']); ?></div><?php endif; ?>
+                <?php
+                $oldRegNo = trim((string) ($scout['OLD_Reg_No'] ?? ''));
+                if ($oldRegNo !== ''):
+                ?>
+                <div class="form-text">Previous register number: <strong><?php echo h($oldRegNo); ?></strong></div>
+                <?php endif; ?>
             </div>
             <div class="col-md-6">
                 <label class="form-label">Scout group</label>

@@ -183,6 +183,9 @@ foreach ($scoutEvents as $se) {
                             <?php if (!empty($scout['sc_Section'])): ?><span class="report-pill"><?php echo h($scout['sc_Section']); ?></span><?php endif; ?>
                             <?php if (!empty($scout['sc_Group'])): ?><span class="report-pill"><?php echo h($scout['sc_Group']); ?></span><?php endif; ?>
                         </p>
+                        <?php if (!empty($scout['OLD_Reg_No'])): ?>
+                            <p class="report-identity-line hint mb-0">Previous register number: <?php echo h($scout['OLD_Reg_No']); ?></p>
+                        <?php endif; ?>
                     </div>
                 </div>
                 <div class="report-meta">

@@ -269,7 +269,8 @@ function scout_section_code_from_name(string $name): string
     $key = strtolower(trim($name));
     $aliases = [
         'supipi' => 'SU', 'supipi scout' => 'SU',
-        'singithi' => 'SI', 'singithi scout' => 'SI',
+        'singithi' => 'SI', 'singithi scout' => 'SI', 'singithi scouts' => 'SI',
+        'singhithi' => 'SI', 'singhithi scout' => 'SI',
         'cub' => 'CU', 'cub scout' => 'CU',
         'scout' => 'SC', 'junior scout' => 'SC', 'junior scouts' => 'SC',
         'senior scout' => 'SC', 'senior scouts' => 'SC',
@@ -288,7 +289,8 @@ function normalize_scout_section(string $name): string
     $key = strtolower(trim($name));
     $map = [
         'supipi' => 'Supipi', 'supipi scout' => 'Supipi',
-        'singithi' => 'Singithi', 'singithi scout' => 'Singithi',
+        'singithi' => 'Singithi', 'singithi scout' => 'Singithi', 'singithi scouts' => 'Singithi',
+        'singhithi' => 'Singithi', 'singhithi scout' => 'Singithi',
         'cub' => 'Cub', 'cub scout' => 'Cub',
         'junior scout' => 'Junior Scout', 'junior scouts' => 'Junior Scout',
         'senior scout' => 'Senior Scout', 'senior scouts' => 'Senior Scout',
@@ -337,10 +339,75 @@ function scout_section_filter_values(string $filter): array
         return [];
     }
     if (strcasecmp($filter, 'Scout') === 0) {
-        return ['Scout', 'Junior Scout', 'Senior Scout'];
+        return ['Scout', 'Junior Scout', 'Senior Scout', 'Junior Scouts', 'Senior Scouts', 'SC'];
     }
     $normalized = normalize_scout_section($filter);
-    return [$normalized];
+    $code = scout_section_code_from_name($filter);
+    if ($code === '' && $normalized !== '') {
+        $code = scout_section_code_from_name($normalized);
+    }
+    $values = [$filter, $normalized];
+    if ($code !== '') {
+        $values[] = $code;
+        foreach (scout_section_catalog() as $s) {
+            if ($s['code'] === $code) {
+                $values[] = $s['name'];
+                $values[] = $s['label'];
+            }
+        }
+        // Common spellings people type into SQL or imports.
+        $aliases = [
+            'SU' => ['Supipi', 'Supipi Scout', 'Supipi Scouts', 'SU'],
+            'SI' => ['Singithi', 'Singithi Scout', 'Singithi Scouts', 'SI'],
+            'CU' => ['Cub', 'Cub Scout', 'Cub Scouts', 'CU'],
+            'RO' => ['Rover', 'Rover Scout', 'Rover Scouts', 'RO'],
+        ];
+        if (isset($aliases[$code])) {
+            $values = array_merge($values, $aliases[$code]);
+        }
+    }
+    $out = [];
+    foreach ($values as $v) {
+        $v = trim((string) $v);
+        if ($v === '') {
+            continue;
+        }
+        $key = strtolower($v);
+        if (!isset($out[$key])) {
+            $out[$key] = $v;
+        }
+    }
+    return array_values($out);
+}
+
+/** Map any stored section label to a dashboard / KPI key (supipi, singithi, cub, scout, rover), or ''. */
+function scout_section_kpi_key(string $section): string
+{
+    $code = scout_section_code_from_name($section);
+    $map = ['SU' => 'supipi', 'SI' => 'singithi', 'CU' => 'cub', 'SC' => 'scout', 'RO' => 'rover'];
+    if ($code !== '' && isset($map[$code])) {
+        return $map[$code];
+    }
+    $key = strtolower(trim($section));
+    if ($key === '' || $key === '(unset)') {
+        return '';
+    }
+    if (str_contains($key, 'supipi')) {
+        return 'supipi';
+    }
+    if (str_contains($key, 'singithi') || str_contains($key, 'singhithi')) {
+        return 'singithi';
+    }
+    if (preg_match('/\bcub\b/', $key)) {
+        return 'cub';
+    }
+    if (str_contains($key, 'rover')) {
+        return 'rover';
+    }
+    if (str_contains($key, 'scout')) {
+        return 'scout';
+    }
+    return '';
 }
 
 /** District static segment for scout reg numbers (Kalutara = 14) */
@@ -566,6 +633,9 @@ function ensure_portal_schema(mysqli $conn)
     if (function_exists('ensure_access_schema')) {
         ensure_access_schema($conn);
     }
+    if (function_exists('ensure_finance_schema')) {
+        ensure_finance_schema($conn);
+    }
 }
 
 function portal_shell_start(string $title, string $base = '../', array $extraCss = [])
@@ -592,3 +662,5 @@ require_once __DIR__ . '/events.php';
 require_once __DIR__ . '/integrity.php';
 require_once __DIR__ . '/access.php';
 require_once __DIR__ . '/leader_auth.php';
+require_once __DIR__ . '/finance.php';
+require_once __DIR__ . '/census.php';

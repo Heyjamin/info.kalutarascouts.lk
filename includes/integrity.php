@@ -16,6 +16,7 @@ function ensure_integrity_schema(mysqli $conn): void
     $done = true;
     $columns = [
         ['scout', 'section_id', 'INT UNSIGNED NULL DEFAULT NULL'],
+        ['scout', 'OLD_Reg_No', "VARCHAR(50) NULL DEFAULT NULL COMMENT 'Previous registration number before current-format conversion'"],
         ['scout_section_history', 'section_id', 'INT UNSIGNED NULL DEFAULT NULL'],
         ['sc_award', 'section_id', 'INT UNSIGNED NULL DEFAULT NULL'],
         ['sc_profeciency', 'section_id', 'INT UNSIGNED NULL DEFAULT NULL'],
@@ -280,6 +281,8 @@ function integrity_group_index(?mysqli $conn_wdb): array
         $index['byId'][$id] = [
             'name' => trim((string) $group['name']),
             'school' => trim((string) ($group['school'] ?? '')),
+            'reg' => trim((string) ($group['reg'] ?? '')),
+            'group_no' => trim((string) ($group['group_no'] ?? '')),
         ];
         $nameKey = strtolower(trim((string) $group['name']));
         if ($nameKey !== '') {
@@ -448,6 +451,219 @@ function integrity_warrant_leaders(mysqli $conn_wdb, array $ids): array
 }
 
 /**
+ * Tables that store a scout registration number and must follow a reg change.
+ *
+ * @return list<array{0:string,1:string}>
+ */
+function integrity_reg_dependent_tables(mysqli $conn): array
+{
+    $candidates = [
+        ['scoutaward', 'sc_RegNo'],
+        ['scoutprof', 'sc_RegNo'],
+        ['scout_guardian', 'sc_RegNo'],
+        ['scout_section_history', 'sc_RegNo'],
+        ['scout_activity_log', 'sc_RegNo'],
+        ['scout_attendance', 'sc_RegNo'],
+        ['sc_profilepic', 'sc_RegNo'],
+    ];
+    $out = [];
+    foreach ($candidates as [$table, $column]) {
+        if (column_exists($conn, $table, $column)) {
+            $out[] = [$table, $column];
+        }
+    }
+    return $out;
+}
+
+/** Group number segment for a new register number (digits only). */
+function integrity_group_reg_segment(array $groups, int $groupId, string $groupName): string
+{
+    if ($groupId > 0 && isset($groups['byId'][$groupId])) {
+        $row = $groups['byId'][$groupId];
+        $fromNo = preg_replace('/\D+/', '', (string) ($row['group_no'] ?? ''));
+        if ($fromNo !== '') {
+            return $fromNo;
+        }
+        $fromReg = preg_replace('/\D+/', '', (string) ($row['reg'] ?? ''));
+        if ($fromReg !== '') {
+            return $fromReg;
+        }
+        $fromName = group_number_from_name((string) ($row['name'] ?? ''));
+        if ($fromName !== '') {
+            return $fromName;
+        }
+    }
+    return group_number_from_name($groupName);
+}
+
+/**
+ * Move every child-table reference from an old register number to the new one, then update scout.
+ */
+function integrity_rekey_scout_reg(mysqli $conn, int $scoutId, string $oldReg, string $newReg): bool
+{
+    if ($scoutId <= 0 || $oldReg === '' || $newReg === '' || $oldReg === $newReg) {
+        return false;
+    }
+    $conn->begin_transaction();
+    foreach (integrity_reg_dependent_tables($conn) as [$table, $column]) {
+        $sql = 'UPDATE `' . $table . '` SET `' . $column . '` = ? WHERE `' . $column . '` = ?';
+        $stmt = $conn->prepare($sql);
+        if (!$stmt) {
+            $conn->rollback();
+            return false;
+        }
+        $stmt->bind_param('ss', $newReg, $oldReg);
+        if (!$stmt->execute()) {
+            $stmt->close();
+            $conn->rollback();
+            return false;
+        }
+        $stmt->close();
+    }
+    if (column_exists($conn, 'scout', 'OLD_Reg_No')) {
+        $stmt = $conn->prepare('UPDATE scout SET sc_RegNo = ?, OLD_Reg_No = COALESCE(NULLIF(TRIM(OLD_Reg_No), \'\'), ?) WHERE sc_Id = ?');
+        if (!$stmt) {
+            $conn->rollback();
+            return false;
+        }
+        $stmt->bind_param('ssi', $newReg, $oldReg, $scoutId);
+    } else {
+        $stmt = $conn->prepare('UPDATE scout SET sc_RegNo = ? WHERE sc_Id = ?');
+        if (!$stmt) {
+            $conn->rollback();
+            return false;
+        }
+        $stmt->bind_param('si', $newReg, $scoutId);
+    }
+    if (!$stmt->execute()) {
+        $stmt->close();
+        $conn->rollback();
+        return false;
+    }
+    $stmt->close();
+    $conn->commit();
+    return true;
+}
+
+/**
+ * Convert old / non-standard registration numbers to District/Group/Serial/Year/Section/Gender.
+ * Correct patterned numbers are left alone (OLD_Reg_No stays NULL). New serials are assigned
+ * in seniority order (join date, then date of birth, then name).
+ *
+ * @param array{name:string,updated:int,listed:int,notes:list<string>} $step
+ * @param array<string,mixed> $groups from integrity_group_index
+ */
+function integrity_normalize_register_numbers(mysqli $conn, array &$step, array $groups): void
+{
+    ensure_integrity_schema($conn);
+    if (!column_exists($conn, 'scout', 'OLD_Reg_No')) {
+        integrity_note($step, 'OLD_Reg_No column could not be created, so register numbers were not converted');
+        return;
+    }
+
+    $hasMembershipYear = column_exists($conn, 'scout', 'membership_year');
+    $hasWdbGroup = column_exists($conn, 'scout', 'wdb_group_id');
+    $sql = 'SELECT sc_Id, sc_RegNo, OLD_Reg_No, sc_firstName, sc_lastName, sc_Section, sc_Group, sc_Gender, sc_DOB, sc_JoinDate';
+    $sql .= $hasWdbGroup ? ', wdb_group_id' : ', 0 AS wdb_group_id';
+    $sql .= $hasMembershipYear ? ', membership_year' : ', NULL AS membership_year';
+    $sql .= ' FROM scout ORDER BY
+        CASE WHEN sc_JoinDate IS NULL OR sc_JoinDate < \'1900-01-01\' THEN 1 ELSE 0 END,
+        sc_JoinDate ASC,
+        CASE WHEN sc_DOB IS NULL OR sc_DOB < \'1900-01-01\' THEN 1 ELSE 0 END,
+        sc_DOB ASC,
+        sc_lastName ASC, sc_firstName ASC, sc_Id ASC';
+
+    $district = scout_district_reg_no($conn);
+    $nextSerial = next_scout_serial($conn, $district);
+    $taken = [];
+    foreach (integrity_rows($conn, 'SELECT sc_RegNo FROM scout') as $row) {
+        $taken[strtoupper(trim((string) $row['sc_RegNo']))] = true;
+    }
+
+    foreach (integrity_rows($conn, $sql) as $scout) {
+        $id = (int) ($scout['sc_Id'] ?? 0);
+        $reg = trim((string) ($scout['sc_RegNo'] ?? ''));
+        if ($id <= 0 || $reg === '') {
+            continue;
+        }
+        // Already in the current format: keep it, leave OLD_Reg_No null.
+        if (parse_scout_reg_no($reg) !== null) {
+            continue;
+        }
+
+        $section = integrity_alias_section((string) ($scout['sc_Section'] ?? ''));
+        $section = normalize_scout_section($section !== '' ? $section : (string) ($scout['sc_Section'] ?? ''));
+        $sectionCode = scout_section_code_from_name($section);
+        if ($sectionCode === '') {
+            integrity_note($step, $reg . ' — cannot convert register number: section is missing or unknown');
+            continue;
+        }
+
+        $gender = trim((string) ($scout['sc_Gender'] ?? ''));
+        if (strcasecmp($gender, 'male') === 0 || strcasecmp($gender, 'm') === 0) {
+            $genderCode = 'M';
+        } elseif (strcasecmp($gender, 'female') === 0 || strcasecmp($gender, 'f') === 0) {
+            $genderCode = 'F';
+        } else {
+            integrity_note($step, $reg . ' — cannot convert register number: gender is missing');
+            continue;
+        }
+
+        $groupId = (int) ($scout['wdb_group_id'] ?? 0);
+        $groupName = trim((string) ($scout['sc_Group'] ?? ''));
+        $groupSeg = integrity_group_reg_segment($groups, $groupId, $groupName);
+        if ($groupSeg === '') {
+            integrity_note($step, $reg . ' — cannot convert register number: Scout group number is missing');
+            continue;
+        }
+
+        $year = 0;
+        if (integrity_real_date($scout['sc_JoinDate'] ?? '')) {
+            $year = (int) substr((string) $scout['sc_JoinDate'], 0, 4);
+        }
+        if ($year < 1900) {
+            $year = (int) ($scout['membership_year'] ?? 0);
+        }
+        if ($year < 1900) {
+            $year = (int) date('Y');
+        }
+
+        $newReg = '';
+        $serial = $nextSerial;
+        for ($attempt = 0; $attempt < 10000; $attempt++, $serial++) {
+            $candidate = build_scout_reg_no($district, $groupSeg, $serial, $year, $sectionCode, $genderCode);
+            if (!isset($taken[strtoupper($candidate)])) {
+                $newReg = $candidate;
+                $nextSerial = $serial + 1;
+                break;
+            }
+        }
+        if ($newReg === '') {
+            integrity_note($step, $reg . ' — could not allocate a free serial for a new register number');
+            continue;
+        }
+
+        if (!integrity_rekey_scout_reg($conn, $id, $reg, $newReg)) {
+            integrity_note($step, $reg . ' — register number conversion failed while updating linked records');
+            continue;
+        }
+        $taken[strtoupper($newReg)] = true;
+        unset($taken[strtoupper($reg)]);
+        $step['updated']++;
+        if (count($step['notes']) < 25) {
+            $step['notes'][] = $reg . ' → ' . $newReg . ' (saved previous number in OLD_Reg_No)';
+        }
+        if (function_exists('log_scout_activity')) {
+            log_scout_activity($conn, $newReg, 'scout.reg.convert', 'Registration number converted from ' . $reg . ' to ' . $newReg, [
+                'old_reg' => $reg,
+                'new_reg' => $newReg,
+                'serial' => $serial,
+            ]);
+        }
+    }
+}
+
+/**
  * @return array{steps:list<array{name:string,updated:int,listed:int,notes:list<string>}>,updated_total:int,listed_total:int}
  */
 function run_system_integrity(mysqli $conn, ?mysqli $conn_wdb = null): array
@@ -455,6 +671,8 @@ function run_system_integrity(mysqli $conn, ?mysqli $conn_wdb = null): array
     ensure_portal_schema($conn);
     ensure_integrity_schema($conn);
 
+    $regStep = ['name' => 'Registration numbers', 'updated' => 0, 'listed' => 0, 'notes' => []];
+    $censusStep = ['name' => 'Census membership year', 'updated' => 0, 'listed' => 0, 'notes' => []];
     $scoutStep = ['name' => 'Scout records', 'updated' => 0, 'listed' => 0, 'notes' => []];
     $historyStep = ['name' => 'Section history', 'updated' => 0, 'listed' => 0, 'notes' => []];
     $awardStep = ['name' => 'Earned awards', 'updated' => 0, 'listed' => 0, 'notes' => []];
@@ -469,6 +687,12 @@ function run_system_integrity(mysqli $conn, ?mysqli $conn_wdb = null): array
     $sectionIds = integrity_section_ids($conn);
     $byCode = $sectionIds['byCode'];
     $groups = integrity_group_index($conn_wdb);
+    // Convert old register numbers first so later steps see the current sc_RegNo values.
+    integrity_normalize_register_numbers($conn, $regStep, $groups);
+    if (function_exists('census_sync_all_membership_years')) {
+        ensure_finance_schema($conn);
+        census_sync_all_membership_years($conn, $censusStep);
+    }
     if ($conn_wdb instanceof mysqli && !$groups['byId']) {
         integrity_note($scoutStep, 'Warrant groups could not be read, so wdb_group_id was not filled');
     }
@@ -634,17 +858,7 @@ function run_system_integrity(mysqli $conn, ?mysqli $conn_wdb = null): array
             }
         }
 
-        if ($has('membership_year') && (int) ($scout['membership_year'] ?? 0) <= 0) {
-            $year = 0;
-            if (integrity_real_date($scout['sc_JoinDate'] ?? '')) {
-                $year = (int) substr((string) $scout['sc_JoinDate'], 0, 4);
-            } elseif ($parsed) {
-                $year = (int) $parsed['year'];
-            }
-            if ($year >= 1900) {
-                $set('membership_year', 'i', $year);
-            }
-        }
+        // membership_year is synced from scout_census_payment in the census integrity step.
         if ($has('preferred_name') && integrity_blank($scout['preferred_name'] ?? '') && trim((string) $scout['sc_firstName']) !== '') {
             $set('preferred_name', 's', upper_text((string) $scout['sc_firstName']));
         }
@@ -796,7 +1010,7 @@ function run_system_integrity(mysqli $conn, ?mysqli $conn_wdb = null): array
     integrity_events($conn, $eventStep);
     integrity_attention($conn, $attentionStep);
 
-    $steps = [$scoutStep, $historyStep, $awardStep, $profStep, $catalogueStep, $examinerStep, $guardianStep, $photoStep, $eventStep, $attentionStep];
+    $steps = [$regStep, $censusStep, $scoutStep, $historyStep, $awardStep, $profStep, $catalogueStep, $examinerStep, $guardianStep, $photoStep, $eventStep, $attentionStep];
     $updated = 0;
     $listed = 0;
     foreach ($steps as $step) {

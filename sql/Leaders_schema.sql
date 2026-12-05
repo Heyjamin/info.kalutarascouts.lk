@@ -4,7 +4,7 @@
 --
 -- Also kept in this repo as the read-bind reference for info.kalutarascouts.lk:
 -- staff auth, scout_groups picker, and badge-examiner import
--- (see SRS.md §4.2, spec.md §3.3, includes/examiners.php).
+-- (see docs/SRS.md §4.2, docs/spec.md §3.3, includes/examiners.php).
 -- The Scout Data Portal must never ALTER/INSERT/UPDATE/DELETE these tables.
 
 SET NAMES utf8mb4;

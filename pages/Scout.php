@@ -110,10 +110,16 @@ if ($groupFilter !== 'all') {
 }
 
 if ($q !== '') {
-    $sql .= " AND (sc_RegNo LIKE ? OR sc_firstName LIKE ? OR sc_lastName LIKE ? OR sc_Group LIKE ? OR sc_Section LIKE ?)";
     $like = '%' . $q . '%';
-    $types .= 'sssss';
-    array_push($params, $like, $like, $like, $like, $like);
+    if (column_exists($conn, 'scout', 'OLD_Reg_No')) {
+        $sql .= " AND (sc_RegNo LIKE ? OR OLD_Reg_No LIKE ? OR sc_firstName LIKE ? OR sc_lastName LIKE ? OR sc_Group LIKE ? OR sc_Section LIKE ?)";
+        $types .= 'ssssss';
+        array_push($params, $like, $like, $like, $like, $like, $like);
+    } else {
+        $sql .= " AND (sc_RegNo LIKE ? OR sc_firstName LIKE ? OR sc_lastName LIKE ? OR sc_Group LIKE ? OR sc_Section LIKE ?)";
+        $types .= 'sssss';
+        array_push($params, $like, $like, $like, $like, $like);
+    }
 }
 $sql .= " ORDER BY sc_firstName, sc_lastName LIMIT 500";
 
