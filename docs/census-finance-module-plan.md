@@ -1,6 +1,6 @@
 # District census and professional finance module
 
-**Status:** Implemented in application code (`includes/finance.php`, `includes/census.php`, Finance pages, `sql/census_finance.sql`). Run schema ensure on first Finance page load or apply `sql/census_finance.sql`.  
+**Status:** Implemented in application code (`includes/finance.php`, `includes/census.php`, Finance pages). Schema is created by `ensure_finance_schema()` on first Finance page load.  
 **Product:** Kalutara Scouts Data Portal (`info.kalutarascouts.lk`)  
 **Database:** `kalutar1_info` (writes); `kalutar1_wdb` read-only for leaders  
 

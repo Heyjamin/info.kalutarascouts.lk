@@ -673,10 +673,9 @@ DROP PROCEDURE IF EXISTS `info_add_index_if_missing`;
 --   award_required_badge, sc_profilepic, scout_guardian, scout_section_history,
 --   scout_activity_log, scout_event, scout_attendance, scout_import_batch, info_settings
 --
--- Census / finance module (also auto-created by ensure_finance_schema):
---   Apply sql/census_finance.sql for fees, invoices, cash/bank, due_to_nhq,
---   payment vouchers, NHQ remittance, bank reconciliation, and finance roles.
---   See docs/census-finance-module-plan.md.
+-- Census / finance tables are created by ensure_finance_schema() in
+-- includes/finance.php (fees, invoices, cash/bank, due_to_nhq, vouchers, etc.).
+-- See docs/census-finance-module-plan.md and README.md.
 --
 -- Must NOT exist here anymore (live in kalutar1_wdb):
 --   users, user_role, sc_master, sc_grouplist, scm_*, sm_*, scoutmasterleft

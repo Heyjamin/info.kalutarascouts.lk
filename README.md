@@ -1,0 +1,110 @@
+# Kalutara Scouts Data Portal
+
+Youth membership, programme, and district finance system for the **Kalutara District Scout Association**.
+
+| | |
+|---|---|
+| **Live site** | https://info.kalutarascouts.lk |
+| **Database (scouts)** | `kalutar1_info` (read/write) |
+| **Database (leaders / staff)** | `kalutar1_wdb` (read / auth; companion app) |
+| **Companion app** | https://adm.kalutarascouts.lk (Warrant / Leaders) |
+
+Staff sign in with the same accounts as the Warrant DB. Scouts sign in with register number (current or previous) and a staff-issued PIN.
+
+---
+
+## What this portal does
+
+- Scout register, profiles, guardians, photos, section history  
+- Awards and proficiency badges (pathways, examiners, Progress log)  
+- Events and attendance  
+- Staff access levels (district / Badge Secretary / scout leader)  
+- System integrity (data fill, register-number format, age archive, census membership year)  
+- District **Finance**: census fees, invoices, cash & bank, Due to NHQ, payment vouchers, reports  
+
+It does **not** own leader, warrant, or Scout group master data — those stay in the Warrant DB.
+
+---
+
+## Requirements
+
+- PHP 8+ with `mysqli`  
+- MySQL / MariaDB  
+- Shared DB user with access to both `kalutar1_info` and `kalutar1_wdb` (e.g. `kalutar1_scdata`)  
+- Optional: Cloudflare Turnstile keys, Microsoft Graph cert settings (see `config.php` / env)
+
+---
+
+## Setup
+
+1. Point the web root at this project (or its `public_html` equivalent).  
+2. Configure `config.php` (host, user, password, DB names). Do not commit real secrets to public remotes.  
+3. Apply the youth schema once:
+
+```bash
+mysql -u … -p kalutar1_info < sql/kalutar1_info.sql
+```
+
+4. Warrant DB schema is owned by the Leaders app; `sql/Leaders_schema.sql` is a **reference copy** only.  
+5. Sign in as a WDB **administrator**. Open **Finance** once so census/finance tables are created automatically.  
+6. Under **Finance → Finance settings**, set census officer, bank/NHQ details, FY end month, and staff finance capabilities. Set scout/leader census fees under **Census fees**.
+
+---
+
+## Project layout
+
+```
+├── config.php              Dual MySQL connections + Turnstile
+├── index.php               Staff dashboard
+├── api.php
+├── pages/                  Staff, scout, and finance screens
+├── includes/               Auth, access, programme, integrity, census, finance
+├── components/             Header / footer
+├── css/  js/  img/         Assets
+├── sql/
+│   ├── kalutar1_info.sql   Youth / portal schema (apply to kalutar1_info)
+│   └── Leaders_schema.sql  Warrant DB reference (do not apply from this app)
+└── docs/
+    ├── SRS.md              Requirements
+    ├── spec.md             Build / architecture contract
+    └── census-finance-module-plan.md
+```
+
+Census and finance tables are created by `ensure_finance_schema()` in `includes/finance.php` on first use (no separate SQL dump required).
+
+---
+
+## Main URLs
+
+| Area | Path |
+|------|------|
+| Staff sign-in | `/pages/Login.php` |
+| Scout PIN sign-in | `/pages/ScoutLogin.php` |
+| Scout records | `/pages/Scout.php` |
+| System integrity | `/pages/Integrity.php` (admin) |
+| Staff access | `/pages/StaffAccess.php` (admin) |
+| Finance hub | `/pages/Finance.php` |
+
+---
+
+## Documentation
+
+- [docs/SRS.md](docs/SRS.md) — what the product must do  
+- [docs/spec.md](docs/spec.md) — architecture, schema shape, phases  
+- [docs/census-finance-module-plan.md](docs/census-finance-module-plan.md) — census / finance design  
+
+---
+
+## Security notes
+
+- Youth data is written only to `kalutar1_info`.  
+- `$conn_wdb` is for SELECT (and the documented warrant-photo exception).  
+- State-changing forms use CSRF and Turnstile where configured.  
+- Scout PINs are stored hashed; plain PIN is shown once at issue time.  
+- Finance withdrawals use dual control (authorize, then DC approve) before bank and voucher posting.
+
+---
+
+## Licence / ownership
+
+Internal system for Kalutara District Scout Association. Not a public open-source package unless the district publishes it as such.

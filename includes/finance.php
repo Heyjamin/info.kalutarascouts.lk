@@ -10,37 +10,159 @@ function ensure_finance_schema(mysqli $conn): void
         return;
     }
     $done = true;
-    $sqlFile = __DIR__ . '/../sql/census_finance.sql';
-    if (!is_readable($sqlFile)) {
-        return;
+    foreach ([
+        "CREATE TABLE IF NOT EXISTS `census_fee` (
+          `census_year` SMALLINT UNSIGNED NOT NULL, `member_type` ENUM('scout','leader') NOT NULL,
+          `fee_amount` DECIMAL(12,2) NOT NULL, `notes` VARCHAR(255) NULL, `updated_by` VARCHAR(80) NULL,
+          `updated_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+          PRIMARY KEY (`census_year`, `member_type`)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci",
+        "CREATE TABLE IF NOT EXISTS `census_fee_history` (
+          `id` INT UNSIGNED NOT NULL AUTO_INCREMENT, `census_year` SMALLINT UNSIGNED NOT NULL,
+          `member_type` ENUM('scout','leader') NOT NULL, `fee_amount` DECIMAL(12,2) NOT NULL,
+          `notes` VARCHAR(255) NULL, `changed_by` VARCHAR(80) NULL,
+          `changed_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP, PRIMARY KEY (`id`)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci",
+        "CREATE TABLE IF NOT EXISTS `census_collection_period` (
+          `census_year` SMALLINT UNSIGNED NOT NULL, `status` ENUM('open','finished') NOT NULL DEFAULT 'open',
+          `finished_at` DATETIME NULL, `finished_by` VARCHAR(80) NULL, `reopened_at` DATETIME NULL,
+          `reopened_by` VARCHAR(80) NULL, `reopen_reason` VARCHAR(255) NULL, `notes` VARCHAR(255) NULL,
+          PRIMARY KEY (`census_year`)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci",
+        "CREATE TABLE IF NOT EXISTS `finance_invoice` (
+          `id` INT UNSIGNED NOT NULL AUTO_INCREMENT, `invoice_no` VARCHAR(40) NOT NULL,
+          `invoice_date` DATE NOT NULL, `fy_label` VARCHAR(20) NOT NULL,
+          `payer_type` ENUM('scout','leader','other') NOT NULL DEFAULT 'other',
+          `payer_ref` INT UNSIGNED NULL, `payer_name` VARCHAR(200) NULL, `payer_reg_no` VARCHAR(80) NULL,
+          `payer_group` VARCHAR(200) NULL, `subtotal` DECIMAL(12,2) NOT NULL DEFAULT 0,
+          `total` DECIMAL(12,2) NOT NULL DEFAULT 0, `status` ENUM('issued','void') NOT NULL DEFAULT 'issued',
+          `issued_by` VARCHAR(80) NULL, `issued_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+          `officer_name_snapshot` VARCHAR(150) NULL, `officer_title_snapshot` VARCHAR(150) NULL,
+          `void_reason` VARCHAR(255) NULL, `voided_by` VARCHAR(80) NULL, `voided_at` DATETIME NULL,
+          `notes` VARCHAR(255) NULL, PRIMARY KEY (`id`), UNIQUE KEY `uq_finance_invoice_no` (`invoice_no`)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci",
+        "CREATE TABLE IF NOT EXISTS `finance_invoice_line` (
+          `id` INT UNSIGNED NOT NULL AUTO_INCREMENT, `invoice_id` INT UNSIGNED NOT NULL,
+          `line_type` ENUM('census_scout','census_leader','donation','other') NOT NULL,
+          `census_year` SMALLINT UNSIGNED NULL, `description` VARCHAR(255) NOT NULL,
+          `qty` DECIMAL(10,2) NOT NULL DEFAULT 1, `unit_amount` DECIMAL(12,2) NOT NULL DEFAULT 0,
+          `line_total` DECIMAL(12,2) NOT NULL DEFAULT 0, `sc_Id` INT UNSIGNED NULL,
+          `wdb_leader_id` INT UNSIGNED NULL, PRIMARY KEY (`id`), KEY `idx_fil_invoice` (`invoice_id`)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci",
+        "CREATE TABLE IF NOT EXISTS `scout_census_payment` (
+          `id` INT UNSIGNED NOT NULL AUTO_INCREMENT, `sc_Id` INT UNSIGNED NOT NULL,
+          `sc_RegNo` VARCHAR(80) NOT NULL, `census_year` SMALLINT UNSIGNED NOT NULL,
+          `paid_date` DATE NOT NULL, `fee_amount` DECIMAL(12,2) NOT NULL DEFAULT 0,
+          `invoice_id` INT UNSIGNED NULL, `invoice_line_id` INT UNSIGNED NULL,
+          `source` ENUM('manual','bulk') NOT NULL DEFAULT 'manual', `recorded_by` VARCHAR(80) NULL,
+          `recorded_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP, PRIMARY KEY (`id`),
+          UNIQUE KEY `uq_scout_census_year` (`sc_Id`, `census_year`)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci",
+        "CREATE TABLE IF NOT EXISTS `leader_census_payment` (
+          `id` INT UNSIGNED NOT NULL AUTO_INCREMENT, `wdb_leader_id` INT UNSIGNED NOT NULL,
+          `leader_reg_no` VARCHAR(40) NOT NULL, `leader_name` VARCHAR(150) NULL,
+          `wdb_group_id` INT UNSIGNED NULL, `census_year` SMALLINT UNSIGNED NOT NULL,
+          `paid_date` DATE NOT NULL, `fee_amount` DECIMAL(12,2) NOT NULL DEFAULT 0,
+          `invoice_id` INT UNSIGNED NULL, `invoice_line_id` INT UNSIGNED NULL,
+          `source` ENUM('manual','bulk') NOT NULL DEFAULT 'manual', `recorded_by` VARCHAR(80) NULL,
+          `recorded_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP, PRIMARY KEY (`id`),
+          UNIQUE KEY `uq_leader_census_year` (`wdb_leader_id`, `census_year`)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci",
+        "CREATE TABLE IF NOT EXISTS `finance_account` (
+          `code` VARCHAR(40) NOT NULL, `name` VARCHAR(120) NOT NULL,
+          `account_kind` ENUM('asset','liability') NOT NULL DEFAULT 'asset',
+          `current_balance` DECIMAL(14,2) NOT NULL DEFAULT 0, `is_active` TINYINT(1) NOT NULL DEFAULT 1,
+          PRIMARY KEY (`code`)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci",
+        "CREATE TABLE IF NOT EXISTS `finance_fy` (
+          `fy_label` VARCHAR(20) NOT NULL, `start_date` DATE NOT NULL, `end_date` DATE NOT NULL,
+          `opening_cash` DECIMAL(14,2) NOT NULL DEFAULT 0, `opening_bank` DECIMAL(14,2) NOT NULL DEFAULT 0,
+          `opening_due_to_nhq` DECIMAL(14,2) NOT NULL DEFAULT 0, `closing_cash` DECIMAL(14,2) NULL,
+          `closing_bank` DECIMAL(14,2) NULL, `closing_due_to_nhq` DECIMAL(14,2) NULL,
+          `status` ENUM('open','closed') NOT NULL DEFAULT 'open', `closed_by` VARCHAR(80) NULL,
+          `closed_at` DATETIME NULL, PRIMARY KEY (`fy_label`)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci",
+        "CREATE TABLE IF NOT EXISTS `finance_ledger_entry` (
+          `id` INT UNSIGNED NOT NULL AUTO_INCREMENT, `entry_no` VARCHAR(40) NOT NULL,
+          `entry_date` DATE NOT NULL, `fy_label` VARCHAR(20) NOT NULL, `account_code` VARCHAR(40) NOT NULL,
+          `direction` ENUM('in','out') NOT NULL, `amount` DECIMAL(12,2) NOT NULL,
+          `balance_after` DECIMAL(14,2) NOT NULL DEFAULT 0,
+          `entry_type` ENUM('invoice_receipt','bank_deposit','bank_withdrawal','nhq_payment','opening','reversal','adjustment') NOT NULL,
+          `ref_type` VARCHAR(40) NULL, `ref_id` INT UNSIGNED NULL, `reverses_entry_id` INT UNSIGNED NULL,
+          `description` VARCHAR(255) NOT NULL DEFAULT '', `recorded_by` VARCHAR(80) NULL,
+          `recorded_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP, PRIMARY KEY (`id`),
+          UNIQUE KEY `uq_fle_entry_no` (`entry_no`)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci",
+        "CREATE TABLE IF NOT EXISTS `finance_bank_transfer` (
+          `id` INT UNSIGNED NOT NULL AUTO_INCREMENT, `transfer_date` DATE NOT NULL,
+          `amount` DECIMAL(12,2) NOT NULL, `description` VARCHAR(255) NOT NULL,
+          `cash_entry_id` INT UNSIGNED NULL, `bank_entry_id` INT UNSIGNED NULL,
+          `recorded_by` VARCHAR(80) NULL, `recorded_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+          PRIMARY KEY (`id`)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci",
+        "CREATE TABLE IF NOT EXISTS `finance_withdrawal` (
+          `id` INT UNSIGNED NOT NULL AUTO_INCREMENT, `request_date` DATE NOT NULL,
+          `amount` DECIMAL(12,2) NOT NULL, `description` VARCHAR(255) NOT NULL,
+          `purpose_type` ENUM('general','nhq_census','other_payment') NOT NULL DEFAULT 'general',
+          `census_year` SMALLINT UNSIGNED NULL,
+          `status` ENUM('draft','pending_auth','authorized','pending_dc','approved','rejected','cancelled') NOT NULL DEFAULT 'pending_auth',
+          `requested_by` VARCHAR(80) NOT NULL, `requested_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+          `authorized_by` VARCHAR(80) NULL, `authorized_at` DATETIME NULL, `authorizer_role_label` VARCHAR(80) NULL,
+          `approved_by` VARCHAR(80) NULL, `approved_at` DATETIME NULL, `rejected_by` VARCHAR(80) NULL,
+          `rejected_at` DATETIME NULL, `reject_reason` VARCHAR(255) NULL, `voucher_id` INT UNSIGNED NULL,
+          `bank_entry_id` INT UNSIGNED NULL, `nhq_entry_id` INT UNSIGNED NULL, PRIMARY KEY (`id`)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci",
+        "CREATE TABLE IF NOT EXISTS `finance_payment_voucher` (
+          `id` INT UNSIGNED NOT NULL AUTO_INCREMENT, `voucher_no` VARCHAR(40) NOT NULL,
+          `voucher_date` DATE NOT NULL, `fy_label` VARCHAR(20) NOT NULL, `payee_name` VARCHAR(200) NOT NULL,
+          `payee_details` VARCHAR(255) NULL, `amount` DECIMAL(12,2) NOT NULL, `amount_words` VARCHAR(255) NOT NULL DEFAULT '',
+          `purpose` VARCHAR(255) NOT NULL, `purpose_type` ENUM('general','nhq_census','other_payment') NOT NULL DEFAULT 'general',
+          `census_year` SMALLINT UNSIGNED NULL, `withdrawal_id` INT UNSIGNED NULL,
+          `status` ENUM('issued','void') NOT NULL DEFAULT 'issued', `authorized_by_name` VARCHAR(120) NULL,
+          `authorized_at` DATETIME NULL, `approved_by_name` VARCHAR(120) NULL, `approved_at` DATETIME NULL,
+          `officer_name` VARCHAR(150) NULL, `officer_title` VARCHAR(150) NULL, `issued_by` VARCHAR(80) NULL,
+          `issued_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP, `void_reason` VARCHAR(255) NULL,
+          `voided_by` VARCHAR(80) NULL, `voided_at` DATETIME NULL, `notes` VARCHAR(255) NULL,
+          PRIMARY KEY (`id`), UNIQUE KEY `uq_fpv_no` (`voucher_no`)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci",
+        "CREATE TABLE IF NOT EXISTS `census_nhq_remittance` (
+          `id` INT UNSIGNED NOT NULL AUTO_INCREMENT, `census_year` SMALLINT UNSIGNED NOT NULL,
+          `amount` DECIMAL(12,2) NOT NULL, `remitted_on` DATE NOT NULL, `withdrawal_id` INT UNSIGNED NULL,
+          `voucher_id` INT UNSIGNED NULL, `notes` VARCHAR(255) NULL, `recorded_by` VARCHAR(80) NULL,
+          `recorded_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP, PRIMARY KEY (`id`)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci",
+        "CREATE TABLE IF NOT EXISTS `finance_bank_reconciliation` (
+          `id` INT UNSIGNED NOT NULL AUTO_INCREMENT, `period_month` TINYINT UNSIGNED NOT NULL,
+          `period_year` SMALLINT UNSIGNED NOT NULL, `statement_date` DATE NOT NULL,
+          `statement_ending_balance` DECIMAL(14,2) NOT NULL DEFAULT 0, `book_balance` DECIMAL(14,2) NOT NULL DEFAULT 0,
+          `cleared_deposits` DECIMAL(14,2) NOT NULL DEFAULT 0, `cleared_withdrawals` DECIMAL(14,2) NOT NULL DEFAULT 0,
+          `outstanding_deposits` DECIMAL(14,2) NOT NULL DEFAULT 0, `outstanding_withdrawals` DECIMAL(14,2) NOT NULL DEFAULT 0,
+          `adjusted_balance` DECIMAL(14,2) NOT NULL DEFAULT 0,
+          `status` ENUM('draft','submitted','reviewed') NOT NULL DEFAULT 'draft',
+          `prepared_by` VARCHAR(80) NULL, `prepared_at` DATETIME NULL, `reviewed_by` VARCHAR(80) NULL,
+          `reviewed_at` DATETIME NULL, `notes` VARCHAR(255) NULL, PRIMARY KEY (`id`),
+          UNIQUE KEY `uq_fbr_period` (`period_year`, `period_month`)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci",
+        "CREATE TABLE IF NOT EXISTS `finance_bank_reconciliation_line` (
+          `id` INT UNSIGNED NOT NULL AUTO_INCREMENT, `reconciliation_id` INT UNSIGNED NOT NULL,
+          `ledger_entry_id` INT UNSIGNED NOT NULL, `is_cleared` TINYINT(1) NOT NULL DEFAULT 1,
+          PRIMARY KEY (`id`), UNIQUE KEY `uq_fbrl` (`reconciliation_id`, `ledger_entry_id`)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci",
+        "CREATE TABLE IF NOT EXISTS `finance_staff_capability` (
+          `wdb_user_id` INT UNSIGNED NOT NULL, `collector` TINYINT(1) NOT NULL DEFAULT 0,
+          `authorizer` TINYINT(1) NOT NULL DEFAULT 0, `dc_approver` TINYINT(1) NOT NULL DEFAULT 0,
+          `reconciler` TINYINT(1) NOT NULL DEFAULT 0, `updated_by` VARCHAR(80) NULL,
+          `updated_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+          PRIMARY KEY (`wdb_user_id`)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci",
+        "CREATE TABLE IF NOT EXISTS `finance_audit_log` (
+          `id` BIGINT UNSIGNED NOT NULL AUTO_INCREMENT, `actor` VARCHAR(80) NULL, `action` VARCHAR(80) NOT NULL,
+          `ref_type` VARCHAR(40) NULL, `ref_id` INT UNSIGNED NULL, `detail_json` MEDIUMTEXT NULL,
+          `created_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP, PRIMARY KEY (`id`)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci",
+    ] as $sql) {
+        @$conn->query($sql);
     }
-    // Create tables via individual statements if missing (avoid USE/multi issues).
-    $tables = [
-        'census_fee', 'census_fee_history', 'census_collection_period', 'finance_invoice',
-        'finance_invoice_line', 'scout_census_payment', 'leader_census_payment', 'finance_account',
-        'finance_fy', 'finance_ledger_entry', 'finance_bank_transfer', 'finance_withdrawal',
-        'finance_payment_voucher', 'census_nhq_remittance', 'finance_bank_reconciliation',
-        'finance_bank_reconciliation_line', 'finance_staff_capability', 'finance_audit_log',
-    ];
-    $missing = false;
-    foreach ($tables as $t) {
-        if (!table_exists($conn, $t)) {
-            $missing = true;
-            break;
-        }
-    }
-    if ($missing) {
-        $raw = file_get_contents($sqlFile);
-        $raw = preg_replace('/^USE\s+`?[^`;]+`?\s*;/mi', '', $raw);
-        foreach (preg_split('/;\s*\n/', $raw) as $stmt) {
-            $stmt = trim($stmt);
-            if ($stmt === '' || str_starts_with($stmt, '--')) {
-                continue;
-            }
-            @$conn->query($stmt);
-        }
-    }
-    // Seed accounts / settings if empty.
     @$conn->query("INSERT IGNORE INTO finance_account (code, name, account_kind, current_balance, is_active) VALUES
         ('cash_on_hand','Cash on hand','asset',0,1),
         ('bank','District scout bank','asset',0,1),
