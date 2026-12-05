@@ -27,7 +27,10 @@ $leaders = ($tab === 'leader' && $conn_wdb instanceof mysqli) ? census_unpaid_le
             <select name="tab" class="form-select"><option value="scout" <?php echo $tab==='scout'?'selected':''; ?>>Scouts</option><option value="leader" <?php echo $tab==='leader'?'selected':''; ?>>Leaders</option></select>
         </div>
         <button class="btn btn-primary" type="submit">Show</button>
-        <?php if (finance_can_collect($conn)): ?><a class="btn btn-secondary" href="CensusBulkCollect.php">Bulk collect</a><?php endif; ?>
+        <?php if (finance_can_collect($conn)): ?>
+            <a class="btn btn-secondary" href="CensusBulkCollect.php">Bulk CSV</a>
+            <a class="btn btn-secondary" href="CensusBulkCollect.php?download=unpaid&amp;year=<?php echo (int) $year; ?>&amp;member_type=<?php echo urlencode($tab); ?>">Download unpaid CSV</a>
+        <?php endif; ?>
     </form>
     <div class="ks-sheet">
         <?php if ($tab === 'scout'): ?>

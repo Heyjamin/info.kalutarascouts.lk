@@ -10,6 +10,7 @@ if (!$v) {
 }
 $org = finance_setting($conn, 'finance_bank_account_name', 'Kalutara District Scout Association');
 $bank = finance_setting($conn, 'finance_bank_name', '');
+$branch = finance_setting($conn, 'finance_bank_branch', '');
 $acc = finance_setting($conn, 'finance_bank_account_no', '');
 ?>
 <!DOCTYPE html>
@@ -42,7 +43,12 @@ $acc = finance_setting($conn, 'finance_bank_account_no', '');
     <div class="row"><span>Purpose</span><span><?php echo h($v['purpose']); ?></span></div>
     <div class="row"><span>Type</span><span><?php echo h($v['purpose_type']); ?><?php if ($v['census_year']): ?> · census <?php echo (int) $v['census_year']; ?><?php endif; ?></span></div>
     <div class="row"><span>Withdrawal ref</span><span>#<?php echo (int) $v['withdrawal_id']; ?></span></div>
-    <p style="margin-top:1rem;font-size:.9rem;">This payment is a valid obligation of the district. Drawn from district bank<?php echo $bank ? ' (' . h($bank) . ')' : ''; ?><?php echo $acc ? ' A/C ' . h($acc) : ''; ?>.</p>
+    <p style="margin-top:1rem;font-size:.9rem;">This payment is a valid obligation of the district. Drawn from district bank<?php
+        echo $bank ? ' (' . h($bank) : '';
+        echo $branch ? ($bank ? ', ' : ' (') . h($branch) : '';
+        echo ($bank || $branch) ? ')' : '';
+        echo $acc ? ' A/C ' . h($acc) : '';
+    ?>.</p>
 </div>
 <div class="sign">
     <div>Prepared / issued<br><?php echo h($v['issued_by']); ?></div>

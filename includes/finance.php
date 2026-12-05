@@ -171,6 +171,7 @@ function ensure_finance_schema(mysqli $conn): void
         'finance_fy_end_month' => '12',
         'finance_census_officer_title' => 'Authorized Census Officer',
         'finance_bank_account_name' => 'Kalutara District Scout Association',
+        'finance_bank_branch' => '',
         'finance_nhq_payee_name' => 'National Headquarters — Sri Lanka Scout Association',
         'finance_undeposited_warn_days' => '3',
         'finance_retention_note' => 'Retain finance records for at least 7 years for audit.',
@@ -306,11 +307,252 @@ function finance_audit(mysqli $conn, string $action, ?string $refType = null, ?i
     }
 }
 
+/** Finance is limited to district officials / administrators (not group leaders or Badge Secretary alone). */
+function finance_is_district_staff(): bool
+{
+    if (function_exists('role_is_admin') && role_is_admin(app_role())) {
+        return true;
+    }
+    return function_exists('access_is_district') && access_is_district();
+}
+
+/** Whether a post / designation name is specifically ADC Admin (not a generic admin or other ADC). */
+function finance_label_is_adc_admin(string $name): bool
+{
+    $name = trim(preg_replace('/\s+/', ' ', $name) ?? $name);
+    if ($name === '') {
+        return false;
+    }
+    return (bool) preg_match(
+        '/\badc\s*[\/\-–,]?\s*admin\b|assistant\s+district\s+commissioner\s*(?:\([^)]*\)\s*)?admin\b/i',
+        $name
+    );
+}
+
+function finance_email_is_adc_admin(string $email): bool
+{
+    $email = strtolower(trim($email));
+    if ($email === '') {
+        return false;
+    }
+    // Exact local-part only — not a loose substring match.
+    return (bool) preg_match('/^adc\.admin(?:\+[^@]+)?@/i', $email);
+}
+
+/**
+ * Only ADC Admin may change district bank account details.
+ * Portal administrator role alone is not enough.
+ * Detected from current district/warrant posts, WDB designation, or adc.admin@… email.
+ */
+function finance_can_edit_bank_account(?mysqli $conn_wdb = null): bool
+{
+    if (function_exists('staff_access')) {
+        $acc = staff_access();
+        foreach (($acc['posts'] ?? []) as $post) {
+            if (finance_label_is_adc_admin((string) $post)) {
+                return true;
+            }
+        }
+    }
+
+    $email = strtolower(trim((string) ($_SESSION['staff_email'] ?? '')));
+    if (finance_email_is_adc_admin($email)) {
+        return true;
+    }
+
+    if (!$conn_wdb instanceof mysqli) {
+        return false;
+    }
+    $userId = (int) ($_SESSION['user_id'] ?? 0);
+    if ($userId <= 0) {
+        return false;
+    }
+
+    $hasDesignation = false;
+    $cols = @$conn_wdb->query("SHOW COLUMNS FROM users LIKE 'designation'");
+    if ($cols && $cols->num_rows > 0) {
+        $hasDesignation = true;
+    }
+    if ($cols) {
+        $cols->free();
+    }
+
+    $designation = '';
+    $dbEmail = '';
+    if ($hasDesignation) {
+        $stmt = @$conn_wdb->prepare('SELECT designation, email FROM users WHERE id = ? LIMIT 1');
+        if ($stmt) {
+            $stmt->bind_param('i', $userId);
+            $stmt->execute();
+            $stmt->bind_result($designation, $dbEmail);
+            $stmt->fetch();
+            $stmt->close();
+        }
+    } else {
+        $stmt = @$conn_wdb->prepare('SELECT email FROM users WHERE id = ? LIMIT 1');
+        if ($stmt) {
+            $stmt->bind_param('i', $userId);
+            $stmt->execute();
+            $stmt->bind_result($dbEmail);
+            $stmt->fetch();
+            $stmt->close();
+        }
+    }
+
+    if (finance_label_is_adc_admin((string) $designation) || finance_email_is_adc_admin((string) $dbEmail)) {
+        return true;
+    }
+
+    // Live district appointment / warrant post check (session posts may be empty for some admins).
+    $emailLookup = $email !== '' ? $email : strtolower(trim((string) $dbEmail));
+    if ($emailLookup !== '' && function_exists('access_lookup_leader')) {
+        $found = access_lookup_leader($conn_wdb, $emailLookup);
+        foreach (($found['posts'] ?? []) as $post) {
+            if (finance_label_is_adc_admin((string) $post)) {
+                return true;
+            }
+        }
+    }
+
+    return false;
+}
+
+/**
+ * Active WDB staff accounts that are district officials (administrator role, current district
+ * appointment / district warrant post, or portal Staff access override to district).
+ *
+ * @return list<array{id:int,full_name:string,username:string,email:string,role:string,post_label:string}>
+ */
+function finance_list_district_officials(mysqli $conn, ?mysqli $conn_wdb): array
+{
+    if (!$conn_wdb instanceof mysqli) {
+        return [];
+    }
+    $byId = [];
+
+    // WDB administrators always qualify.
+    $res = @$conn_wdb->query("SELECT id, full_name, username, email, role FROM users WHERE is_active = 1 AND role = 'administrator' ORDER BY full_name LIMIT 500");
+    while ($res && ($row = $res->fetch_assoc())) {
+        $id = (int) $row['id'];
+        $byId[$id] = [
+            'id' => $id,
+            'full_name' => (string) $row['full_name'],
+            'username' => (string) $row['username'],
+            'email' => (string) $row['email'],
+            'role' => (string) $row['role'],
+            'post_label' => 'Administrator',
+        ];
+    }
+    if ($res) {
+        $res->free();
+    }
+
+    // District appointments and district-level warrant posts, matched to a signed-in user by email.
+    $sql = "SELECT u.id, u.full_name, u.username, u.email, u.role,
+                   COALESCE(NULLIF(TRIM(dp.name), ''), NULLIF(TRIM(ap.name), ''), 'District official') AS post_label
+            FROM users u
+            INNER JOIN people p ON LOWER(p.email) = LOWER(u.email)
+            INNER JOIN leaders l ON l.person_id = p.id AND l.is_active = 1
+            LEFT JOIN leader_district_appointments lda ON lda.leader_id = l.id AND lda.retired_on IS NULL
+            LEFT JOIN district_posts dp ON dp.id = lda.district_post_id
+            LEFT JOIN warrants w ON w.leader_id = l.id AND w.status = 'active' AND w.valid_until >= CURDATE()
+            LEFT JOIN appointment_posts ap ON ap.id = w.appointment_post_id
+            WHERE u.is_active = 1
+              AND (
+                    dp.id IS NOT NULL
+                    OR LOWER(COALESCE(ap.name, '')) LIKE '%district%'
+                  )
+              AND LOWER(COALESCE(ap.name, '')) NOT LIKE '%badge%secretary%'
+              AND LOWER(COALESCE(dp.name, '')) NOT LIKE '%badge%secretary%'
+            ORDER BY u.full_name
+            LIMIT 800";
+    $res = @$conn_wdb->query($sql);
+    while ($res && ($row = $res->fetch_assoc())) {
+        $id = (int) $row['id'];
+        if (!isset($byId[$id])) {
+            $byId[$id] = [
+                'id' => $id,
+                'full_name' => (string) $row['full_name'],
+                'username' => (string) $row['username'],
+                'email' => (string) $row['email'],
+                'role' => (string) $row['role'],
+                'post_label' => (string) $row['post_label'],
+            ];
+        } elseif ($byId[$id]['post_label'] === 'Administrator' && (string) $row['post_label'] !== '') {
+            // Keep admin label; otherwise first post wins.
+        } elseif ($byId[$id]['post_label'] === 'Administrator') {
+            // no-op
+        }
+    }
+    if ($res) {
+        $res->free();
+    }
+
+    // Portal Staff access overrides to district (even without a live district post).
+    if (table_exists($conn, 'portal_staff_access')) {
+        $overrideIds = [];
+        $ores = @$conn->query("SELECT wdb_user_id FROM portal_staff_access WHERE access_level = 'district'");
+        while ($ores && ($orow = $ores->fetch_assoc())) {
+            $overrideIds[] = (int) $orow['wdb_user_id'];
+        }
+        if ($ores) {
+            $ores->free();
+        }
+        foreach ($overrideIds as $oid) {
+            if ($oid <= 0 || isset($byId[$oid])) {
+                continue;
+            }
+            $stmt = @$conn_wdb->prepare('SELECT id, full_name, username, email, role FROM users WHERE id = ? AND is_active = 1 LIMIT 1');
+            if (!$stmt) {
+                continue;
+            }
+            $stmt->bind_param('i', $oid);
+            $stmt->execute();
+            $ures = $stmt->get_result();
+            if ($urow = $ures ? $ures->fetch_assoc() : null) {
+                $byId[$oid] = [
+                    'id' => $oid,
+                    'full_name' => (string) $urow['full_name'],
+                    'username' => (string) $urow['username'],
+                    'email' => (string) $urow['email'],
+                    'role' => (string) $urow['role'],
+                    'post_label' => 'District (access override)',
+                ];
+            }
+            $stmt->close();
+        }
+    }
+
+    $list = array_values($byId);
+    usort($list, static function (array $a, array $b): int {
+        return strcasecmp($a['full_name'], $b['full_name']);
+    });
+    return $list;
+}
+
+function finance_is_district_official_user(mysqli $conn, ?mysqli $conn_wdb, int $userId): bool
+{
+    if ($userId <= 0) {
+        return false;
+    }
+    foreach (finance_list_district_officials($conn, $conn_wdb) as $u) {
+        if ((int) $u['id'] === $userId) {
+            return true;
+        }
+    }
+    return false;
+}
+
 function finance_capability(mysqli $conn, int $userId = 0): array
 {
     ensure_finance_schema($conn);
-    $caps = ['collector' => false, 'authorizer' => false, 'dc_approver' => false, 'reconciler' => false];
-    if (function_exists('role_is_admin') && role_is_admin(app_role())) {
+    $caps = ['collector' => false, 'authorizer' => false, 'dc_approver' => false, 'reconciler' => false, 'is_admin' => false];
+    // Checking another user's caps (e.g. officer tools) skips the signed-in district gate.
+    $checkingSelf = $userId <= 0 || $userId === finance_wdb_user_id();
+    if ($checkingSelf && !finance_is_district_staff()) {
+        return $caps;
+    }
+    if (function_exists('role_is_admin') && role_is_admin(app_role()) && $checkingSelf) {
         return ['collector' => true, 'authorizer' => true, 'dc_approver' => true, 'reconciler' => true, 'is_admin' => true];
     }
     $uid = $userId > 0 ? $userId : finance_wdb_user_id();
@@ -329,49 +571,76 @@ function finance_capability(mysqli $conn, int $userId = 0): array
             $stmt->close();
         }
     }
-    // Operators default to collector if no row.
-    if (!$caps['collector'] && function_exists('normalize_user_role') && normalize_user_role(app_role()) === 'operator') {
-        $caps['collector'] = true;
-    }
-    $caps['is_admin'] = false;
     return $caps;
 }
 
 function finance_can_collect(mysqli $conn): bool
 {
+    if (!finance_is_district_staff()) {
+        return false;
+    }
     $c = finance_capability($conn);
     return !empty($c['collector']) || !empty($c['is_admin']);
 }
 
 function finance_can_authorize(mysqli $conn): bool
 {
+    if (!finance_is_district_staff()) {
+        return false;
+    }
     $c = finance_capability($conn);
     return !empty($c['authorizer']) || !empty($c['is_admin']);
 }
 
 function finance_can_dc_approve(mysqli $conn): bool
 {
+    if (!finance_is_district_staff()) {
+        return false;
+    }
     $c = finance_capability($conn);
     return !empty($c['dc_approver']) || !empty($c['is_admin']);
 }
 
 function finance_can_reconcile(mysqli $conn): bool
 {
+    if (!finance_is_district_staff()) {
+        return false;
+    }
     $c = finance_capability($conn);
     return !empty($c['reconciler']) || !empty($c['is_admin']);
 }
 
 function finance_can_view(mysqli $conn): bool
 {
+    if (!finance_is_district_staff()) {
+        return false;
+    }
     $c = finance_capability($conn);
     return !empty($c['collector']) || !empty($c['authorizer']) || !empty($c['dc_approver']) || !empty($c['reconciler']) || !empty($c['is_admin']);
+}
+
+/**
+ * Ensure a district official keeps/gains collector access (needed for census officer).
+ */
+function finance_ensure_collector_capability(mysqli $conn, int $userId, string $by): bool
+{
+    if ($userId <= 0) {
+        return false;
+    }
+    $existing = finance_capability($conn, $userId);
+    return finance_save_capability($conn, $userId, [
+        'collector' => true,
+        'authorizer' => !empty($existing['authorizer']),
+        'dc_approver' => !empty($existing['dc_approver']),
+        'reconciler' => !empty($existing['reconciler']),
+    ], $by);
 }
 
 function require_finance_view(mysqli $conn): void
 {
     require_staff();
     ensure_finance_schema($conn);
-    if (!finance_can_view($conn) && !(function_exists('role_is_admin') && role_is_admin(app_role()))) {
+    if (!finance_can_view($conn)) {
         header('Location: /pages/unauthorized.php');
         exit();
     }
@@ -996,9 +1265,13 @@ function finance_create_invoice(mysqli $conn, array $header, array $lines, strin
         }
         $lineId = (int) $conn->insert_id;
 
+        $linePaidDate = trim((string) ($ln['paid_date'] ?? ''));
+        if ($linePaidDate === '' || !preg_match('/^\d{4}-\d{2}-\d{2}$/', $linePaidDate)) {
+            $linePaidDate = $date;
+        }
         if ($lineType === 'census_scout' && $scId) {
             $censusTotal += $lineTotal;
-            if (!census_mark_scout_paid_row($conn, $scId, (string) ($ln['scout_reg'] ?? ''), $cy, $date, $lineTotal, $invoiceId, $lineId, $source, $by)) {
+            if (!census_mark_scout_paid_row($conn, $scId, (string) ($ln['scout_reg'] ?? ''), $cy, $linePaidDate, $lineTotal, $invoiceId, $lineId, $source, $by)) {
                 $conn->rollback();
                 return ['ok' => false, 'error' => 'Could not record scout census payment.'];
             }
@@ -1011,7 +1284,7 @@ function finance_create_invoice(mysqli $conn, array $header, array $lines, strin
                 (string) ($ln['leader_name'] ?? ''),
                 isset($ln['group_id']) ? (int) $ln['group_id'] : null,
                 $cy,
-                $date,
+                $linePaidDate,
                 $lineTotal,
                 $invoiceId,
                 $lineId,

@@ -415,3 +415,280 @@ function census_scout_payment_history(mysqli $conn, int $scId): array
     }
     return $rows;
 }
+
+/** Canonical header row for bulk census CSV import/export. */
+function census_bulk_csv_headers(): array
+{
+    return ['member_type', 'register_no', 'census_year', 'paid_date', 'name', 'group_name'];
+}
+
+/**
+ * Map a CSV header cell to a canonical field name.
+ */
+function census_bulk_csv_normalize_header(string $raw): string
+{
+    $h = strtolower(trim($raw));
+    $h = preg_replace('/^\xEF\xBB\xBF/', '', $h) ?? $h;
+    $h = str_replace([' ', '-'], '_', $h);
+    $aliases = [
+        'member_type' => 'member_type',
+        'type' => 'member_type',
+        'member' => 'member_type',
+        'register_no' => 'register_no',
+        'reg_no' => 'register_no',
+        'reg' => 'register_no',
+        'registration_number' => 'register_no',
+        'sc_regno' => 'register_no',
+        'census_year' => 'census_year',
+        'year' => 'census_year',
+        'paid_date' => 'paid_date',
+        'date' => 'paid_date',
+        'payment_date' => 'paid_date',
+        'name' => 'name',
+        'full_name' => 'name',
+        'group_name' => 'group_name',
+        'group' => 'group_name',
+        'scout_group' => 'group_name',
+    ];
+    return $aliases[$h] ?? $h;
+}
+
+/**
+ * Parse an uploaded bulk census CSV into row arrays.
+ * @return array{ok:bool,error?:string,rows?:list<array<string,string>>}
+ */
+function census_parse_bulk_csv(string $path): array
+{
+    if (!is_readable($path)) {
+        return ['ok' => false, 'error' => 'Could not read the uploaded file.'];
+    }
+    $raw = file_get_contents($path);
+    if ($raw === false || $raw === '') {
+        return ['ok' => false, 'error' => 'The CSV file is empty.'];
+    }
+    $raw = preg_replace('/^\xEF\xBB\xBF/', '', $raw) ?? $raw;
+    $delimiter = (substr_count($raw, ';') > substr_count($raw, ',')) ? ';' : ',';
+    $fh = fopen('php://memory', 'r+b');
+    if (!$fh) {
+        return ['ok' => false, 'error' => 'Could not open the uploaded file.'];
+    }
+    fwrite($fh, $raw);
+    rewind($fh);
+    $headerLine = fgetcsv($fh, 0, $delimiter);
+    if ($headerLine === false || $headerLine === [null] || $headerLine === []) {
+        fclose($fh);
+        return ['ok' => false, 'error' => 'Missing CSV header row.'];
+    }
+    $map = [];
+    foreach ($headerLine as $i => $label) {
+        $canon = census_bulk_csv_normalize_header((string) $label);
+        if ($canon !== '') {
+            $map[$i] = $canon;
+        }
+    }
+    if (!in_array('register_no', $map, true)) {
+        fclose($fh);
+        return ['ok' => false, 'error' => 'CSV must include a register_no column (aliases: reg_no, reg, registration_number).'];
+    }
+    $rows = [];
+    $lineNo = 1;
+    while (($cols = fgetcsv($fh, 0, $delimiter)) !== false) {
+        $lineNo++;
+        if ($cols === [null] || $cols === []) {
+            continue;
+        }
+        $allEmpty = true;
+        foreach ($cols as $c) {
+            if (trim((string) $c) !== '') {
+                $allEmpty = false;
+                break;
+            }
+        }
+        if ($allEmpty) {
+            continue;
+        }
+        $row = [
+            'member_type' => '',
+            'register_no' => '',
+            'census_year' => '',
+            'paid_date' => '',
+            'name' => '',
+            'group_name' => '',
+            '_line' => (string) $lineNo,
+        ];
+        foreach ($map as $i => $key) {
+            if (!array_key_exists($key, $row)) {
+                continue;
+            }
+            $row[$key] = trim((string) ($cols[$i] ?? ''));
+        }
+        if ($row['register_no'] === '') {
+            continue;
+        }
+        $rows[] = $row;
+        if (count($rows) > 1000) {
+            fclose($fh);
+            return ['ok' => false, 'error' => 'CSV has more than 1000 data rows. Split the file and upload in batches.'];
+        }
+    }
+    fclose($fh);
+    if (!$rows) {
+        return ['ok' => false, 'error' => 'No data rows found under the header.'];
+    }
+    return ['ok' => true, 'rows' => $rows];
+}
+
+/**
+ * Resolve CSV / pasted rows into invoice lines. Skips already-paid members.
+ *
+ * @param list<array<string,mixed>> $entries Each: member_type, register_no, census_year?, paid_date?
+ * @return array{lines:list<array>,results:list<array{reg:string,ok:bool,msg:string}>}
+ */
+function census_bulk_build_lines(
+    mysqli $conn,
+    ?mysqli $conn_wdb,
+    array $entries,
+    int $defaultYear,
+    string $defaultPaidDate,
+    string $defaultMemberType = 'scout'
+): array {
+    $lines = [];
+    $results = [];
+    $seen = [];
+    $feeCache = [];
+
+    foreach ($entries as $entry) {
+        $reg = trim((string) ($entry['register_no'] ?? $entry['reg'] ?? ''));
+        if ($reg === '') {
+            continue;
+        }
+        $typeRaw = strtolower(trim((string) ($entry['member_type'] ?? '')));
+        if ($typeRaw === '' || $typeRaw === 'scouts') {
+            $type = in_array($defaultMemberType, ['scout', 'leader'], true) ? $defaultMemberType : 'scout';
+        } elseif (in_array($typeRaw, ['scout', 'scouts', 's'], true)) {
+            $type = 'scout';
+        } elseif (in_array($typeRaw, ['leader', 'leaders', 'l'], true)) {
+            $type = 'leader';
+        } else {
+            $results[] = ['reg' => $reg, 'ok' => false, 'msg' => 'Invalid member_type (use scout or leader)'];
+            continue;
+        }
+
+        $year = (int) ($entry['census_year'] ?? 0);
+        if ($year < 1900) {
+            $year = $defaultYear;
+        }
+        $paidDate = trim((string) ($entry['paid_date'] ?? ''));
+        if ($paidDate === '') {
+            $paidDate = $defaultPaidDate;
+        }
+        if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $paidDate)) {
+            // Accept DD/MM/YYYY
+            if (preg_match('/^(\d{1,2})[\/.\-](\d{1,2})[\/.\-](\d{4})$/', $paidDate, $m)) {
+                $paidDate = sprintf('%04d-%02d-%02d', (int) $m[3], (int) $m[2], (int) $m[1]);
+            } else {
+                $results[] = ['reg' => $reg, 'ok' => false, 'msg' => 'Invalid paid_date (use YYYY-MM-DD)'];
+                continue;
+            }
+        }
+
+        $dupKey = $type . '|' . strtoupper($reg) . '|' . $year;
+        if (isset($seen[$dupKey])) {
+            $results[] = ['reg' => $reg, 'ok' => false, 'msg' => 'Duplicate in file'];
+            continue;
+        }
+        $seen[$dupKey] = true;
+
+        $feeKey = $type . ':' . $year;
+        if (!array_key_exists($feeKey, $feeCache)) {
+            $feeCache[$feeKey] = census_fee_for_year($conn, $year, $type);
+        }
+        $fee = $feeCache[$feeKey];
+        if ($fee === null) {
+            $results[] = ['reg' => $reg, 'ok' => false, 'msg' => 'No ' . $type . ' fee configured for ' . $year];
+            continue;
+        }
+
+        if ($type === 'scout') {
+            $scout = census_resolve_scout($conn, $reg);
+            if (!$scout) {
+                $results[] = ['reg' => $reg, 'ok' => false, 'msg' => 'Scout not found'];
+                continue;
+            }
+            if ((int) ($scout['sc_status'] ?? 1) === 0) {
+                $results[] = ['reg' => $reg, 'ok' => false, 'msg' => 'Inactive scout'];
+                continue;
+            }
+            if (census_is_scout_paid($conn, (int) $scout['sc_Id'], $year)) {
+                $results[] = ['reg' => $scout['sc_RegNo'], 'ok' => false, 'msg' => 'Already paid for ' . $year];
+                continue;
+            }
+            $lines[] = [
+                'line_type' => 'census_scout',
+                'description' => 'Scout census ' . $year . ' · ' . $scout['sc_RegNo'],
+                'unit_amount' => (float) $fee,
+                'qty' => 1,
+                'census_year' => $year,
+                'paid_date' => $paidDate,
+                'sc_Id' => (int) $scout['sc_Id'],
+                'scout_reg' => $scout['sc_RegNo'],
+            ];
+            $results[] = [
+                'reg' => $scout['sc_RegNo'],
+                'ok' => true,
+                'msg' => trim(($scout['sc_firstName'] ?? '') . ' ' . ($scout['sc_lastName'] ?? '')) . ' · Rs. ' . number_format((float) $fee, 2),
+            ];
+        } else {
+            if (!$conn_wdb instanceof mysqli) {
+                $results[] = ['reg' => $reg, 'ok' => false, 'msg' => 'Warrant DB unavailable for leaders'];
+                continue;
+            }
+            $leader = census_resolve_leader($conn_wdb, $reg);
+            if (!$leader) {
+                $results[] = ['reg' => $reg, 'ok' => false, 'msg' => 'Leader not found'];
+                continue;
+            }
+            if ((int) ($leader['is_active'] ?? 0) !== 1) {
+                $results[] = ['reg' => $reg, 'ok' => false, 'msg' => 'Inactive leader'];
+                continue;
+            }
+            if (census_is_leader_paid($conn, (int) $leader['id'], $year)) {
+                $results[] = ['reg' => (string) $leader['registration_number'], 'ok' => false, 'msg' => 'Already paid for ' . $year];
+                continue;
+            }
+            $lines[] = [
+                'line_type' => 'census_leader',
+                'description' => 'Leader census ' . $year . ' · ' . $leader['registration_number'],
+                'unit_amount' => (float) $fee,
+                'qty' => 1,
+                'census_year' => $year,
+                'paid_date' => $paidDate,
+                'wdb_leader_id' => (int) $leader['id'],
+                'leader_reg' => (string) $leader['registration_number'],
+                'leader_name' => (string) ($leader['full_name'] ?? ''),
+                'group_id' => (int) ($leader['scout_group_id'] ?? 0) ?: null,
+            ];
+            $results[] = [
+                'reg' => (string) $leader['registration_number'],
+                'ok' => true,
+                'msg' => (string) ($leader['full_name'] ?? '') . ' · Rs. ' . number_format((float) $fee, 2),
+            ];
+        }
+    }
+
+    return ['lines' => $lines, 'results' => $results];
+}
+
+function census_is_leader_paid(mysqli $conn, int $leaderId, int $year): bool
+{
+    $stmt = $conn->prepare('SELECT id FROM leader_census_payment WHERE wdb_leader_id=? AND census_year=? LIMIT 1');
+    if (!$stmt) {
+        return false;
+    }
+    $stmt->bind_param('ii', $leaderId, $year);
+    $stmt->execute();
+    $stmt->store_result();
+    $ok = $stmt->num_rows > 0;
+    $stmt->close();
+    return $ok;
+}

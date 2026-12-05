@@ -64,6 +64,51 @@ function csrf_verify()
 }
 
 /** Staff attempt against kalutar1_wdb.users */
+/**
+ * Re-check the signed-in staff member's Warrant DB password without changing the session.
+ * Used for sensitive actions (e.g. editing district bank account details).
+ */
+function staff_verify_current_password(?mysqli $conn_wdb, string $password): bool
+{
+    $dummy = '$argon2id$v=19$m=65536,t=4,p=1$dGltZV9zYWZlX2R1bW15X3NhbHQ$dGltZV9zYWZlX2R1bW15X2hhc2hfZm9ydHljaGFycw';
+    if (!$conn_wdb instanceof mysqli || $password === '' || mb_strlen($password) > 200) {
+        password_verify($password !== '' ? $password : 'x', $dummy);
+        return false;
+    }
+    $userId = (int) ($_SESSION['user_id'] ?? 0);
+    $username = trim((string) ($_SESSION['username'] ?? ''));
+    if ($userId <= 0 && $username === '') {
+        password_verify($password, $dummy);
+        return false;
+    }
+    if ($userId > 0) {
+        $stmt = $conn_wdb->prepare('SELECT password_hash, is_active, activated_at FROM users WHERE id = ? LIMIT 1');
+        if (!$stmt) {
+            return false;
+        }
+        $stmt->bind_param('i', $userId);
+    } else {
+        $stmt = $conn_wdb->prepare('SELECT password_hash, is_active, activated_at FROM users WHERE username = ? LIMIT 1');
+        if (!$stmt) {
+            return false;
+        }
+        $stmt->bind_param('s', $username);
+    }
+    $stmt->execute();
+    $stmt->bind_result($hash, $isActive, $activatedAt);
+    $found = $stmt->fetch();
+    $stmt->close();
+    if (!$found || !is_string($hash) || $hash === '') {
+        password_verify($password, $dummy);
+        return false;
+    }
+    if (!(int) $isActive || $activatedAt === null || $activatedAt === '') {
+        password_verify($password, $dummy);
+        return false;
+    }
+    return password_verify($password, $hash);
+}
+
 function staff_attempt(mysqli $conn_wdb, string $username, string $password): bool
 {
     $username = trim($username);

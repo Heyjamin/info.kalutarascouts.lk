@@ -10,6 +10,8 @@ if (!$inv) {
 }
 $lines = finance_invoice_lines($conn, $id);
 $bankName = finance_setting($conn, 'finance_bank_name', '');
+$bankBranch = finance_setting($conn, 'finance_bank_branch', '');
+$bankAcc = finance_setting($conn, 'finance_bank_account_no', '');
 $org = finance_setting($conn, 'finance_bank_account_name', 'Kalutara District Scout Association');
 ?>
 <!DOCTYPE html>
@@ -47,7 +49,8 @@ $org = finance_setting($conn, 'finance_bank_account_name', 'Kalutara District Sc
     </tbody>
 </table>
 <p>Amount in words: <?php echo h(finance_amount_in_words((float) $inv['total'])); ?></p>
-<p class="meta">Census collections are held for remittance to National Headquarters. Bank: <?php echo h($bankName ?: '—'); ?></p>
+<p class="meta">Census collections are held for remittance to National Headquarters.
+    Bank: <?php echo h($bankName ?: '—'); ?><?php echo $bankBranch ? ' · ' . h($bankBranch) : ''; ?><?php echo $bankAcc ? ' · A/C ' . h($bankAcc) : ''; ?></p>
 <div class="sign">
     <div>Issued by<br><?php echo h($inv['issued_by']); ?></div>
     <div>Authorized Census Officer<br><?php echo h($inv['officer_name_snapshot'] ?: '________________'); ?><br><span style="font-size:.85em"><?php echo h($inv['officer_title_snapshot'] ?: ''); ?></span></div>

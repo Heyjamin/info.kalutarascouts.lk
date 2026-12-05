@@ -129,8 +129,8 @@ flowchart TB
 ### Settings
 
 - `census_year`, `finance_fy_end_month`
-- `finance_census_officer_name`, `finance_census_officer_title`
-- `finance_bank_name`, `finance_bank_account_name`, `finance_bank_account_no`
+- `finance_census_officer_wdb_user_id`, `finance_census_officer_name` (from district official), `finance_census_officer_title`
+- `finance_bank_name`, `finance_bank_branch`, `finance_bank_account_name`, `finance_bank_account_no`, `finance_bank_notes`
 - `finance_nhq_payee_name`, `finance_nhq_payee_details`
 - `finance_undeposited_warn_days` (default 3)
 - `finance_retention_note` (display-only policy text)
@@ -180,16 +180,20 @@ flowchart TB
 
 ## Access rules (summary)
 
+Finance is **district staff only** (access level `district` or administrator). Group scout leaders and Badge Secretary alone cannot open Finance. Within district staff, a `finance_staff_capability` role is also required (except administrators).
+
 | Action | Who |
 |--------|-----|
 | Settings, finish/reopen census, void docs, close FY | Administrator |
-| Invoice, bulk collect, donation, bank deposit | Collector + Admin |
-| Request withdrawal / NHQ pay | Collector + Admin (NHQ only if collection finished) |
-| Authorize | Authorizer + Admin (**not** the requester) |
-| DC approve → bank + voucher | DC Approver + Admin (**not** the requester; prefer ≠ authorizer) |
-| Prepare bank reconciliation | Reconciler + Admin |
-| Review bank reconciliation | Authorizer or Admin (**≠** preparer) |
-| Reports / print invoice & voucher | Collector, Authorizer, DC, Admin |
+| Create / change district bank account details | **ADC Admin only** (password re-auth + audit log) |
+| Census officer (invoice signature) | Selected from district officials with a system account; auto-granted collector |
+| Invoice, bulk collect, donation, bank deposit | District + Collector (or Admin) |
+| Request withdrawal / NHQ pay | District + Collector (or Admin); NHQ only if collection finished |
+| Authorize | District + Authorizer (or Admin); **not** the requester |
+| DC approve → bank + voucher | District + DC Approver (or Admin); **not** the requester; prefer ≠ authorizer |
+| Prepare bank reconciliation | District + Reconciler (or Admin) |
+| Review bank reconciliation | District + Authorizer (or Admin); **≠** preparer |
+| Reports / print invoice & voucher | District + any finance capability (or Admin) |
 
 ## Integrity
 
@@ -211,9 +215,10 @@ Reject / cancel without ledger impact.
 | Page | Purpose |
 |------|--------|
 | `Finance.php` | Hub: cash, bank, **due to NHQ**, undeposited aging, collection status, pending approvals |
-| `FinanceSettings.php` | FY, officer, bank, NHQ payee, warn days |
+| `FinanceBankAccount.php` | District bank, branch, cash / authorise / approve officers |
+| `FinanceSettings.php` | FY, census officer label, NHQ payee, warn days |
 | `CensusFees.php` / `CensusCollection.php` | Fees; open/finish collection |
-| `InvoiceCreate.php` / `CensusBulkCollect.php` | Individual + bulk |
+| `InvoiceCreate.php` / `CensusBulkCollect.php` | Individual + bulk CSV template download / upload |
 | `InvoiceView.php` / `InvoicePrint.php` | Invoice / receipt print |
 | `CensusUnpaid.php` | Unpaid scouts / leaders |
 | `FinanceCashBank.php` | Cash, bank, deposit, ledger |

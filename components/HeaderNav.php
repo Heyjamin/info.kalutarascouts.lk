@@ -70,6 +70,7 @@ $pageTitles = [
     '/pages/Integrity.php' => 'System integrity',
     '/pages/Finance.php' => 'Finance',
     '/pages/FinanceSettings.php' => 'Finance settings',
+    '/pages/FinanceBankAccount.php' => 'Bank account & officers',
     '/pages/CensusFees.php' => 'Census fees',
     '/pages/CensusCollection.php' => 'Census collection',
     '/pages/CensusUnpaid.php' => 'Census unpaid',
@@ -200,7 +201,8 @@ $noticeCount = count($mastNotices);
             $showFinance = false;
             if (isset($conn) && $conn instanceof mysqli && function_exists('finance_can_view')) {
                 try {
-                    $showFinance = finance_can_view($conn) || role_is_admin($role);
+                    // District staff only, with a finance capability (admins always qualify).
+                    $showFinance = finance_can_view($conn);
                 } catch (Throwable $e) {
                     $showFinance = role_is_admin($role);
                 }
