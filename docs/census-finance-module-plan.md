@@ -2,7 +2,7 @@
 
 **Status:** Implemented in application code (`includes/finance.php`, `includes/census.php`, Finance pages). Schema is created by `ensure_finance_schema()` on first Finance page load.  
 **Product:** Kalutara Scouts Data Portal (`info.kalutarascouts.lk`)  
-**Database:** `kalutar1_info` (writes); `kalutar1_wdb` read-only for leaders  
+**Database:** `kalutar1_info` (writes); `kalutar1_wdb` read-only for leaders / payee search  
 **Operator guide:** [`USER_GUIDE.md`](USER_GUIDE.md) §13 (Finance module)  
 **Updated:** 6 December 2026  
 
@@ -11,13 +11,14 @@
 Professional district finance module covering:
 
 - Census fees for **scouts** and **leaders** (separate ledgers and fee schedules)
-- Numbered **invoices** / receipts (individual and bulk) with print-to-PDF
+- Numbered **invoices** / receipts (individual and bulk) with print-to-PDF — payer types: scout, leader, well-wisher, **other deposits** (optional **Is Staff?** leader autofill)
 - **Cash on hand** and **district bank** kept separate
 - Census funds tracked as **Due to NHQ** (custodial liability) until remitted
 - **Staff credit notes** when officers advance personal cash into the till (**Due to creditors**)
-- Collect / credit → spend from cash via dual-approved **payment voucher**; deposit or draw between cash and bank
-- Monthly **bank reconciliation**, immutable ledger (corrections by reversing entries only), dual-control approvals
-- Financial year open/close, annual and current-status reports/exports
+- Dual-approved **payment vouchers** that deduct **cash by default**, or **bank when the requester selects Deduct from bank**
+- Bank statement posts: **deposit**, **cash draw**, **bank charge**, **bank interest**
+- Monthly **bank reconciliation**, immutable ledger (corrections by reversing entries only), dual-control approvals (requester ≠ authoriser ≠ DC)
+- Financial year open/close, annual and current-status reports/exports (charges/interest included)
 - Integrity sync of scout `membership_year` from paid census
 - Dedicated **Finance** area under Administration — **not** on the common dashboard
 
@@ -29,7 +30,7 @@ The controls below are adapted for a small district Scout association from publi
 |----------|---------------------|---------|
 | **Segregation of duties** — no one person handles a transaction end-to-end | Collector issues invoices/credits; different person authorizes payouts; DC approves; reconciler matches the bank | Oregon DOJ / NCN internal controls; HeadStart cash disbursement controls |
 | **Prenumbered receipts / invoices / credit notes**; deposit promptly | Prevents skimming; undeposited cash and creditor advances stay visible | Oregon DOJ; NCN / NAO financial management |
-| **Disbursements need prior authorization, supporting docs, dual control** | Authorize → DC approve → voucher from **cash on hand** | Oregon DOJ; HeadStart.gov; Georgia SAO payment process |
+| **Disbursements need prior authorization, supporting docs, dual control** | Authorize → DC approve → voucher from **cash (default) or bank (if selected)** | Oregon DOJ; HeadStart.gov; Georgia SAO payment process |
 | **Payment voucher examination** | Formal voucher register + print layout + payee audit + Received by payee | US State Dept 4 FAM 420; CRS ICS accounting guides |
 | **Staff advances / amounts owed to others** | Personal cash into the till is a **liability** until reimbursed | Nonprofit fiduciary / payable concepts (CompassPoint NFP finance) |
 | **Agency / amounts held for others** — census cash is not unrestricted income | **Due to NHQ** until remitted | CompassPoint / PwC NFP purpose resources (applied as custodial liability) |
@@ -45,9 +46,10 @@ The controls below are adapted for a small district Scout association from publi
   - Donation / other invoice: cash ↑ only
   - Bank deposit: cash ↓, bank ↑
   - Cash draw from bank: bank ↓, cash ↑ (within bank − due_to_nhq headroom)
+  - Bank charge: bank ↓ only · Bank interest: bank ↑ only
   - Staff credit note: cash ↑, due_to_creditors ↑ (`KS-CN-…`)
-  - Payment voucher approve: cash ↓; NHQ also due_to_nhq ↓; settle credit also due_to_creditors ↓
-- **Census money flow:** Collect → cash → may deposit to bank while collection **open** → finish collection → dual-approved NHQ payment from **cash** (draw from bank first if needed) + voucher.
+  - Payment voucher approve: **cash ↓** (default) **or bank ↓** (when `pay_from = bank`); NHQ also due_to_nhq ↓; settle credit also due_to_creditors ↓
+- **Census money flow:** Collect → cash → may deposit to bank while collection **open** → finish collection → dual-approved NHQ payment from cash (or bank if selected) + voucher.
 - **Segregation:** requester ≠ authoriser ≠ DC approver on the same payment (admin override logged).
 - **Document numbers:** `KS-INV-…`, `KS-PV-…`, `KS-CN-…` — unique; voids keep number.
 - **Finance UI:** not on the common dashboard.
@@ -57,16 +59,18 @@ The controls below are adapted for a small district Scout association from publi
 ```mermaid
 flowchart TB
   subgraph inflows [Inflows to cash]
-    inv[Invoice]
+    inv[Invoice / Other deposits]
     credit[Staff credit note]
     draw[Cash draw from bank]
   end
   subgraph bankFlow [Bank]
     deposit[Deposit cash to bank]
     bankBal[Bank]
+    charge[Bank charge]
+    interest[Bank interest]
   end
-  subgraph payouts [Payments from cash]
-    payReq[Payment request]
+  subgraph payouts [Payments]
+    payReq["Payment request\npay_from cash|bank"]
     auth[Authoriser]
     dc[DC approve]
     voucher[Payment voucher]
@@ -77,8 +81,11 @@ flowchart TB
   credit --> creditors[Due to creditors]
   cashIn --> deposit --> bankBal
   bankBal --> draw --> cashIn
+  bankBal --> charge
+  interest --> bankBal
   payReq --> auth --> dc
   dc --> cashIn
+  dc --> bankBal
   dc --> voucher
   dc --> nhq
   dc --> creditors
@@ -92,21 +99,25 @@ flowchart TB
 | Donation / other invoice | + | — | — | — |
 | Deposit cash → bank | − | + | — | — |
 | Draw cash from bank | + | − | — | — |
+| Bank charge | — | − | — | — |
+| Bank interest | — | + | — | — |
 | Staff credit note issued | + | — | — | + |
 | Staff credit void (open only) | − | — | — | − |
-| Approved expense / general payment | − | — | — | — |
-| Approved NHQ remittance | − | — | − | — |
-| Approved settle staff credit | − | — | — | − |
+| Approved expense / general (from cash) | − | — | — | — |
+| Approved expense / general (from bank) | — | − | — | — |
+| Approved NHQ remittance (cash or bank) | − or — | — or − | − | — |
+| Approved settle staff credit (cash or bank) | − or — | — or − | — | − |
 
 ## Data model (`kalutar1_info`)
 
 ### Accounts and ledger
 
 - `finance_account` — `cash_on_hand`, `bank`, `due_to_nhq`, **`due_to_creditors`**
-- `finance_ledger_entry` — includes `cash_draw`, `cash_payment`, `staff_credit`, `staff_credit_settle`, …
-- `finance_bank_transfer` — `transfer_kind` `deposit` | `cash_draw`
+- `finance_ledger_entry` — `invoice_receipt`, `bank_deposit`, `bank_withdrawal`, `nhq_payment`, `opening`, `reversal`, `adjustment`, `cash_draw`, `cash_payment`, `staff_credit`, `staff_credit_settle`, **`bank_charge`**, **`bank_interest`**
+- `finance_bank_transfer` — `transfer_kind` `deposit` | `cash_draw` | **`bank_charge`** | **`bank_interest`**
 - `finance_credit_note` — credit_no, amounts, creditor identity, purpose, outstanding, status open/partially_settled/settled/void
-- `finance_withdrawal` / `finance_payment_voucher` — purpose includes `staff_credit_settle`; optional `credit_note_id`
+- `finance_invoice` — `payer_type` scout | leader | donor | **other**; contact columns for non-member payers
+- `finance_withdrawal` / `finance_payment_voucher` — purpose includes `staff_credit_settle`; optional `credit_note_id`; **`pay_from` ENUM('cash','bank') DEFAULT 'cash'**
 
 ### Other tables (unchanged in role)
 
@@ -118,15 +129,15 @@ flowchart TB
 |--------|-----|
 | Settings, finish/reopen census, close FY | Administrator |
 | Create / change district bank account details | **ADC Admin only** |
-| Invoice, deposit, cash draw, credit note issue, payment request | District + Collector (or Admin) |
+| Invoice, deposit, cash draw, bank charge/interest, credit note issue, payment request | District + Collector (or Admin) |
 | Authorize payment / void open credit note | District + Authorizer (or Admin); **not** the requester for authorize |
-| DC approve → cash + voucher | District + DC Approver (or Admin); **not** the requester |
+| DC approve → source deduct + voucher | District + DC Approver (or Admin); **not** the requester; **not** the same person as authorizer |
 | Prepare / review bank reconciliation | Reconciler / Authorizer rules as before |
 | Reports / print | District + any finance capability (or Admin) |
 
 ## Withdrawal / payment state machine
 
-`pending_auth` → `authorized` → `pending_dc` → `approved` (cash out + liability clears if NHQ/credit settle + **payment voucher**)  
+`pending_auth` → `authorized` → `pending_dc` → `approved` (cash **or** bank out per `pay_from` + liability clears if NHQ/credit settle + **payment voucher**)  
 Reject / cancel without ledger impact.
 
 ## Pages (Finance area — not dashboard)
@@ -134,13 +145,20 @@ Reject / cancel without ledger impact.
 | Page | Purpose |
 |------|--------|
 | `Finance.php` | Hub: cash, bank, Due to NHQ, Due to creditors, undeposited aging, pending approvals |
-| `FinanceCashBank.php` | Deposit cash→bank; draw cash from bank; ledger |
-| `FinanceCreditNotes.php` | Issue / list / void staff credit notes |
+| `InvoiceCreate.php` | Issue invoice (scout / leader / well-wisher / other deposits + Is Staff?) |
+| `InvoiceView.php` / `InvoicePrint.php` | Invoice view and print |
+| `CensusBulkCollect.php` | Bulk census CSV → invoice |
+| `CensusUnpaid.php` / `CensusFees.php` / `CensusCollection.php` | Unpaid list, fees, finish/reopen year |
+| `FinanceCashBank.php` | Deposit, cash draw, bank charge, bank interest + ledgers |
+| `FinanceCreditNotes.php` | Issue / list / void staff credit notes (+ Is Staff?) |
 | `CreditNoteView.php` / `CreditNotePrint.php` | Credit note view and print |
-| `FinanceWithdrawals.php` | Payment requests incl. Pay NHQ and Settle staff credit |
+| `FinanceWithdrawals.php` | Payment requests; `pay_from` cash\|bank; authorize / DC approve / reject |
 | `PaymentVoucherView.php` / `PaymentVoucherPrint.php` | Voucher print/sign |
+| `FinanceBankRecon.php` | Monthly bank reconciliation |
+| `FinanceReportStatus.php` / `FinanceReportAnnual.php` | Status + annual (incl. charges/interest) |
 | `FinanceBankAccount.php` | Bank details + officers |
-| `FinanceSettings.php` / fees / collection / unpaid / invoices / recon / reports | As before |
+| `FinanceSettings.php` | FY, census officer, NHQ payee, openings |
+| `FinancePayerSearch.php` | AJAX search for scouts / leaders |
 
 ## Operator quick reference
 

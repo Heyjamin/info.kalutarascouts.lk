@@ -10,7 +10,7 @@
 This portal **manages Scout (student) profiles and programme records**.  
 Leader registration, warrants, and Scout Group master data are owned by the Warrant DB app (`adm.kalutarascouts.lk`) on the same server. This portal **reads** that schema (see `sql/Leaders_schema.sql`) for staff auth, group pickers, and badge-examiner import.
 
-**Doc version:** 1.7 · **Updated:** 5 December 2026  
+**Doc version:** 1.9 · **Updated:** 6 December 2026  
 
 **Operator guide:** [`docs/USER_GUIDE.md`](USER_GUIDE.md) (all modules). **Requirements:** [`docs/SRS.md`](SRS.md). **Finance design:** [`docs/census-finance-module-plan.md`](census-finance-module-plan.md).
 
@@ -114,11 +114,11 @@ It **only** alters `kalutar1_info`. It does **not** modify `kalutar1_wdb`.
 | `census_fee` / `census_fee_history` | Scout & leader census fees per year |
 | `census_collection_period` | Open / finished census collection per year |
 | `scout_census_payment` / `leader_census_payment` | Census payment ledgers |
-| `finance_invoice` / `finance_invoice_line` | Numbered receipts/invoices |
-| `finance_account` / `finance_ledger_entry` | Cash, bank, due_to_nhq, due_to_creditors ledger |
-| `finance_bank_transfer` | Cash ↔ bank (deposit and cash draw) |
+| `finance_invoice` / `finance_invoice_line` | Numbered receipts/invoices (`payer_type`: scout, leader, donor, other) |
+| `finance_account` / `finance_ledger_entry` | Cash, bank, due_to_nhq, due_to_creditors ledger (incl. `bank_charge`, `bank_interest`, `staff_credit*`, `cash_payment`) |
+| `finance_bank_transfer` | Cash ↔ bank (deposit, cash draw) plus bank-only charge / interest |
 | `finance_credit_note` | Staff personal cash advances (`KS-CN-…`); Due to creditors |
-| `finance_withdrawal` / `finance_payment_voucher` | Dual-approved payments from cash + vouchers (incl. settle staff credit) |
+| `finance_withdrawal` / `finance_payment_voucher` | Dual-approved payments; `pay_from` cash (default) or bank; settle staff credit via `credit_note_id` |
 | `census_nhq_remittance` | NHQ remittance register |
 | `finance_fy` / `finance_bank_reconciliation` | FY open/close and monthly bank recon |
 | `finance_staff_capability` / `finance_audit_log` | Finance roles and money audit trail |
@@ -387,7 +387,8 @@ Research inputs: SLSA Youth Programme 2021 (sections + progressive awards), Scou
 | **Events + attendance + camp nights** | Programme delivery; supports camping-night award rules | `scout_event`, `scout_attendance` |
 | **Activity / audit log** | Accountability for youth data changes | `scout_activity_log` |
 | **CSV roster import / export** | Census & bulk group updates; data quality | `scout_import_batch` + export UI |
-| **Analytics dashboard** | Section KPIs (one Progress link per card → filtered Scout roster), Chart.js trends/distribution, activity feeds, membership calendar (Joins / Awards / Badges) | Queries on `scout`, `scoutaward`, `scoutprof`, logs + WDB group count |
+| **Analytics dashboard** | Section KPIs with logos from `img/{Supipi\|Singithi\|Cub\|Scout\|Rover}/android-chrome-192x192.png` (Progress link → filtered Scout roster), Chart.js trends/distribution, activity feeds, membership calendar (Joins / Awards / Badges) | Queries on `scout`, `scoutaward`, `scoutprof`, logs + WDB group count |
+| **District finance** | Census fees/collection/NHQ; invoices (incl. Other deposits + Is Staff?); cash & bank (deposit/draw/charge/interest); credit notes; dual-control vouchers with `pay_from` cash\|bank; recon; FY reports | Tables created by `ensure_finance_schema()` — see `docs/census-finance-module-plan.md` |
 | **Badge examiner registry** | Every award/badge pass names a Scout Leader or District Officer | `badge_examiner` (+ WDB read map) |
 | **Age-band alerts** | Flag scouts near section age limits | `scoutsection` age min/max + DOB |
 | **Highest award auto-suggest** | Keep `sc_highestAwd` consistent with `scoutaward` | App logic |
@@ -482,6 +483,15 @@ Scout nav: Profile / Report only + Sign out.
 6. Analytics dashboard (charts + membership calendar) + CSV import/export.  
 7. Age-band alerts near section limits.  
 8. Badge examiner registry bound to `sql/Leaders_schema.sql` read path; required examiner on award/proficiency assign.
+
+### Phase 6 — District census and finance (implemented)
+
+1. `ensure_finance_schema()` creates census/finance tables on first Finance use (no separate dump required).  
+2. Invoices → cash; census also → Due to NHQ; Other deposits / donations → cash only.  
+3. Cash ↔ bank deposit and draw; bank charge and bank interest posts.  
+4. Staff credit notes → cash + Due to creditors; settle via payment voucher.  
+5. Payment requests store `pay_from` (`cash` default, `bank` optional); dual control authorize → DC approve → `KS-PV-…` voucher.  
+6. Bank account & officers, FY settings, reconciliation, status/annual reports.
 
 ---
 
@@ -626,8 +636,9 @@ The Scout Data Portal is the **youth scout membership system**:
 4. **Stores youth + local examiner data in** `kalutar1_info` (run `sql/kalutar1_info.sql` to update).  
 5. **Lets each scout sign in** with registration number + admin-issued PIN.  
 6. **Programme features:** awards/proficiencies with required examiners, award pathways with step and service-period checks, events/attendance, guardians/consent/lifecycle, audit logs, analytics dashboard + membership calendar.
-7. **Maintenance:** System integrity fills blanks from existing data for administrators; names and addresses display in uppercase.
-8. **Images:** portraits, profile pictures, and group logos are read from the warrant site folders on this server (§4.1).
+7. **District finance:** census collection, cash/bank ledger, credit notes, dual-control vouchers (cash default or bank when selected), reconciliation and reports under Administration/Finance.
+8. **Maintenance:** System integrity fills blanks from existing data for administrators; names and addresses display in uppercase.
+9. **Images:** portraits, profile pictures, and group logos are read from the warrant site folders on this server (§4.1).
 
 ---
 
@@ -638,6 +649,7 @@ The Scout Data Portal is the **youth scout membership system**:
 | 1.0 | Initial | Dual-DB portal, staff auth against WDB, scout records, awards, proficiencies, report, PIN access |
 | 1.1 | 1 December 2026 | Keyword search; award pathway configuration and enforcement; Minimum Service Period; inactive awards; many-to-many examiner links; examiner form layout; warrant photo display and upload; System integrity build; parent id columns |
 | 1.2 | 3 December 2026 | Uppercase names and addresses (forms save uppercase, existing rows display uppercase); integrity default address `TO BE CONFIRMED`; warrant images served from `storage/leader-photos`, `storage/profiles`, `storage/groups` on this server; staff profile picture in the header; `pages/WdbPhoto.php`; Companion site references changed to `adm.kalutarascouts.lk`; Microsoft 365 staff profile picture by email through Microsoft Graph with an application certificate (`includes/msgraph.php`, `pages/AdminPhoto.php`) |
+| 1.9 | 6 December 2026 | Current full finance: `pay_from` cash\|bank; bank charge/interest; Other deposits + Is Staff?; Phase 6; section KPI logo paths; dual control authoriser ≠ DC |
 | 1.8 | 6 December 2026 | Cash/bank separation; `finance_credit_note` + `due_to_creditors`; payments deduct cash on hand; settle staff credit via voucher purpose |
 | 1.7 | 5 December 2026 | Links operator `USER_GUIDE.md`; Finance settings openings, District Official ops, shared finance form validation (`js/finance-forms.js`), LKR amount display |
 | 1.6 | 5 December 2026 | Integrity age archive (18 for Supipi, Singithi, Cub and Scout; 26 for Rover) and `sql/archive_over_age.sql`; manual archive or restore from the scout profile |

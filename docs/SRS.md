@@ -4,14 +4,14 @@
 **Host:** `info.kalutarascouts.lk`  
 **Organization:** Kalutara District Scout Association  
 **Document status:** Spec-ready (implementation current)  
-**Version:** 1.7  
-**Date:** 5 December 2026  
+**Version:** 1.9  
+**Date:** 6 December 2026  
 
 This document describes what the Scout Data Portal must do. The companion build contract is `docs/spec.md`. Day-to-day operator instructions are in `docs/USER_GUIDE.md`. Schema updates for youth data are applied manually with `sql/kalutar1_info.sql`. The Warrant DB shape used for read-only binds is documented in `sql/Leaders_schema.sql` (reference copy of `kalutar1_wdb`). The live Scout Leaders / Warrant application on `adm.kalutarascouts.lk` (`kalutar1_wdb`, files in `public_html/adm.kalutarascouts.lk`) is a **read-only bind** for this product. The only exception is the warrant photo write-back in FR-47, which needs an owner decision (see §5.11).
 
 ## 1. Purpose
 
-The Kalutara Scouts Data Portal is the district working record of **youth Scout (student) membership**. Staff use it to register scouts, keep personal and programme data, record progressive awards and proficiency badges, track section progression and event attendance, run census-style reports, and issue access PINs so a scout can view their own profile.
+The Kalutara Scouts Data Portal is the district working record of **youth Scout (student) membership** and **district finance**. Staff use it to register scouts, keep personal and programme data, record progressive awards and proficiency badges, track section progression and event attendance, run census-style reports, issue access PINs so a scout can view their own profile, and operate the district cash/bank ledger (invoices, credit notes, dual-approved payment vouchers, NHQ remittance, and reports).
 
 Leader warrants, adult training, Scout Group master data, and district staff accounts remain the responsibility of the **Kalutara District Administration Data Center V2.0** (`adm.kalutarascouts.lk`). This portal binds that data for labels and authentication; it does not replace it.
 
@@ -44,9 +44,10 @@ Leader warrants, adult training, Scout Group master data, and district staff acc
 - Short safety notes only (blood group, allergies note) — not a medical record system.
 - Section progression history; district/group events and attendance (optional camping nights).
 - Activity / audit log for critical youth-data actions; portal login log for staff/scout sign-ins.
-- CSV roster import/export and an analytics dashboard (section KPIs, charts, membership calendar with Joins / Awards / Badges flags).
+- CSV roster import/export and an analytics dashboard (section KPIs with logos under `img/{Supipi|Singithi|Cub|Scout|Rover}/`, charts, membership calendar with Joins / Awards / Badges flags).
+- District **Finance** (FR-73–FR-79): census fees/collection/NHQ; invoices (incl. Other deposits); cash & bank (deposit, draw, charge, interest); staff credit notes; dual-control payment vouchers with `pay_from` cash (default) or bank; bank recon; FY reports. Schema via `ensure_finance_schema()`.
 - Appearance: Kalutara District purple/gold branding (`Fraunces` / `DM Sans`).
-- SQL schema updates run manually against `kalutar1_info` only. The application does not create or alter `kalutar1_wdb` schema. The single data write to `kalutar1_wdb` is the photo write-back in FR-47 (exception).
+- Youth SQL schema updates run manually against `kalutar1_info` only (`sql/kalutar1_info.sql`). Census/finance tables are created by the application. The application does not create or alter `kalutar1_wdb` schema. The single data write to `kalutar1_wdb` is the photo write-back in FR-47 (exception).
 
 ### Not in this version
 
@@ -266,12 +267,12 @@ The Warrant site is at `public_html/adm.kalutarascouts.lk`, a sibling of this po
 ### 5.14 District census and finance
 
 - **FR-73.** The portal keeps district census fees for scouts and leaders separately per year (with fee change history). If the current year has no fee, the latest fee for that member type is used.
-- **FR-74.** Census collections are recorded through numbered invoices (`KS-INV-…`) — individual or bulk — and increase **cash on hand**. Census lines also increase a custodial **Due to NHQ** liability. Donations increase cash only. Collectors may download a bulk census CSV template (blank or unpaid prefill), fill it offline, and upload it to issue one bulk invoice; already-paid rows are skipped.
-- **FR-75.** Cash may be deposited to the district bank, and cash may be drawn from the bank into cash on hand (within bank draw headroom: bank minus Due to NHQ). When an administrator marks a year’s census collection finished, dual-approved payment may remit funds to NHQ from **cash on hand** (partial remits allowed; over-remit blocked). Draw cash from the bank first when the till is short.
-- **FR-76.** Payments from cash on hand (general, other, NHQ remittance, and staff-credit settlement) require authorization then District Commissioner approval. The requester cannot authorize or approve their own request. Approval deducts **cash on hand**, clears **Due to NHQ** for NHQ payments (and **Due to creditors** for staff-credit settlement), and issues a numbered **payment voucher** (`KS-PV-…`) with payee audit fields and a print-to-PDF layout for wet-ink signatures (including Received by payee).
-- **FR-76a.** Collectors may issue numbered **staff credit notes** (`KS-CN-…`) when an officer advances personal cash into the till for a project/event. Issue posts **cash on hand** in and **Due to creditors** in. Fully open notes may be voided with reversing entries. Settlement is only via FR-76 payment vouchers linked to the credit note (amount ≤ outstanding).
+- **FR-74.** Cash collections are recorded through numbered invoices (`KS-INV-…`) — individual or bulk — and increase **cash on hand**. Payer types include scout, leader, well-wisher (donor), and **other deposits**. Census lines also increase a custodial **Due to NHQ** liability. Donations and other deposits increase cash only. For other deposits (and where offered on credit notes / payees), collectors may tick **Is Staff?** to search a Warrant DB leader and autofill payer fields, or enter details manually. Collectors may download a bulk census CSV template (blank or unpaid prefill), fill it offline, and upload it to issue one bulk invoice; already-paid rows are skipped.
+- **FR-75.** Cash may be deposited to the district bank, and cash may be drawn from the bank into cash on hand (within bank draw headroom: bank minus Due to NHQ). Collectors may also post **bank charges** (bank ↓ only) and **bank interest** (bank ↑ only). When an administrator marks a year’s census collection finished, dual-approved payment may remit funds to NHQ (partial remits allowed; over-remit blocked) from cash by default, or from bank when selected on the payment request (FR-76).
+- **FR-76.** Payment vouchers (general, other, NHQ remittance, and staff-credit settlement) require authorization then District Commissioner approval. On the request, **Deduct from** defaults to **cash on hand**; the collector may select **bank** instead. Bank-sourced payments check bank balance and unrestricted headroom (bank minus Due to NHQ). The requester cannot authorize or approve their own request, and the authoriser cannot also be the DC approver on the same payment (administrator override logged). Approval deducts the **selected source**, clears **Due to NHQ** for NHQ payments (and **Due to creditors** for staff-credit settlement), and issues a numbered **payment voucher** (`KS-PV-…`) with payee audit fields and a print-to-PDF layout for wet-ink signatures (including Received by payee).
+- **FR-76a.** Collectors may issue numbered **staff credit notes** (`KS-CN-…`) when an officer advances personal cash into the till for a project/event. Issue posts **cash on hand** in and **Due to creditors** in. View and print must show the issued amounts correctly. Fully open notes may be voided with reversing entries. Settlement is only via FR-76 payment vouchers linked to the credit note (amount ≤ outstanding), from cash by default or bank when selected.
 - **FR-77.** Administrators may open bank/officers settings and assign finance officers from district officials who have system accounts (`FinanceBankAccount.php`). **Only ADC Admin** may create or change district bank account details (bank, branch, account name/number). After save, bank details are read-only; ADC Admin unlocks with Warrant DB password re-authentication, and every change (with before/after field values) is written to the finance audit log. The authorised census officer is selected from the district-officials list on `FinanceSettings.php` (not free text) and is granted Finance collector access. Finance pages are available only to district-level staff who also hold a finance capability (collector / authoriser / DC approver / reconciler); administrators always qualify. Monthly bank reconciliation is prepared and reviewed by different people.
-- **FR-78.** Finance hub, unpaid census lists, current status and annual FY reports (with CSV/print) live under Administration/Finance — **not** on the common dashboard. The hub shows cash, bank, Due to NHQ, and Due to creditors. Scout roster can filter census paid/unpaid; scouts see their own census status on My profile.
+- **FR-78.** Finance hub, unpaid census lists, current status and annual FY reports (with CSV/print, including bank charges and interest) live under Administration/Finance — **not** on the common dashboard. The hub shows cash, bank, Due to NHQ, and Due to creditors. Payment lists show whether each request deducts cash or bank. Scout roster can filter census paid/unpaid; scouts see their own census status on My profile.
 - **FR-79.** System integrity syncs `scout.membership_year` from the latest paid census year in `scout_census_payment`, including for inactive/aged-out scouts; it does not invent the current census year without a payment.
 
 ### 5.15 Sign-in screens on phones
@@ -321,7 +322,8 @@ The Warrant site is at `public_html/adm.kalutarascouts.lk`, a sibling of this po
 | `kalutar1_info.sc_award.sort_order` / `min_service_months` / `is_active` | Award pathway step (0 = off pathway), Minimum Service Period, active flag |
 | `kalutar1_info` parent id columns | `section_id`, `wdb_group_id`, `award_id`, `proficiency_id` beside existing names (no foreign keys) |
 | `kalutar1_info.scout_import_batch` | Import runs |
-| `kalutar1_info.info_settings` | Portal settings |
+| `kalutar1_info.info_settings` | Portal settings (census year, FY, bank/NHQ display, PIN policy) |
+| `kalutar1_info` finance / census tables | Fees, invoices, ledger (`cash_on_hand`/`bank`/`due_to_nhq`/`due_to_creditors`), bank transfers (incl. charge/interest), credit notes, withdrawals (`pay_from`), payment vouchers, FY, recon, capabilities, audit — created by `ensure_finance_schema()` |
 | `kalutar1_wdb.*` | Staff auth + groups + leader/warrant context (read; see `sql/Leaders_schema.sql`). Photo write-back to `leaders.photo_path` only (FR-47) |
 | Warrant site folders (disk) | `storage/leader-photos`, `storage/profiles`, `storage/groups` under `public_html/adm.kalutarascouts.lk` (read; FR-45–FR-50) |
 
@@ -376,6 +378,7 @@ Obsolete local tables (`users`, `sc_master`, `sc_grouplist`, leader qualificatio
 22. The sign-in pages are usable on a 360 px wide phone without sideways scrolling or input zoom (FR-65–FR-66).
 23. A warranted leader signs in with NIC and PIN and reaches only their own group’s dashboard and scout records; a leader with an expired warrant, a wrong PIN, or too many failed attempts is refused (FR-67–FR-71).
 24. After the Badge Secretary assigns, changes, or removes an award or proficiency, the Progress log shows who did it, when, and the previous values (FR-72).
+25. Finance: invoice raises cash (and Due to NHQ for census); Other deposits / donations raise cash only; deposit/draw/charge/interest update bank correctly; credit notes raise cash and Due to creditors; payment vouchers deduct cash by default or bank when selected; dual control blocks requester/authoriser/DC overlap; NHQ remittance requires finished collection (FR-73–FR-79).
 
 ## 11. Document map
 
@@ -393,7 +396,7 @@ Obsolete local tables (`users`, `sc_master`, `sc_grouplist`, leader qualificatio
 
 ## 12. Summary
 
-The Scout Data Portal is the district **youth membership** system: staff manage scout profiles, awards (with pathway checks), proficiency badges, and badge examiners in `kalutar1_info`; staff authenticate and pick Scout groups (and import eligible leaders as examiners) from the live Warrant database without modifying it, apart from the photo write-back in FR-47; each scout may view their own record with a registration number and admin-issued PIN; professional roster features (guardians, consent, lifecycle, events, audit, analytics dashboard) support safe, accountable district administration.
+The Scout Data Portal is the district **youth membership and district finance** system: staff manage scout profiles, awards (with pathway checks), proficiency badges, and badge examiners in `kalutar1_info`; staff authenticate and pick Scout groups (and import eligible leaders as examiners) from the live Warrant database without modifying it, apart from the photo write-back in FR-47; each scout may view their own record with a registration number and admin-issued PIN; professional roster features (guardians, consent, lifecycle, events, audit, analytics dashboard) support safe, accountable district administration; the Finance area (FR-73–FR-79) keeps cash and bank separate, tracks Due to NHQ and Due to creditors, and issues dual-approved payment vouchers that deduct cash by default or bank when selected.
 
 ## 13. Revision history
 
@@ -403,6 +406,7 @@ The Scout Data Portal is the district **youth membership** system: staff manage 
 | 1.1 | 1 December 2026 | Keyword search; award pathway configuration and enforcement; Minimum Service Period; inactive awards; many-to-many examiner links; examiner form layout; warrant photo display; System integrity build |
 | 1.2 | 3 December 2026 | Uppercase names and addresses (FR-15a); warrant images from the Warrant site folders on this server (FR-45–FR-50); staff profile picture in the mast (FR-40a); integrity default address `TO BE CONFIRMED`; FR-47 photo write-back flagged as an owner decision; Warrant site references changed to `adm.kalutarascouts.lk`; Microsoft 365 staff picture by email via Microsoft Graph (FR-45a) |
 | 1.3 | 3 December 2026 | External badge examiners (FR-25d–FR-25g): name, NIC, address, contact, email, photo, proficiency badges many-to-many; Type column |
+| 1.9 | 6 December 2026 | Current finance: voucher `pay_from` cash default / bank optional (FR-76); bank charge/interest (FR-75); Other deposits + Is Staff? (FR-74); authoriser ≠ DC; credit-note print amounts (FR-76a) |
 | 1.8 | 6 December 2026 | Cash vs bank separation (payments from cash on hand; bank deposit/draw); staff credit notes and Due to creditors (FR-76a); payment vouchers settle cash/NHQ/creditors (FR-75–FR-76) |
 | 1.7 | 5 December 2026 | Document map links `USER_GUIDE.md`; Finance / District Official ops and census-finance module called out in related docs; user-facing validation and LKR amount rules reflected in the operator guide |
 | 1.6 | 5 December 2026 | Integrity archives active Supipi, Singithi, Cub and Scout at 18 completed years, and Rover at 26 (FR-52a); same rule in `sql/archive_over_age.sql`; an administrator can archive or restore any scout from the profile |

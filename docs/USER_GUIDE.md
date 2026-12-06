@@ -3,7 +3,7 @@
 **Product:** Kalutara Scouts Data Portal (`info.kalutarascouts.lk`)  
 **Audience:** District staff, Badge Secretaries, scout leaders, finance officers, and scouts with a PIN  
 **Companion system:** Warrant / Leaders app (`adm.kalutarascouts.lk`)  
-**Guide version:** 1.1 · **Updated:** 6 December 2026
+**Guide version:** 1.2 · **Updated:** 6 December 2026
 
 This guide explains how to use every module in the portal. For technical requirements see [`SRS.md`](SRS.md); for architecture see [`spec.md`](spec.md).
 
@@ -81,6 +81,7 @@ Shows membership KPIs, charts, and the membership calendar (joins / awards / bad
 
 - **District / Admin:** full district view  
 - **Scout leader:** own group dashboard only  
+- Section KPI cards use section logos from `img/{Supipi|Singithi|Cub|Scout|Rover}/android-chrome-192x192.png` and link into the filtered Scout roster  
 
 Notifications and calendar flags help spot recent activity. The Finance module is **not** mixed into this dashboard — open **Finance** from the sidebar.
 
@@ -260,29 +261,31 @@ Currency is **LKR**. Amounts are shown right-aligned with two decimals (e.g. `LK
 | Capability | Typical duties |
 | --- | --- |
 | View | Open hub, reports, unpaid lists, credit notes |
-| Collector | Invoices, deposits, cash draws, credit notes, payment requests, bulk census |
+| Collector | Invoices, deposits, cash draws, bank charges/interest, credit notes, payment requests, bulk census |
 | Authoriser | Authorise payment / NHQ / credit-settlement requests; may void open credit notes |
-| DC Approver | Final approve → payment voucher (deducts cash; settles credits / NHQ as applicable) |
+| DC Approver | Final approve → payment voucher (deducts cash **or** bank as selected; settles credits / NHQ as applicable) |
 | Reconciler | Prepare monthly bank reconciliation |
 | Admin | Fees, collection finish, settings, bank account, officers |
 
-Set bank account and officer flags on **Bank account & officers**. District Officials also need Finance ops on **Staff access**.
+Set bank account and officer flags on **Bank account & officers**. District Officials also need Finance ops on **Staff access**. On one payment, requester ≠ authoriser ≠ DC approver (admins may override; override is logged).
 
 ### 13.2 Recommended money flow
 
 ```text
-Collect (invoice) → Cash on hand
+Collect (invoice / Other deposits) → Cash on hand
        ↓
 Census amounts also increase Due to NHQ
        ↓
 Optional: Staff credit note (personal cash advance) → Cash on hand + Due to creditors
 Optional: Deposit cash → district bank
-Optional: Draw cash from bank → cash on hand (for spending)
+Optional: Draw cash from bank → cash on hand
+Optional: Bank charge (− bank) / Bank interest (+ bank)
        ↓
 Mark census collection finished (Admin) when ready to remit NHQ
        ↓
-Payment request (from cash) → Authorise → DC approve → Payment voucher
-       (approval deducts cash on hand; NHQ also clears Due to NHQ;
+Payment request → choose Deduct from: Cash on hand (default) or Bank
+       → Authorise → DC approve → Payment voucher
+       (approval deducts the selected source; NHQ also clears Due to NHQ;
         Settle staff credit also clears Due to creditors)
        ↓
 Monthly bank reconciliation (preparer ≠ reviewer)
@@ -290,7 +293,7 @@ Monthly bank reconciliation (preparer ≠ reviewer)
 
 ### 13.3 Finance hub
 
-Shows cash on hand, bank, Due to NHQ, Due to creditors (staff advances), undeposited-cash warning, recent invoices, and pending payments. Use the action tiles to open each sub-page.
+Shows cash on hand, bank, Due to NHQ, Due to creditors (staff advances), undeposited-cash warning, recent invoices, and pending payments. Use the action tiles to open each sub-page. Hub copy: collect or staff credit → cash; deposit or draw with the bank; pay by voucher from cash (or from bank when selected).
 
 ### 13.4 Census fees
 
@@ -310,11 +313,12 @@ List unpaid scouts/leaders for a year; filter by group/section; export CSV where
 
 **Path:** `/pages/InvoiceCreate.php` (Collector)
 
-1. Choose payer: **Scout**, **Scout Leader**, or **Well Wisher (Non-Scout)**.  
-2. Search and select scout/leader, or enter well-wisher name and address.  
-3. Purpose: **Census** (uses fee if amount blank) or **Non-census** (purpose text + amount required).  
-4. Issue invoice — cash on hand updates; census lines also increase **Due to NHQ**.  
-5. Open **Invoice view / print** for the branded receipt.
+1. Choose payer: **Scout**, **Scout Leader**, **Well Wisher (Non-Scout)**, or **Other deposits**.  
+2. Search and select scout/leader, or enter well-wisher / other payer details.  
+3. For **Other deposits**, tick **Is Staff?** to search a leader and autofill name/contact; otherwise type payer fields manually. Line type is `other` (cash in only — not Due to NHQ).  
+4. For scout/leader: purpose **Census** (uses fee if amount blank) or **Non-census** (purpose text + amount required).  
+5. Issue invoice — cash on hand updates; census lines also increase **Due to NHQ**.  
+6. Open **Invoice view / print** for the branded receipt.
 
 ### 13.7 Bulk census collect
 
@@ -332,7 +336,9 @@ List unpaid scouts/leaders for a year; filter by group/section; export CSV where
 Bank and cash on hand are separate:
 
 - **Deposit cash → bank** — reduces cash on hand, increases bank. Due to NHQ is unchanged (still owed until remitted).  
-- **Draw cash from bank** — reduces bank (within bank draw headroom), increases cash on hand so you can pay later. Does **not** create a payment voucher.
+- **Draw cash from bank** — reduces bank (within bank draw headroom = bank − Due to NHQ), increases cash on hand so you can pay later. Does **not** create a payment voucher.  
+- **Bank charge** — deducts the district bank only (fees, service charges).  
+- **Bank interest** — credits the district bank only.
 
 ### 13.9 Staff credit notes (personal cash advances)
 
@@ -340,23 +346,23 @@ Bank and cash on hand are separate:
 
 When cash on hand is short, a district official may advance **personal cash** into the till for a project/event:
 
-1. Finance collector **issues a credit note** (`KS-CN-…`) with creditor name, NIC, address, contact, purpose, and amount.  
+1. Finance collector **issues a credit note** (`KS-CN-…`) with creditor name, NIC, address, contact, purpose, and amount. Optional **Is Staff?** search autofills from the leaders database.  
 2. Ledger: **cash on hand ↑** and **Due to creditors ↑**.  
 3. That cash can be used for normal payment vouchers.  
-4. Later, after drawing from bank if needed, raise a payment with purpose **Settle staff credit**, linked to the note → authorise → DC approve.  
-5. Settlement: **cash on hand ↓**, **Due to creditors ↓**, payment voucher issued to the creditor.
+4. Later, raise a payment with purpose **Settle staff credit**, linked to the note → choose deduct from **cash** (default) or **bank** → authorise → DC approve.  
+5. Settlement: selected source ↓, **Due to creditors ↓**, payment voucher issued to the creditor.
 
-Print the credit note for creditor acknowledgment. Only fully open (unsettled) credit notes can be voided (reverses both ledger posts).
+Print the credit note for creditor acknowledgment. Amounts on view/print must match the issued note. Only fully open (unsettled) credit notes can be voided (reverses both ledger posts).
 
-### 13.10 Payments from cash on hand (vouchers)
+### 13.10 Payment vouchers (cash or bank)
 
 **Path:** `/pages/FinanceWithdrawals.php`
 
-Payments spend **cash on hand**, not the bank balance. Draw cash from the bank first if cash is insufficient.
+By default, approved payments deduct **cash on hand**. Choose **Deduct from → Bank account** only when the payment should come straight from the district bank (bank balance and Due-to-NHQ headroom are checked). The list shows a **From** column (Cash / Bank).
 
-1. **Collector** submits a request (general, NHQ census, other, or **settle staff credit**) with amount, purpose, and **payee** details: name, address, contact, **NIC** (required), email and bank details (optional).  
+1. **Collector** submits a request (general, NHQ census, other, or **settle staff credit**) with amount, purpose, **Deduct from** (cash default / bank), and **payee** details: name, address, contact, **NIC** (required), email and bank details (optional). Tick **Is Staff?** to search a leader payee when the purpose allows it.  
 2. **Authoriser** authorises (cannot be the same person as requester where enforced).  
-3. **DC Approver** approves → **payment voucher** is issued and **cash on hand is deducted**. NHQ also clears Due to NHQ; staff credit settlement also clears Due to creditors.  
+3. **DC Approver** approves → **payment voucher** is issued and the **selected source** is deducted. NHQ also clears Due to NHQ; staff credit settlement also clears Due to creditors. The authoriser cannot also be the DC approver on the same payment.  
 4. Reject needs a typed reason.
 
 NHQ remittance expects census collection for that year to be **finished**. For NHQ purpose, payee name/address can pre-fill from Finance settings. Settle staff credit prefills the creditor from the credit note.
@@ -381,7 +387,7 @@ View and print branded vouchers (number, amount in figures and words, purpose, p
 | Report | Path | Use |
 | --- | --- | --- |
 | Current financial status | `/pages/FinanceReportStatus.php` | Snapshot of balances and census remittance; print/CSV |
-| Annual finance report | `/pages/FinanceReportAnnual.php` | FY receipts, bank movements, NHQ; print/CSV |
+| Annual finance report | `/pages/FinanceReportAnnual.php` | FY receipts, bank deposits/draws/charges/interest, NHQ, vouchers; print/CSV |
 
 Print layouts use district letterhead. Status footer: *Internal Use Only · Generated for district finance oversight*.
 
@@ -447,9 +453,9 @@ Across Finance forms:
 | Save blocked with no message | Check the red alert; choose required dropdowns (e.g. census officer); fix highlighted fields |
 | Opening balances look like `0.00` after save | Confirm FY label (defaults to current year); reopen Finance settings — saved openings should reload |
 | Cannot approve own payment | By design (segregation of duties). Another authoriser/DC must act |
-| NHQ / payment refused | Finish census collection (NHQ); ensure enough **cash on hand** (draw from bank or issue a credit note if needed); check Due to NHQ for remittances |
+| NHQ / payment refused | Finish census collection (NHQ); ensure enough **cash on hand** or **bank** (matching Deduct from); check Due to NHQ / headroom for remittances and bank pays |
 | Cannot draw cash from bank | Check bank balance and bank draw headroom (bank minus Due to NHQ) |
-| Cannot settle staff credit | Note must be open with outstanding balance; enough cash on hand; amount ≤ outstanding |
+| Cannot settle staff credit | Note must be open with outstanding balance; enough balance in the selected source (cash or bank); amount ≤ outstanding |
 | Cannot void credit note | Only fully open (never partially settled) notes can be voided |
 | Scout not found for a leader | Out of group/section scope |
 | Cannot assign award | Pathway order / Minimum Service Period, or missing examiner |
@@ -479,7 +485,8 @@ Across Finance forms:
 | Finance hub | `/pages/Finance.php` |
 | Census unpaid / fees / collection | `/pages/CensusUnpaid.php` · `CensusFees.php` · `CensusCollection.php` |
 | Invoice / bulk | `/pages/InvoiceCreate.php` · `CensusBulkCollect.php` |
-| Cash & bank / Credit notes / Payments | `/pages/FinanceCashBank.php` · `FinanceCreditNotes.php` · `FinanceWithdrawals.php` |
+| Cash & bank / Credit notes / Payments | `/pages/FinanceCashBank.php` · `FinanceCreditNotes.php` · `FinanceWithdrawals.php` (cash or bank) |
+| Invoice / credit / voucher print | `/pages/InvoiceView.php` · `CreditNoteView.php` · `PaymentVoucherView.php` (+ Print siblings) |
 | Bank recon / reports | `/pages/FinanceBankRecon.php` · `FinanceReportStatus.php` · `FinanceReportAnnual.php` |
 | Bank & officers / Settings | `/pages/FinanceBankAccount.php` · `FinanceSettings.php` |
 
@@ -501,5 +508,6 @@ Across Finance forms:
 
 | Version | Date | Changes |
 | --- | --- | --- |
+| 1.2 | 6 December 2026 | Full current app: voucher `pay_from` cash (default) or bank; bank charges/interest; Other deposits + Is Staff?; dual control authoriser ≠ DC; section KPI logos; credit-note print amounts |
 | 1.1 | 6 December 2026 | Cash vs bank (deposit/draw); payments from cash on hand; staff credit notes and settle-staff-credit vouchers; Due to creditors on hub |
 | 1.0 | 5 December 2026 | First full user guide covering youth, programme, access, integrity, and finance modules |
