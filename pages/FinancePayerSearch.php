@@ -36,6 +36,10 @@ if ($type === 'scout') {
                 'reg' => $row['reg'],
                 'group' => $row['group'],
                 'group_id' => (string) $row['group_id'],
+                'nic' => (string) ($row['nic'] ?? ''),
+                'phone' => (string) ($row['phone'] ?? ''),
+                'address' => (string) ($row['address'] ?? ''),
+                'email' => (string) ($row['email'] ?? ''),
             ];
         }
     }

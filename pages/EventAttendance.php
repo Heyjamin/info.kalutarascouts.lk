@@ -78,7 +78,7 @@ $defaultNights = ((int) ($event['is_night_stay'] ?? 0) === 1) ? (int) ($event['n
 <div class="container my-4">
     <div class="ks-page-head">
         <div>
-            <h2><?php echo h_upper($event['title']); ?></h2>
+            <h2><?php echo ks_icon('calendar-check', 'ks-icon', 20); ?> <?php echo h_upper($event['title']); ?></h2>
             <p class="lede">
                 Add scouts who took part — their profile will list this event.
                 <?php echo h(fmt_date($event['starts_on'])); ?>
@@ -87,7 +87,7 @@ $defaultNights = ((int) ($event['is_night_stay'] ?? 0) === 1) ? (int) ($event['n
                 <?php if ((int) ($event['is_night_stay'] ?? 0) === 1): ?> · <?php echo (int) $event['nights_count']; ?> night(s)<?php endif; ?>
             </p>
         </div>
-        <a class="btn btn-secondary" href="Events.php<?php echo $canManageEvents ? '?edit=' . (int) $eventId : ''; ?>">Back to event<?php echo $canManageEvents ? '' : 's'; ?></a>
+        <a class="btn btn-secondary" href="Events.php<?php echo $canManageEvents ? '?edit=' . (int) $eventId : ''; ?>"><?php echo ks_icon('arrow-left', 'ks-icon', 16); ?> Back to event<?php echo $canManageEvents ? '' : 's'; ?></a>
     </div>
     <?php render_flash($flash); ?>
 
@@ -124,7 +124,7 @@ $defaultNights = ((int) ($event['is_night_stay'] ?? 0) === 1) ? (int) ($event['n
                 <input type="number" class="form-control" name="nights_camped" min="0" max="60" value="<?php echo $defaultNights; ?>">
             </div>
             <div class="col-md-3">
-                <button class="btn btn-primary" type="submit">Add to event</button>
+                <button class="btn btn-primary" type="submit"><?php echo ks_icon('user-plus', 'ks-icon', 16); ?> Add to event</button>
             </div>
         </div>
     </form>

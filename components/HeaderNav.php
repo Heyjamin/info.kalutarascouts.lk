@@ -107,14 +107,14 @@ $mastNotices = [];
 if ($isStaff && isset($conn) && $conn instanceof mysqli && $accessLevel !== 'none') {
     // Counts only cover the scouts this person may see (leaders: own group).
     $noticeScope = access_scout_scope_sql('', false);
-    // Use $noticeRes — never $q (pages like Scout.php keep search text in $q)
+    // Use local names only — never $q / $n / $row (pages keep search text, credit notes, etc. in those).
     $noticeRes = @$conn->query("SELECT COUNT(*) c FROM scout WHERE {$noticeScope} AND COALESCE(membership_status,'active')='active' AND sc_status=1 AND (access_pin IS NULL OR access_pin='')");
     if ($noticeRes) {
-        $n = (int) $noticeRes->fetch_assoc()['c'];
+        $noticeN = (int) $noticeRes->fetch_assoc()['c'];
         $noticeRes->free();
-        if ($n > 0) {
+        if ($noticeN > 0) {
             $mastNotices[] = [
-                'title' => $n . ' active scout' . ($n === 1 ? '' : 's') . ' without access PIN',
+                'title' => $noticeN . ' active scout' . ($noticeN === 1 ? '' : 's') . ' without access PIN',
                 'href' => '/pages/Scout.php?status=active',
                 'tone' => 'warn',
             ];
@@ -122,11 +122,11 @@ if ($isStaff && isset($conn) && $conn instanceof mysqli && $accessLevel !== 'non
     }
     $noticeRes = @$conn->query("SELECT COUNT(*) c FROM scout WHERE {$noticeScope} AND (membership_status IN ('left','aged_out','inactive') OR sc_status=0)");
     if ($noticeRes) {
-        $n = (int) $noticeRes->fetch_assoc()['c'];
+        $noticeN = (int) $noticeRes->fetch_assoc()['c'];
         $noticeRes->free();
-        if ($n > 0) {
+        if ($noticeN > 0) {
             $mastNotices[] = [
-                'title' => $n . ' archived / inactive record' . ($n === 1 ? '' : 's'),
+                'title' => $noticeN . ' archived / inactive record' . ($noticeN === 1 ? '' : 's'),
                 'href' => '/pages/Scout.php?status=all',
                 'tone' => 'info',
             ];
@@ -135,17 +135,17 @@ if ($isStaff && isset($conn) && $conn instanceof mysqli && $accessLevel !== 'non
     // Near section age limits (optional soft alert)
     $noticeRes = @$conn->query("SELECT COUNT(*) c FROM scout WHERE {$noticeScope} AND COALESCE(membership_status,'active')='active' AND sc_status=1 AND sc_DOB IS NOT NULL AND sc_DOB > '0000-00-00' AND TIMESTAMPDIFF(YEAR, sc_DOB, CURDATE()) >= 17 AND sc_Section IN ('Scout','Cub','Singithi','Supipi')");
     if ($noticeRes) {
-        $n = (int) $noticeRes->fetch_assoc()['c'];
+        $noticeN = (int) $noticeRes->fetch_assoc()['c'];
         $noticeRes->free();
-        if ($n > 0) {
+        if ($noticeN > 0) {
             $mastNotices[] = [
-                'title' => $n . ' scout' . ($n === 1 ? '' : 's') . ' aged 17+ still below Rover',
+                'title' => $noticeN . ' scout' . ($noticeN === 1 ? '' : 's') . ' aged 17+ still below Rover',
                 'href' => '/pages/Scout.php?status=active',
                 'tone' => 'info',
             ];
         }
     }
-    unset($noticeRes, $n, $noticeScope);
+    unset($noticeRes, $noticeN, $noticeScope);
 }
 $noticeCount = count($mastNotices);
 ?>
@@ -161,21 +161,11 @@ $noticeCount = count($mastNotices);
         </a>
         <nav class="sidebar-nav">
             <?php
+            if (!function_exists('ks_nav_icon')) {
+                require_once __DIR__ . '/../includes/icons.php';
+            }
             $navIco = static function (string $name): string {
-                $icons = [
-                    'dashboard' => '<svg class="nav-ico" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 13h7V4H4v9zm0 7h7v-5H4v5zm9 0h7V11h-7v9zm0-16v5h7V4h-7z"/></svg>',
-                    'scouts' => '<svg class="nav-ico" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/></svg>',
-                    'register' => '<svg class="nav-ico" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 5v14M5 12h14"/></svg>',
-                    'award' => '<svg class="nav-ico" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="8" r="5"/><path d="M8.5 13.5 7 22l5-3 5 3-1.5-8.5"/></svg>',
-                    'badge' => '<svg class="nav-ico" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 2 15 8l6 .9-4.5 4.4L18 20l-6-3.2L6 20l1.5-6.7L3 8.9 9 8z"/></svg>',
-                    'assign' => '<svg class="nav-ico" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>',
-                    'examiner' => '<svg class="nav-ico" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M19 8v6M22 11h-6"/></svg>',
-                    'events' => '<svg class="nav-ico" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/></svg>',
-                    'report' => '<svg class="nav-ico" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M8 13h8M8 17h5"/></svg>',
-                    'integrity' => '<svg class="nav-ico" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 3 5 6v6c0 4.2 2.9 7.4 7 9 4.1-1.6 7-4.8 7-9V6l-7-3z"/><path d="m9 12 2 2 4-4"/></svg>',
-                    'external' => '<svg class="nav-ico" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><path d="M15 3h6v6M10 14 21 3"/></svg>',
-                ];
-                return $icons[$name] ?? '';
+                return ks_nav_icon($name);
             };
             ?>
             <div class="sidebar-label">Overview</div>
@@ -228,7 +218,7 @@ $noticeCount = count($mastNotices);
             ?>
             <?php if ($showFinance): ?>
                 <div class="sidebar-label">Finance</div>
-                <a class="<?php echo $active('/pages/Finance.php') || str_starts_with($path, '/pages/Finance') || str_starts_with($path, '/pages/Census') || str_starts_with($path, '/pages/Invoice') || str_starts_with($path, '/pages/Payment') ? 'is-active' : ''; ?>" href="/pages/Finance.php"><?php echo $navIco('report'); ?> Finance</a>
+                <a class="<?php echo $active('/pages/Finance.php') || str_starts_with($path, '/pages/Finance') || str_starts_with($path, '/pages/Census') || str_starts_with($path, '/pages/Invoice') || str_starts_with($path, '/pages/Payment') ? 'is-active' : ''; ?>" href="/pages/Finance.php"><?php echo $navIco('finance'); ?> Finance</a>
                 <?php if (!role_is_admin($role)): ?>
                     <a class="<?php echo $active('/pages/CensusUnpaid.php') ? 'is-active' : ''; ?>" href="/pages/CensusUnpaid.php"><?php echo $navIco('scouts'); ?> Census unpaid</a>
                 <?php endif; ?>
@@ -247,7 +237,7 @@ $noticeCount = count($mastNotices);
 
     <header class="mast">
         <div class="mast-left">
-            <button type="button" class="nav-toggle" data-nav-toggle aria-label="Open navigation">☰</button>
+            <button type="button" class="nav-toggle" data-nav-toggle aria-label="Open navigation"><?php echo ks_nav_icon('menu'); ?></button>
             <div class="mast-title-block">
                 <span class="mast-kicker"><?php echo htmlspecialchars(brand_org_name(), ENT_QUOTES, 'UTF-8'); ?></span>
                 <strong class="mast-page"><?php echo htmlspecialchars($mastPageTitle, ENT_QUOTES, 'UTF-8'); ?></strong>
@@ -256,7 +246,7 @@ $noticeCount = count($mastNotices);
         <div class="mast-actions">
             <div class="mast-menu" data-menu>
                 <button type="button" class="mast-icon-btn" data-menu-toggle aria-expanded="false" aria-label="Notifications" title="Notifications">
-                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M6.5 16.5h11"/><path d="M7.5 16.5V11a4.5 4.5 0 0 1 9 0v5.5"/><path d="M10 16.7a2 2 0 0 0 4 0"/></svg>
+                    <?php echo ks_nav_icon('bell'); ?>
                     <?php if ($noticeCount > 0): ?><span class="mast-badge"><?php echo (int) min($noticeCount, 9); ?></span><?php endif; ?>
                 </button>
                 <div class="mast-dropdown" hidden>

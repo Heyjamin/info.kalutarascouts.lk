@@ -126,12 +126,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 <div class="container my-4" style="max-width:760px;">
     <div class="ks-page-head">
         <div>
-            <h2>Assign proficiency badge</h2>
+            <h2><?php echo ks_icon('badge-check', 'ks-icon', 20); ?> Assign proficiency badge</h2>
             <p class="lede">A scout can receive only one proficiency badge in any 7-day week. Age is years and months, checked from the birthday on the passed date, and the badge must be passed by a registered Scout Leader or District Officer.</p>
         </div>
-        <div>
-            <a href="BadgeExaminers.php" class="btn btn-secondary">Badge examiners</a>
-            <a href="Proficiencies.php" class="btn btn-secondary">Catalogue</a>
+        <div class="ks-page-actions">
+            <a href="BadgeExaminers.php" class="btn btn-secondary"><?php echo ks_icon('user-cog', 'ks-icon', 16); ?> Badge examiners</a>
+            <a href="Proficiencies.php" class="btn btn-secondary"><?php echo ks_icon('sparkles', 'ks-icon', 16); ?> Catalogue</a>
         </div>
     </div>
     <?php render_flash($flash); ?>

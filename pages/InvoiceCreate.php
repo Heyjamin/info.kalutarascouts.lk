@@ -13,9 +13,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if (!form_guard('invoice-create', $guardError)) {
         $error = $guardError ?? 'Security check failed.';
     } else {
-        $payerType = request_enum('payer_type', ['scout', 'leader', 'donor'], 'scout');
+        $payerType = request_enum('payer_type', ['scout', 'leader', 'donor', 'other'], 'scout');
         $purposeMode = request_enum('purpose_mode', ['census', 'non_census'], 'census');
-        if ($payerType === 'donor') {
+        if ($payerType === 'donor' || $payerType === 'other') {
             $purposeMode = 'non_census';
         }
         $date = request_string('invoice_date', 12) ?: date('Y-m-d');
@@ -134,6 +134,78 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     }
                 }
             }
+        } elseif ($payerType === 'other') {
+            $isStaff = request_string('other_is_staff', 5) === '1';
+            $otherLeaderId = request_int('other_leader_id', 0);
+            $name = request_string('other_name', 150);
+            $address = request_string('other_address', 255);
+            $phone = request_string('other_phone', 40);
+            $email = request_string('other_email', 120);
+            $payerReg = '';
+            $payerGroup = '';
+            $payerRef = null;
+            $lineLeaderId = null;
+            if ($purposeText === '' || $amount <= 0) {
+                $error = 'Enter purpose and amount for this other deposit.';
+            } elseif ($isStaff) {
+                if ($otherLeaderId <= 0) {
+                    $error = 'Search and select a staff / scout leader.';
+                } else {
+                    $leader = ($conn_wdb instanceof mysqli) ? finance_resolve_leader_by_id($conn_wdb, $otherLeaderId) : null;
+                    if (!$leader || (isset($leader['is_active']) && (int) $leader['is_active'] === 0)) {
+                        $error = 'Selected staff / leader was not found or is inactive.';
+                    } else {
+                        $fromLeader = finance_creditor_from_leader($leader);
+                        if (trim($name) === '' && $fromLeader['name'] !== '') {
+                            $name = $fromLeader['name'];
+                        }
+                        if (trim($address) === '' && $fromLeader['address'] !== '') {
+                            $address = $fromLeader['address'];
+                        }
+                        if (trim($phone) === '' && $fromLeader['phone'] !== '') {
+                            $phone = $fromLeader['phone'];
+                        }
+                        if (trim($email) === '' && $fromLeader['email'] !== '') {
+                            $email = $fromLeader['email'];
+                        }
+                        if ($fromLeader['name'] !== '') {
+                            $name = $fromLeader['name'];
+                        }
+                        $payerReg = (string) ($leader['registration_number'] ?? '');
+                        $payerGroup = (string) ($leader['group_name'] ?? '');
+                        $payerRef = (int) $leader['id'];
+                        $lineLeaderId = (int) $leader['id'];
+                    }
+                }
+            }
+            if ($error === '') {
+                if ($name === '' || $address === '') {
+                    $error = 'Enter paid-by name and address.';
+                } elseif ($email !== '' && !filter_var($email, FILTER_VALIDATE_EMAIL)) {
+                    $error = 'Enter a valid email address or leave it blank.';
+                } else {
+                    $header['payer_type'] = 'other';
+                    $header['payer_ref'] = $payerRef;
+                    $header['payer_name'] = $name;
+                    $header['payer_reg_no'] = $payerReg;
+                    $header['payer_group'] = $payerGroup;
+                    $header['payer_address'] = $address;
+                    $header['payer_phone'] = $phone;
+                    $header['payer_email'] = $email;
+                    $line = [
+                        'line_type' => 'other',
+                        'description' => $purposeText,
+                        'unit_amount' => $amount,
+                        'qty' => 1,
+                    ];
+                    if ($lineLeaderId) {
+                        $line['wdb_leader_id'] = $lineLeaderId;
+                        $line['leader_reg'] = $payerReg;
+                        $line['leader_name'] = $name;
+                    }
+                    $lines[] = $line;
+                }
+            }
         } else {
             $name = request_string('donor_name', 150);
             $address = request_string('donor_address', 255);
@@ -234,10 +306,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 <div class="container my-4">
     <div class="ks-page-head">
         <div>
-            <h2>New invoice / receipt</h2>
-            <p class="lede">Record who paid, then census or a free-typed purpose. Census marks membership paid; other purposes do not.</p>
+            <h2><?php echo ks_icon('receipt', 'ks-icon', 20); ?> New invoice / receipt</h2>
+            <p class="lede">Record who paid — scout, leader, well-wisher, or other cash deposit. Census marks membership paid; other purposes do not.</p>
         </div>
-        <a class="btn btn-secondary" href="Finance.php">Finance</a>
+        <a class="btn btn-secondary" href="Finance.php"><?php echo ks_icon('wallet', 'ks-icon', 16); ?> Finance</a>
     </div>
     <?php render_flash($flash); ?>
     <?php render_finance_error($error); ?>
@@ -250,6 +322,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             <label><input type="radio" name="payer_type" value="scout" checked> <span>Scout</span></label>
             <label><input type="radio" name="payer_type" value="leader"> <span>Scout Leader</span></label>
             <label><input type="radio" name="payer_type" value="donor"> <span>Well Wisher (Non-Scout)</span></label>
+            <label><input type="radio" name="payer_type" value="other"> <span>Other deposits</span></label>
         </div>
 
         <div class="invoice-panel is-open" data-panel="scout" id="panel-scout">
@@ -295,6 +368,38 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 <div class="col-md-6">
                     <label class="form-label" for="donor_email">Email (optional)</label>
                     <input class="form-control" id="donor_email" name="donor_email" type="email" maxlength="120">
+                </div>
+            </div>
+        </div>
+
+        <div class="invoice-panel" data-panel="other" id="panel-other">
+            <p class="hint">Cash-in for any non-census deposit. Tick <strong>Is Staff?</strong> to search a scout leader and autofill, or leave unticked and type the payer details.</p>
+            <div class="form-check mb-3">
+                <input class="form-check-input" type="checkbox" name="other_is_staff" id="other_is_staff" value="1">
+                <label class="form-check-label" for="other_is_staff">Is Staff?</label>
+            </div>
+            <div class="row g-3">
+                <div class="col-md-12" id="other_staff_search_wrap" hidden>
+                    <label class="form-label" for="other_staff_pick">Search staff / scout leader *</label>
+                    <select id="other_staff_pick" data-no-search="1" placeholder="Click to browse or type a name, registration, or NIC…"></select>
+                    <input type="hidden" name="other_leader_id" id="other_leader_id" value="">
+                    <p class="hint mb-0 mt-1">Name, contact, address and email fill from the leaders database — complete any blanks if needed.</p>
+                </div>
+                <div class="col-md-6">
+                    <label class="form-label" for="other_name">Full name *</label>
+                    <input class="form-control" id="other_name" name="other_name" maxlength="150">
+                </div>
+                <div class="col-md-6">
+                    <label class="form-label" for="other_phone">Contact number (optional)</label>
+                    <input class="form-control" id="other_phone" name="other_phone" maxlength="40">
+                </div>
+                <div class="col-md-12">
+                    <label class="form-label" for="other_address">Address *</label>
+                    <input class="form-control" id="other_address" name="other_address" maxlength="255">
+                </div>
+                <div class="col-md-6">
+                    <label class="form-label" for="other_email">Email (optional)</label>
+                    <input class="form-control" id="other_email" name="other_email" type="email" maxlength="120">
                 </div>
             </div>
         </div>
@@ -358,6 +463,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
   var donorName = document.getElementById('donor_name');
   var donorAddress = document.getElementById('donor_address');
   var donorEmail = document.getElementById('donor_email');
+  var otherIsStaff = document.getElementById('other_is_staff');
+  var otherStaffWrap = document.getElementById('other_staff_search_wrap');
+  var otherStaffPick = document.getElementById('other_staff_pick');
+  var otherLeaderId = document.getElementById('other_leader_id');
+  var otherName = document.getElementById('other_name');
+  var otherPhone = document.getElementById('other_phone');
+  var otherAddress = document.getElementById('other_address');
+  var otherEmail = document.getElementById('other_email');
+  var otherStaffTs = null;
 
   function payerType() {
     var el = document.querySelector('input[name="payer_type"]:checked');
@@ -369,19 +483,22 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     document.querySelectorAll('.invoice-panel').forEach(function (p) {
       p.classList.toggle('is-open', p.getAttribute('data-panel') === type);
     });
-    var isDonor = type === 'donor';
-    purposeModeWrap.hidden = isDonor;
-    if (isDonor) {
+    var forceNonCensus = type === 'donor' || type === 'other';
+    purposeModeWrap.hidden = forceNonCensus;
+    if (forceNonCensus) {
       purposeMode.value = 'non_census';
     }
     syncPurpose();
+    syncOtherStaff();
   }
 
   function syncPurpose() {
-    var isDonor = payerType() === 'donor';
-    var nonCensus = isDonor || purposeMode.value === 'non_census';
+    var type = payerType();
+    var forceNonCensus = type === 'donor' || type === 'other';
+    var nonCensus = forceNonCensus || purposeMode.value === 'non_census';
     purposeTextWrap.hidden = !nonCensus;
-    nonCensusKindWrap.hidden = isDonor || !nonCensus;
+    // Other deposits always record as line type "other"; hide the donation/other picker.
+    nonCensusKindWrap.hidden = forceNonCensus || !nonCensus;
     amountLabel.innerHTML = nonCensus
       ? 'Amount * <span class="finance-money-currency">LKR</span>'
       : 'Amount (blank = census fee) <span class="finance-money-currency">LKR</span>';
@@ -398,6 +515,95 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
       }
     }
     if (purposeText) purposeText.required = nonCensus;
+  }
+
+  function applyOtherLeader(item) {
+    if (!item) {
+      if (otherLeaderId) otherLeaderId.value = '';
+      return;
+    }
+    if (otherLeaderId) otherLeaderId.value = item.id || '';
+    if (otherName) {
+      otherName.value = item.name || '';
+      otherName.setAttribute('readonly', 'readonly');
+    }
+    if (otherPhone && item.phone) otherPhone.value = item.phone;
+    if (otherAddress && item.address) otherAddress.value = item.address;
+    if (otherEmail && item.email) otherEmail.value = item.email;
+  }
+
+  function clearOtherPayerFields() {
+    if (otherLeaderId) otherLeaderId.value = '';
+    [otherName, otherPhone, otherAddress, otherEmail].forEach(function (el) {
+      if (!el) return;
+      el.value = '';
+      el.removeAttribute('readonly');
+    });
+  }
+
+  function loadLeaders(query, callback) {
+    fetch('FinancePayerSearch.php?type=leader&q=' + encodeURIComponent(query || ''), {
+      credentials: 'same-origin',
+      headers: { 'Accept': 'application/json' }
+    })
+      .then(function (r) { return r.json(); })
+      .then(function (data) { callback((data && data.results) || []); })
+      .catch(function () { callback(); });
+  }
+
+  function initOtherStaffSearch() {
+    if (!otherStaffPick || typeof TomSelect === 'undefined') return;
+    if (otherStaffPick.tomselect) {
+      try { otherStaffPick.tomselect.destroy(); } catch (e) {}
+    }
+    otherStaffTs = new TomSelect(otherStaffPick, {
+      valueField: 'id',
+      labelField: 'label',
+      searchField: ['label', 'name', 'reg', 'nic'],
+      create: false,
+      maxOptions: 40,
+      loadThrottle: 200,
+      preload: 'focus',
+      dropdownParent: 'body',
+      placeholder: otherStaffPick.getAttribute('placeholder') || 'Search…',
+      plugins: ['dropdown_input'],
+      load: function (query, callback) {
+        loadLeaders(query, callback);
+      },
+      render: {
+        option: function (item, escape) {
+          var meta = [item.reg, item.nic ? ('NIC ' + item.nic) : '', item.group].filter(Boolean).join(' · ');
+          return '<div><strong>' + escape(item.name || item.label) + '</strong>' +
+            (meta ? '<div class="text-muted" style="font-size:.8rem">' + escape(meta) + '</div>' : '') +
+            '</div>';
+        },
+        item: function (item, escape) {
+          return '<div>' + escape(item.label || item.name || '') + '</div>';
+        },
+        no_results: function () { return '<div class="no-results">No matches</div>'; }
+      },
+      onChange: function (value) {
+        var item = this.options[value] || null;
+        applyOtherLeader(item);
+      },
+      onInitialize: function () {
+        this.wrapper.classList.add('ks-tomselect');
+      }
+    });
+  }
+
+  function syncOtherStaff() {
+    var staffOn = !!(otherIsStaff && otherIsStaff.checked);
+    if (otherStaffWrap) otherStaffWrap.hidden = !staffOn;
+    if (staffOn) {
+      initOtherStaffSearch();
+    } else {
+      if (otherStaffTs) {
+        try { otherStaffTs.clear(true); } catch (e) {}
+      }
+      if (otherName) otherName.removeAttribute('readonly');
+      if (otherLeaderId) otherLeaderId.value = '';
+    }
   }
 
   function remoteSelect(el, type, onPick) {
@@ -446,6 +652,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
   payerRadios.forEach(function (r) { r.addEventListener('change', syncPanels); });
   purposeMode.addEventListener('change', syncPurpose);
+  if (otherIsStaff) {
+    otherIsStaff.addEventListener('change', function () {
+      if (!otherIsStaff.checked) {
+        clearOtherPayerFields();
+      }
+      syncOtherStaff();
+    });
+  }
 
   remoteSelect(document.getElementById('scout_pick'), 'scout', function (item) {
     if (!item) {
@@ -497,7 +711,24 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
           return;
         }
       }
-      var nonCensus = type === 'donor' || (purposeMode && purposeMode.value === 'non_census');
+      if (type === 'other') {
+        if (otherIsStaff && otherIsStaff.checked && !(otherLeaderId && otherLeaderId.value)) {
+          e.preventDefault();
+          F.showError(form, 'Search and select a staff / scout leader.', otherStaffPick);
+          return;
+        }
+        if (!otherName || !otherName.value.trim()) {
+          e.preventDefault();
+          F.showError(form, 'Enter paid-by name.', otherName);
+          return;
+        }
+        if (!otherAddress || !otherAddress.value.trim()) {
+          e.preventDefault();
+          F.showError(form, 'Enter paid-by address.', otherAddress);
+          return;
+        }
+      }
+      var nonCensus = type === 'donor' || type === 'other' || (purposeMode && purposeMode.value === 'non_census');
       if (nonCensus) {
         if (!purposeText || !purposeText.value.trim()) {
           e.preventDefault();

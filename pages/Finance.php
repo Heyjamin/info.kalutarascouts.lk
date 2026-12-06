@@ -46,29 +46,12 @@ $statusLabel = static function (string $status): string {
     };
 };
 
-/** Inline SVG icons for finance hub (stroke, 24×24). */
+/** Lucide icons for finance hub. */
 $finIcon = static function (string $name): string {
-    $icons = [
-        'cash' => '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" aria-hidden="true"><rect x="2" y="6" width="20" height="12" rx="2"/><circle cx="12" cy="12" r="2.5"/><path d="M6 10v4M18 10v4"/></svg>',
-        'bank' => '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" aria-hidden="true"><path d="M3 10h18"/><path d="M5 10v8M9 10v8M15 10v8M19 10v8"/><path d="M2 18h20"/><path d="M12 3 3 9h18L12 3z"/></svg>',
-        'nhq' => '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" aria-hidden="true"><path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M5 19h14"/></svg>',
-        'headroom' => '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" aria-hidden="true"><path d="M12 3 4 7v5c0 4.5 3.2 7.9 8 9 4.8-1.1 8-4.5 8-9V7l-8-4z"/><path d="M9 12h6"/></svg>',
-        'invoice' => '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" aria-hidden="true"><path d="M14 2H7a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M9 13h6M9 17h4"/><path d="M12 9v.01"/></svg>',
-        'csv' => '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" aria-hidden="true"><path d="M14 2H7a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/><path d="M8 13h2.5l1.5 4 1.5-4H16"/><path d="M12 17v3"/></svg>',
-        'deposit' => '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" aria-hidden="true"><path d="M12 3v12"/><path d="m8 11 4 4 4-4"/><rect x="4" y="17" width="16" height="4" rx="1"/></svg>',
-        'unpaid' => '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v6"/><path d="M12 16h.01"/></svg>',
-        'withdraw' => '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" aria-hidden="true"><path d="M12 21V9"/><path d="m8 13 4-4 4 4"/><path d="M4 5h16"/></svg>',
-        'recon' => '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" aria-hidden="true"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>',
-        'status' => '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" aria-hidden="true"><path d="M4 19V5"/><path d="M4 19h16"/><path d="M8 16V10"/><path d="M12 16V7"/><path d="M16 16v-4"/></svg>',
-        'annual' => '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" aria-hidden="true"><path d="M14 2H7a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/><path d="M8 13h8M8 17h5"/></svg>',
-        'fees' => '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M14.5 9.5A2.5 2.5 0 0 0 12 8c-1.5 0-2.5.8-2.5 2s1 1.7 2.5 2 2.5.8 2.5 2-1 2-2.5 2a2.5 2.5 0 0 1-2.5-1.5"/><path d="M12 6v2M12 16v2"/></svg>',
-        'collection' => '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" aria-hidden="true"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/><path d="m9 15 2 2 4-4"/></svg>',
-        'officers' => '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" aria-hidden="true"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/></svg>',
-        'settings' => '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9c.3.6.9 1 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>',
-        'warn' => '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" aria-hidden="true"><path d="M10.3 3.9 1.9 18a2 2 0 0 0 1.7 3h16.8a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/><path d="M12 9v4"/><path d="M12 17h.01"/></svg>',
-        'credit' => '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" aria-hidden="true"><path d="M12 3v18"/><path d="M7 8h7a3 3 0 0 1 0 6H9a3 3 0 0 0 0 6h8"/></svg>',
-    ];
-    return $icons[$name] ?? '';
+    if (!function_exists('ks_fin_icon')) {
+        require_once __DIR__ . '/../includes/icons.php';
+    }
+    return ks_fin_icon($name);
 };
 
 $dueCreditors = (float) ($balances['due_to_creditors'] ?? 0);
@@ -113,7 +96,7 @@ if ($canCollect) {
         'items' => [
             ['href' => 'InvoiceCreate.php', 'title' => 'New invoice', 'desc' => 'Collect census, donation or other cash', 'tone' => 'primary', 'icon' => 'invoice'],
             ['href' => 'CensusBulkCollect.php', 'title' => 'Bulk census CSV', 'desc' => 'Download template, fill, upload many payments', 'tone' => '', 'icon' => 'csv'],
-            ['href' => 'FinanceCashBank.php', 'title' => 'Cash & bank', 'desc' => 'Deposit to bank or draw cash for spending', 'tone' => '', 'icon' => 'deposit'],
+            ['href' => 'FinanceCashBank.php', 'title' => 'Cash & bank', 'desc' => 'Deposit, draw, bank charges, interest', 'tone' => '', 'icon' => 'deposit'],
             ['href' => 'FinanceCreditNotes.php', 'title' => 'Staff credit notes', 'desc' => 'Personal cash advances into the till', 'tone' => $dueCreditors > 0.009 ? 'warn' : '', 'icon' => 'credit'],
         ],
     ];
@@ -123,7 +106,7 @@ $workspace[] = [
     'hint' => 'Who still owes · payouts · bank match',
     'items' => [
         ['href' => 'CensusUnpaid.php', 'title' => 'Unpaid census', 'desc' => 'Who still owes for ' . $year, 'tone' => '', 'icon' => 'unpaid'],
-        ['href' => 'FinanceWithdrawals.php', 'title' => 'Payment vouchers', 'desc' => 'Pay from cash · Pay NHQ · Settle credits', 'tone' => count($pending) ? 'warn' : '', 'icon' => 'withdraw'],
+        ['href' => 'FinanceWithdrawals.php', 'title' => 'Payment vouchers', 'desc' => 'Pay from cash or bank · Pay NHQ · Settle credits', 'tone' => count($pending) ? 'warn' : '', 'icon' => 'withdraw'],
         ['href' => 'FinanceBankRecon.php', 'title' => 'Bank reconciliation', 'desc' => 'Monthly statement match', 'tone' => '', 'icon' => 'recon'],
     ],
 ];
@@ -183,8 +166,8 @@ if ($isAdmin) {
     <header class="finance-hero">
         <div class="finance-hero-copy">
             <p class="finance-eyebrow">District treasury</p>
-            <h1>Finance</h1>
-            <p class="lede">Cash on hand and bank are separate. Collect or staff credit → cash; deposit or draw with the bank; pay and settle credits from cash via voucher.</p>
+            <h1><?php echo ks_icon('wallet', 'ks-icon', 26); ?> Finance</h1>
+            <p class="lede">Cash on hand and bank are separate. Collect or staff credit → cash; deposit or draw with the bank; pay by voucher from cash (or from bank when selected).</p>
         </div>
         <div class="finance-hero-meta">
             <div>
@@ -214,14 +197,14 @@ if ($isAdmin) {
                 <p><?php echo h(finance_lkr($undep['cash'])); ?> has been on hand for about <?php echo (int) $undep['days']; ?> days. Deposit to the district bank promptly.</p>
             </div>
             <?php if ($canCollect): ?>
-                <a class="btn btn-primary" href="FinanceCashBank.php">Deposit now</a>
+                <a class="btn btn-primary" href="FinanceCashBank.php"><?php echo ks_icon('arrow-down-to-line', 'ks-icon', 16); ?> Deposit now</a>
             <?php endif; ?>
         </div>
     <?php endif; ?>
 
     <section class="dash-zone finance-zone" aria-label="Balances">
         <div class="dash-zone-head">
-            <h2>Balances</h2>
+            <h2><?php echo ks_icon('scale', 'ks-icon', 18); ?> Balances</h2>
             <p>Live positions across cash, bank and custodial liability</p>
         </div>
         <div class="dash-kpi-row finance-kpi-row">
@@ -240,7 +223,7 @@ if ($isAdmin) {
 
     <section class="dash-zone finance-zone" aria-label="Census remittance">
         <div class="dash-zone-head">
-            <h2>Census <?php echo (int) $year; ?></h2>
+            <h2><?php echo ks_icon('building-2', 'ks-icon', 18); ?> Census <?php echo (int) $year; ?></h2>
             <p>Collected for NHQ · remitted · still outstanding</p>
         </div>
         <div class="ks-sheet finance-census-panel">
@@ -277,7 +260,7 @@ if ($isAdmin) {
 
     <section class="dash-zone finance-zone" aria-label="Finance workspace">
         <div class="dash-zone-head">
-            <h2>Workspace</h2>
+            <h2><?php echo ks_icon('layout-grid', 'ks-icon', 18); ?> Workspace</h2>
             <p>Choose a task — grouped by what you need to do next</p>
         </div>
         <div class="finance-workspace">
@@ -295,7 +278,7 @@ if ($isAdmin) {
                                     <strong><?php echo h($a['title']); ?></strong>
                                     <span><?php echo h($a['desc']); ?></span>
                                 </span>
-                                <span class="finance-action-chevron" aria-hidden="true">→</span>
+                                <span class="finance-action-chevron" aria-hidden="true"><?php echo ks_icon('chevron-right', 'ks-icon', 16); ?></span>
                             </a>
                         <?php endforeach; ?>
                     </div>
@@ -306,7 +289,7 @@ if ($isAdmin) {
 
     <section class="dash-zone finance-zone" aria-label="Activity">
         <div class="dash-zone-head">
-            <h2>Recent activity</h2>
+            <h2><?php echo ks_icon('activity', 'ks-icon', 18); ?> Recent activity</h2>
             <p>Latest invoices and payouts waiting for approval</p>
         </div>
         <div class="dash-grid">
@@ -317,7 +300,7 @@ if ($isAdmin) {
                         <p>Latest receipts</p>
                     </div>
                     <?php if ($canCollect): ?>
-                        <a class="btn btn-sm btn-primary" href="InvoiceCreate.php">New</a>
+                        <a class="btn btn-sm btn-primary" href="InvoiceCreate.php"><?php echo ks_icon('plus', 'ks-icon', 14); ?> New</a>
                     <?php endif; ?>
                 </div>
                 <div class="table-responsive finance-table-wrap">

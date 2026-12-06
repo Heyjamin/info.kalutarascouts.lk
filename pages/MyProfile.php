@@ -38,10 +38,12 @@ $censusHistory = function_exists('census_scout_payment_history') ? census_scout_
 <?php include '../components/HeaderNav.php'; ?>
 <div class="container my-4">
     <div class="ks-page-head no-print">
-        <h2>My profile</h2>
-        <div class="ks-auth-actions">
-            <a class="btn btn-primary" href="MyDetails.php">Update my details</a>
-            <button class="btn btn-secondary" onclick="window.print()">Print</button>
+        <div>
+            <h2><?php echo ks_icon('user-round', 'ks-icon', 20); ?> My profile</h2>
+        </div>
+        <div class="ks-page-actions">
+            <a class="btn btn-primary" href="MyDetails.php"><?php echo ks_icon('pen-line', 'ks-icon', 16); ?> Update my details</a>
+            <button class="btn btn-secondary" onclick="window.print()"><?php echo ks_icon('printer', 'ks-icon', 16); ?> Print</button>
         </div>
     </div>
     <?php $flash = flash_pull(); render_flash($flash); ?>

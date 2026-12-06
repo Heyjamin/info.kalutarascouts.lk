@@ -263,10 +263,10 @@ $guardianForm = guardians_for_form(
 <div class="container my-4">
     <div class="ks-page-head">
         <div>
-            <h2>Register scout</h2>
+            <h2><?php echo ks_icon('user-plus', 'ks-icon', 20); ?> Register scout</h2>
             <p class="lede">New youth membership for the Kalutara District register.</p>
         </div>
-        <a href="Scout.php" class="btn btn-secondary">Back to records</a>
+        <a href="Scout.php" class="btn btn-secondary"><?php echo ks_icon('arrow-left', 'ks-icon', 16); ?> Back to records</a>
     </div>
     <?php if (isset($errors['general'])): ?><div class="alert alert-danger"><?php echo h($errors['general']); ?></div><?php endif; ?>
     <?php if (isset($errors['sc_RegNo'])): ?><div class="alert alert-danger"><?php echo h($errors['sc_RegNo']); ?></div><?php endif; ?>

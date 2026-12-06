@@ -166,9 +166,12 @@ if ($stmt) {
 <?php include '../components/HeaderNav.php'; ?>
 <div class="container my-4">
     <div class="ks-page-head">
-        <h2>Scout records</h2>
+        <div>
+            <h2><?php echo ks_icon('users', 'ks-icon', 20); ?> Scout records</h2>
+            <p class="lede">Search and manage youth membership for your access scope.</p>
+        </div>
         <?php if ($canEdit): ?>
-            <a href="CreateScout.php" class="btn btn-success">Register scout</a>
+            <a href="CreateScout.php" class="btn btn-success"><?php echo ks_icon('user-plus', 'ks-icon', 16); ?> Register scout</a>
         <?php endif; ?>
     </div>
     <?php render_flash($flash); ?>

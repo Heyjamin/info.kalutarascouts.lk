@@ -97,13 +97,13 @@ if ($print) {
 <div class="container my-4">
     <div class="ks-page-head">
         <div>
-            <h2>Current financial status</h2>
+            <h2><?php echo ks_icon('chart-column', 'ks-icon', 20); ?> Current financial status</h2>
             <p class="lede">As-at snapshot for DC / board packs.</p>
         </div>
         <div class="ks-page-actions">
-            <a class="btn btn-secondary" href="?export=csv">CSV</a>
-            <a class="btn btn-secondary" href="?print=1" target="_blank">Print / PDF</a>
-            <a class="btn btn-secondary" href="Finance.php">Finance</a>
+            <a class="btn btn-secondary" href="?export=csv"><?php echo ks_icon('file-spreadsheet', 'ks-icon', 16); ?> CSV</a>
+            <a class="btn btn-secondary" href="?print=1" target="_blank"><?php echo ks_icon('printer', 'ks-icon', 16); ?> Print / PDF</a>
+            <a class="btn btn-secondary" href="Finance.php"><?php echo ks_icon('wallet', 'ks-icon', 16); ?> Finance</a>
         </div>
     </div>
     <div class="ks-sheet">

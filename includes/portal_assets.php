@@ -4,6 +4,7 @@
  * $base arg is kept for call-site compatibility; URLs are rooted via portal_base_path().
  */
 require_once __DIR__ . '/brand.php';
+require_once __DIR__ . '/icons.php';
 
 /**
  * Web path prefix for this app ('' at domain root, '/subdir' when hosted in a folder).
@@ -98,16 +99,28 @@ function portal_scripts($base = '../')
 <script>
 (function () {
   var navBtn = document.querySelector('[data-nav-toggle]');
+  function syncNavToggleIcon() {
+    if (!navBtn) return;
+    var open = document.body.classList.contains('nav-open');
+    navBtn.setAttribute('aria-label', open ? 'Close navigation' : 'Open navigation');
+    var ico = navBtn.querySelector('[data-lucide]');
+    if (ico) {
+      ico.setAttribute('data-lucide', open ? 'x' : 'menu');
+      if (window.ksPaintIcons) window.ksPaintIcons();
+    }
+  }
   if (navBtn) {
     navBtn.addEventListener('click', function (e) {
       e.stopPropagation();
       document.body.classList.toggle('nav-open');
+      syncNavToggleIcon();
     });
   }
   document.addEventListener('click', function (e) {
     if (!document.body.classList.contains('nav-open')) return;
     if (e.target.closest('.sidebar') || e.target.closest('[data-nav-toggle]')) return;
     document.body.classList.remove('nav-open');
+    syncNavToggleIcon();
   });
   function closeMenus(except) {
     document.querySelectorAll('[data-menu].is-open').forEach(function (m) {
@@ -142,6 +155,7 @@ function portal_scripts($base = '../')
     if (e.key === 'Escape') {
       closeMenus();
       document.body.classList.remove('nav-open');
+      syncNavToggleIcon();
     }
   });
   document.querySelectorAll('input[type="password"]').forEach(function (input) {
@@ -156,14 +170,15 @@ function portal_scripts($base = '../')
     btn.className = 'secret-toggle';
     btn.setAttribute('aria-pressed', 'false');
     btn.setAttribute('aria-label', isPin ? 'Show PIN' : 'Show password');
-    btn.innerHTML = '<svg class="icon-eye" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>'
-      + '<svg class="icon-eye-off" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M3 3l18 18"/><path d="M10.6 10.6A3 3 0 0 0 12 15a3 3 0 0 0 2.4-4.4"/><path d="M9.9 5.2A10.8 10.8 0 0 1 12 5c6.5 0 10 7 10 7a18.2 18.2 0 0 1-3.2 4.2"/><path d="M6.1 6.1C3.8 7.8 2 12 2 12s3.5 6 10 6c1.3 0 2.5-.2 3.6-.7"/></svg>';
+    btn.innerHTML = '<i data-lucide="eye" class="icon-eye ks-icon" aria-hidden="true"></i>'
+      + '<i data-lucide="eye-off" class="icon-eye-off ks-icon" aria-hidden="true"></i>';
     btn.addEventListener('click', function () {
       var show = input.type === 'password';
       input.type = show ? 'text' : 'password';
       wrap.classList.toggle('is-visible', show);
       btn.setAttribute('aria-pressed', show ? 'true' : 'false');
       btn.setAttribute('aria-label', show ? (isPin ? 'Hide PIN' : 'Hide password') : (isPin ? 'Show PIN' : 'Show password'));
+      if (window.ksPaintIcons) window.ksPaintIcons();
     });
     wrap.appendChild(btn);
   });
@@ -210,9 +225,29 @@ function portal_scripts($base = '../')
   }
 })();
 </script>
+<script src="https://cdn.jsdelivr.net/npm/lucide@0.469.0/dist/umd/lucide.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/tom-select@2.4.3/dist/js/tom-select.complete.min.js"></script>
 <script src="<?php echo htmlspecialchars(portal_url('js/portal-selects.js') . '?v=' . rawurlencode(portal_asset_version('/js/portal-selects.js')), ENT_QUOTES, 'UTF-8'); ?>"></script>
 <script src="<?php echo htmlspecialchars(portal_url('js/portal-picker.js') . '?v=' . rawurlencode(portal_asset_version('/js/portal-picker.js')), ENT_QUOTES, 'UTF-8'); ?>"></script>
+<script>
+(function () {
+  function paintIcons() {
+    if (!window.lucide || typeof window.lucide.createIcons !== 'function') return;
+    try {
+      window.lucide.createIcons({
+        attrs: { 'stroke-width': 1.75, 'aria-hidden': 'true' },
+        nameAttr: 'data-lucide'
+      });
+    } catch (e) {}
+  }
+  window.ksPaintIcons = paintIcons;
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', paintIcons);
+  } else {
+    paintIcons();
+  }
+})();
+</script>
     <?php
     if (function_exists('turnstile_script_tag')) {
         turnstile_script_tag();

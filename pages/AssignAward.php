@@ -139,10 +139,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 <div class="container my-4" style="max-width:760px;">
     <div class="ks-page-head">
         <div>
-            <h2>Assign award</h2>
+            <h2><?php echo ks_icon('badge-check', 'ks-icon', 20); ?> Assign award</h2>
             <p class="lede">One award in any 7-day period. Age is checked from the birthday on the passed date. The scout must already hold every earlier award on the section pathway. A later award is refused until those steps are recorded and each hold period is finished.</p>
         </div>
-        <a href="Awards.php" class="btn btn-secondary">Catalogue</a>
+        <a href="Awards.php" class="btn btn-secondary"><?php echo ks_icon('award', 'ks-icon', 16); ?> Catalogue</a>
     </div>
     <?php render_flash($flash); ?>
     <?php if ($error !== '' && !$scout): render_assignment_error($error); endif; ?>

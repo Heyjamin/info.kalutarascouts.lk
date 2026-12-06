@@ -29,8 +29,9 @@ body {
   background: #ece8f0;
   color: var(--fp-ink);
   font-family: "DM Sans", "Segoe UI", sans-serif;
-  font-size: 11pt;
-  line-height: 1.45;
+  font-size: 10.5pt;
+  line-height: 1.4;
+  font-feature-settings: "tnum" 1;
   -webkit-print-color-adjust: exact;
   print-color-adjust: exact;
 }

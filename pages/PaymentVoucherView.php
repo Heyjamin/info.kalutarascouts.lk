@@ -22,12 +22,12 @@ if (!$v) {
 <div class="container my-4">
     <div class="ks-page-head">
         <div>
-            <h2><?php echo h($v['voucher_no']); ?></h2>
+            <h2><?php echo ks_icon('banknote', 'ks-icon', 20); ?> <?php echo h($v['voucher_no']); ?></h2>
             <p class="lede"><?php echo h($v['voucher_date']); ?> · <?php echo h(finance_lkr($v['amount'])); ?> · <?php echo h($v['status']); ?></p>
         </div>
-        <div class="d-flex gap-2">
-            <a class="btn btn-primary" href="PaymentVoucherPrint.php?id=<?php echo (int) $id; ?>" target="_blank">Print / PDF</a>
-            <a class="btn btn-secondary" href="FinanceWithdrawals.php">Withdrawals</a>
+        <div class="ks-page-actions">
+            <a class="btn btn-primary" href="PaymentVoucherPrint.php?id=<?php echo (int) $id; ?>" target="_blank"><?php echo ks_icon('printer', 'ks-icon', 16); ?> Print / PDF</a>
+            <a class="btn btn-secondary" href="FinanceWithdrawals.php"><?php echo ks_icon('arrow-left', 'ks-icon', 16); ?> Withdrawals</a>
         </div>
     </div>
     <div class="ks-sheet mb-3">

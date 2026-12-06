@@ -327,13 +327,13 @@ $externalProfIds = $externalFailed ? request_id_list('proficiency_ids') : [];
 <div class="container my-4">
     <div class="ks-page-head">
         <div>
-            <h2>Badge examiners</h2>
+            <h2><?php echo ks_icon('user-cog', 'ks-icon', 20); ?> Badge examiners</h2>
             <p class="lede">Register Scout Leaders and District Officers (internal examiners) and outside professional people (external examiners) so every proficiency or award pass can name an examiner.</p>
         </div>
-        <div class="ks-auth-actions">
-            <a class="btn btn-success" href="BadgeExaminers.php?new=1#register-examiner">Register examiner</a>
-            <a class="btn btn-outline-success" href="BadgeExaminers.php?external=1#register-external">Register external examiner</a>
-            <a class="btn btn-secondary" href="AssignProficiency.php">Assign badge</a>
+        <div class="ks-page-actions">
+            <a class="btn btn-success" href="BadgeExaminers.php?new=1#register-examiner"><?php echo ks_icon('user-plus', 'ks-icon', 16); ?> Register examiner</a>
+            <a class="btn btn-outline-success" href="BadgeExaminers.php?external=1#register-external"><?php echo ks_icon('user-round', 'ks-icon', 16); ?> Register external examiner</a>
+            <a class="btn btn-secondary" href="AssignProficiency.php"><?php echo ks_icon('badge-check', 'ks-icon', 16); ?> Assign badge</a>
         </div>
     </div>
     <?php render_flash($flash); ?>

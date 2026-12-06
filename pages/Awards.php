@@ -212,12 +212,12 @@ if ($res) {
 <div class="container my-4">
     <div class="ks-page-head">
         <div>
-            <h2>Award catalogue</h2>
+            <h2><?php echo ks_icon('award', 'ks-icon', 20); ?> Award catalogue</h2>
             <p class="lede">Section, eligible age in years and months, badge image, and the proficiency badges required before the award. Mark an award inactive when a new syllabus replaces it. An inactive award stays on old scout records, cannot be assigned, and its pathway step can be used by a new award. Administrators set each section’s award pathway here.</p>
         </div>
         <div class="ks-page-actions">
-            <?php if ($isAdmin): ?><a href="#award-pathways" class="btn btn-secondary">Configure pathways</a><?php endif; ?>
-            <a href="AssignAward.php" class="btn btn-primary">Assign award</a>
+            <?php if ($isAdmin): ?><a href="#award-pathways" class="btn btn-secondary"><?php echo ks_icon('route', 'ks-icon', 16); ?> Configure pathways</a><?php endif; ?>
+            <a href="AssignAward.php" class="btn btn-primary"><?php echo ks_icon('badge-check', 'ks-icon', 16); ?> Assign award</a>
         </div>
     </div>
     <?php render_flash($flash); ?>

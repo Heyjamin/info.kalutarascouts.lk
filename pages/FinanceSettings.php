@@ -140,10 +140,14 @@ if ($selectedOfficerId > 0 && !isset($officialById[$selectedOfficerId])) {
 <body class="is-staff">
 <?php include '../components/HeaderNav.php'; ?>
 <div class="container my-4">
-    <div class="ks-page-head"><div><h2>Finance settings</h2><p class="lede">Financial year, authorised census officer (district official with system access), NHQ payee, and opening balances.</p></div>
+    <div class="ks-page-head">
+        <div>
+            <h2><?php echo ks_icon('settings', 'ks-icon', 20); ?> Finance settings</h2>
+            <p class="lede">Financial year, authorised census officer (district official with system access), NHQ payee, and opening balances.</p>
+        </div>
         <div class="ks-page-actions">
-            <a class="btn btn-secondary" href="FinanceBankAccount.php">Bank &amp; officers</a>
-            <a class="btn btn-secondary" href="Finance.php">Finance</a>
+            <a class="btn btn-secondary" href="FinanceBankAccount.php"><?php echo ks_icon('users-round', 'ks-icon', 16); ?> Bank &amp; officers</a>
+            <a class="btn btn-secondary" href="Finance.php"><?php echo ks_icon('wallet', 'ks-icon', 16); ?> Finance</a>
         </div>
     </div>
     <?php render_flash($flash); ?>

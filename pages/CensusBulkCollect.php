@@ -240,12 +240,12 @@ $leaderFee = census_fee_for_year($conn, $year, 'leader');
 <div class="container my-4">
     <div class="ks-page-head">
         <div>
-            <h2>Bulk census collect</h2>
+            <h2><?php echo ks_icon('file-spreadsheet', 'ks-icon', 20); ?> Bulk census collect</h2>
             <p class="lede">Download the CSV format, fill register numbers (and optional paid dates), then upload to mark many members paid in one invoice.</p>
         </div>
-        <div class="d-flex flex-wrap gap-2">
-            <a class="btn btn-secondary" href="CensusUnpaid.php">Unpaid list</a>
-            <a class="btn btn-secondary" href="Finance.php">Finance</a>
+        <div class="ks-page-actions">
+            <a class="btn btn-secondary" href="CensusUnpaid.php"><?php echo ks_icon('circle-alert', 'ks-icon', 16); ?> Unpaid list</a>
+            <a class="btn btn-secondary" href="Finance.php"><?php echo ks_icon('wallet', 'ks-icon', 16); ?> Finance</a>
         </div>
     </div>
 

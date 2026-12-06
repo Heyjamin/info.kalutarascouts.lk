@@ -94,18 +94,18 @@ foreach ($scoutEvents as $se) {
 <div class="container my-4">
     <div class="ks-page-head no-print">
         <div>
-            <h2>Scout profile</h2>
+            <h2><?php echo ks_icon('file-text', 'ks-icon', 20); ?> Scout profile</h2>
             <p class="lede">Membership record, events, awards, and proficiency badges.</p>
         </div>
-        <div class="ks-auth-actions">
+        <div class="ks-page-actions">
             <?php if ($scout && $canAssign): ?>
-                <a class="btn btn-primary" href="AssignAward.php?reg=<?php echo urlencode($scout['sc_RegNo']); ?>">Assign award</a>
-                <a class="btn btn-secondary" href="AssignProficiency.php?reg=<?php echo urlencode($scout['sc_RegNo']); ?>">Assign badge</a>
+                <a class="btn btn-primary" href="AssignAward.php?reg=<?php echo urlencode($scout['sc_RegNo']); ?>"><?php echo ks_icon('award', 'ks-icon', 16); ?> Assign award</a>
+                <a class="btn btn-secondary" href="AssignProficiency.php?reg=<?php echo urlencode($scout['sc_RegNo']); ?>"><?php echo ks_icon('sparkles', 'ks-icon', 16); ?> Assign badge</a>
             <?php endif; ?>
             <?php if ($scout && $canMark): ?>
-                <a class="btn btn-secondary" href="Events.php">Events</a>
+                <a class="btn btn-secondary" href="Events.php"><?php echo ks_icon('calendar-days', 'ks-icon', 16); ?> Events</a>
             <?php endif; ?>
-            <?php if ($scout): ?><button class="btn btn-secondary" onclick="window.print()">Print report</button><?php endif; ?>
+            <?php if ($scout): ?><button class="btn btn-secondary" onclick="window.print()"><?php echo ks_icon('printer', 'ks-icon', 16); ?> Print report</button><?php endif; ?>
         </div>
     </div>
     <?php render_flash($flash); ?>

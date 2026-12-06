@@ -79,11 +79,11 @@ $bulkHref = 'CensusBulkCollect.php?' . http_build_query([
 <div class="container my-4">
     <div class="ks-page-head">
         <div>
-            <h2>Census unpaid</h2>
+            <h2><?php echo ks_icon('circle-alert', 'ks-icon', 20); ?> Census unpaid</h2>
             <p class="lede">Active members with no payment recorded for the selected census year. Filter by scout group and section, then download or collect.</p>
         </div>
         <div class="ks-page-actions">
-            <a class="btn btn-secondary" href="Finance.php">Finance</a>
+            <a class="btn btn-secondary" href="Finance.php"><?php echo ks_icon('wallet', 'ks-icon', 16); ?> Finance</a>
         </div>
     </div>
 

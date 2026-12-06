@@ -32,6 +32,8 @@ if ($export === 'csv') {
     }
     fputcsv($out, ['bank', 'deposits', $report['deposits']]);
     fputcsv($out, ['bank', 'withdrawals', $report['withdrawals']]);
+    fputcsv($out, ['bank', 'charges', $report['bank_charges'] ?? 0]);
+    fputcsv($out, ['bank', 'interest', $report['bank_interest'] ?? 0]);
     fputcsv($out, ['bank', 'nhq', $report['nhq']]);
     foreach ($vouchers as $v) {
         fputcsv($out, ['voucher', $v['voucher_no'], $v['amount']]);
@@ -73,6 +75,8 @@ if ($print) {
                     <tbody>
                         <tr><td>Deposits from cash</td><td class="num finance-amount"><?php echo h(finance_lkr($report['deposits'])); ?></td></tr>
                         <tr><td>General withdrawals</td><td class="num finance-amount"><?php echo h(finance_lkr($report['withdrawals'])); ?></td></tr>
+                        <tr><td>Bank charges</td><td class="num finance-amount"><?php echo h(finance_lkr($report['bank_charges'] ?? 0)); ?></td></tr>
+                        <tr><td>Bank interest</td><td class="num finance-amount"><?php echo h(finance_lkr($report['bank_interest'] ?? 0)); ?></td></tr>
                         <tr><td>NHQ remittances</td><td class="num finance-amount"><?php echo h(finance_lkr($report['nhq'])); ?></td></tr>
                     </tbody>
                 </table>
@@ -143,7 +147,7 @@ if ($print) {
 <div class="container my-4">
     <div class="ks-page-head">
         <div>
-            <h2>Annual finance report</h2>
+            <h2><?php echo ks_icon('file-bar-chart', 'ks-icon', 20); ?> Annual finance report</h2>
             <p class="lede">FY <?php echo h($fy); ?> (<?php echo h($dates['start']); ?> to <?php echo h($dates['end']); ?>)</p>
         </div>
         <div class="ks-page-actions">
@@ -151,9 +155,9 @@ if ($print) {
                 <input class="form-control" name="fy" value="<?php echo h($fy); ?>" style="max-width:8rem">
                 <button class="btn btn-secondary" type="submit">Open</button>
             </form>
-            <a class="btn btn-secondary" href="?fy=<?php echo urlencode($fy); ?>&export=csv">CSV</a>
-            <a class="btn btn-secondary" href="?fy=<?php echo urlencode($fy); ?>&print=1" target="_blank">Print / PDF</a>
-            <a class="btn btn-secondary" href="Finance.php">Finance</a>
+            <a class="btn btn-secondary" href="?fy=<?php echo urlencode($fy); ?>&export=csv"><?php echo ks_icon('file-spreadsheet', 'ks-icon', 16); ?> CSV</a>
+            <a class="btn btn-secondary" href="?fy=<?php echo urlencode($fy); ?>&print=1" target="_blank"><?php echo ks_icon('printer', 'ks-icon', 16); ?> Print / PDF</a>
+            <a class="btn btn-secondary" href="Finance.php"><?php echo ks_icon('wallet', 'ks-icon', 16); ?> Finance</a>
         </div>
     </div>
 
@@ -168,6 +172,8 @@ if ($print) {
         <table class="table table-sm">
             <tr><td>Deposits from cash</td><td class="finance-amount"><?php echo h(finance_lkr($report['deposits'])); ?></td></tr>
             <tr><td>General withdrawals</td><td class="finance-amount"><?php echo h(finance_lkr($report['withdrawals'])); ?></td></tr>
+            <tr><td>Bank charges</td><td class="finance-amount"><?php echo h(finance_lkr($report['bank_charges'] ?? 0)); ?></td></tr>
+            <tr><td>Bank interest</td><td class="finance-amount"><?php echo h(finance_lkr($report['bank_interest'] ?? 0)); ?></td></tr>
             <tr><td>NHQ remittances</td><td class="finance-amount"><?php echo h(finance_lkr($report['nhq'])); ?></td></tr>
         </table>
         <h3>Balances now</h3>

@@ -43,7 +43,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['run_integrity'])) {
 <div class="container my-4">
     <div class="ks-page-head">
         <div>
-            <h2>System integrity</h2>
+            <h2><?php echo ks_icon('shield-check', 'ks-icon', 20); ?> System integrity</h2>
             <p class="lede">Fills blank ages, group links, section and award ids, contact defaults, and photo paths from values already stored. Converts old or non-standard registration numbers to the current format (saving the previous value in OLD_Reg_No). Syncs membership year from the latest paid census year. It also archives an active scout who has passed 18 in Supipi, Singithi, Cub or Scout, or 26 in Rover.</p>
         </div>
     </div>
@@ -54,7 +54,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['run_integrity'])) {
         <input type="hidden" name="run_integrity" value="1">
         <p>Phone numbers that are empty become <strong>000000000</strong>. Addresses that are empty become <strong>TO BE CONFIRMED</strong>. Registration numbers that do not match <strong>District/Group/Serial/Year/Section/Gender</strong> are replaced with a new number in that format; the previous number is kept in <strong>OLD_Reg_No</strong>. Correct patterned numbers are not changed. New serials are assigned in seniority order (join date, then date of birth, then name). An active Supipi, Singithi, Cub or Scout who has passed 18, and an active Rover who has passed 26, is set to <strong>Aged out</strong> and taken off the active roll. A filled value is otherwise left as entered. An administrator can archive or restore any scout from the scout profile at any time.</p>
         <div class="form-security"><?php echo turnstile_widget('system-integrity'); ?></div>
-        <button class="btn btn-primary" type="submit">Run integrity</button>
+        <button class="btn btn-primary" type="submit"><?php echo ks_icon('shield-check', 'ks-icon', 16); ?> Run integrity</button>
     </form>
 
     <?php if (is_array($report) && !empty($report['steps'])): ?>

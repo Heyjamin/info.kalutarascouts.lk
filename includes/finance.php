@@ -89,7 +89,7 @@ function ensure_finance_schema(mysqli $conn): void
           `entry_date` DATE NOT NULL, `fy_label` VARCHAR(20) NOT NULL, `account_code` VARCHAR(40) NOT NULL,
           `direction` ENUM('in','out') NOT NULL, `amount` DECIMAL(12,2) NOT NULL,
           `balance_after` DECIMAL(14,2) NOT NULL DEFAULT 0,
-          `entry_type` ENUM('invoice_receipt','bank_deposit','bank_withdrawal','nhq_payment','opening','reversal','adjustment','cash_draw','cash_payment','staff_credit','staff_credit_settle') NOT NULL,
+          `entry_type` ENUM('invoice_receipt','bank_deposit','bank_withdrawal','nhq_payment','opening','reversal','adjustment','cash_draw','cash_payment','staff_credit','staff_credit_settle','bank_charge','bank_interest') NOT NULL,
           `ref_type` VARCHAR(40) NULL, `ref_id` INT UNSIGNED NULL, `reverses_entry_id` INT UNSIGNED NULL,
           `description` VARCHAR(255) NOT NULL DEFAULT '', `recorded_by` VARCHAR(80) NULL,
           `recorded_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP, PRIMARY KEY (`id`),
@@ -98,7 +98,7 @@ function ensure_finance_schema(mysqli $conn): void
         "CREATE TABLE IF NOT EXISTS `finance_bank_transfer` (
           `id` INT UNSIGNED NOT NULL AUTO_INCREMENT, `transfer_date` DATE NOT NULL,
           `amount` DECIMAL(12,2) NOT NULL, `description` VARCHAR(255) NOT NULL,
-          `transfer_kind` ENUM('deposit','cash_draw') NOT NULL DEFAULT 'deposit',
+          `transfer_kind` ENUM('deposit','cash_draw','bank_charge','bank_interest') NOT NULL DEFAULT 'deposit',
           `cash_entry_id` INT UNSIGNED NULL, `bank_entry_id` INT UNSIGNED NULL,
           `recorded_by` VARCHAR(80) NULL, `recorded_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
           PRIMARY KEY (`id`)
@@ -109,6 +109,7 @@ function ensure_finance_schema(mysqli $conn): void
           `purpose_type` ENUM('general','nhq_census','other_payment','staff_credit_settle') NOT NULL DEFAULT 'general',
           `census_year` SMALLINT UNSIGNED NULL,
           `credit_note_id` INT UNSIGNED NULL,
+          `pay_from` ENUM('cash','bank') NOT NULL DEFAULT 'cash',
           `payee_name` VARCHAR(200) NOT NULL DEFAULT '',
           `payee_address` VARCHAR(255) NOT NULL DEFAULT '',
           `payee_phone` VARCHAR(40) NOT NULL DEFAULT '',
@@ -253,9 +254,19 @@ function ensure_finance_schema(mysqli $conn): void
         ['finance_withdrawal', 'payee_bank_details', 'VARCHAR(255) NULL DEFAULT NULL AFTER `payee_nic`'],
         ['finance_withdrawal', 'cash_entry_id', 'INT UNSIGNED NULL DEFAULT NULL AFTER `bank_entry_id`'],
         ['finance_withdrawal', 'credit_note_id', 'INT UNSIGNED NULL DEFAULT NULL AFTER `census_year`'],
+        ['finance_withdrawal', 'pay_from', "ENUM('cash','bank') NOT NULL DEFAULT 'cash' AFTER `credit_note_id`"],
         ['finance_withdrawal', 'creditor_entry_id', 'INT UNSIGNED NULL DEFAULT NULL AFTER `nhq_entry_id`'],
         ['finance_payment_voucher', 'credit_note_id', 'INT UNSIGNED NULL DEFAULT NULL AFTER `census_year`'],
-        ['finance_bank_transfer', 'transfer_kind', "ENUM('deposit','cash_draw') NOT NULL DEFAULT 'deposit' AFTER `description`"],
+        ['finance_bank_transfer', 'transfer_kind', "ENUM('deposit','cash_draw','bank_charge','bank_interest') NOT NULL DEFAULT 'deposit' AFTER `description`"],
+        ['finance_credit_note', 'creditor_name', "VARCHAR(200) NOT NULL DEFAULT '' AFTER `amount_outstanding`"],
+        ['finance_credit_note', 'creditor_address', "VARCHAR(255) NOT NULL DEFAULT '' AFTER `creditor_name`"],
+        ['finance_credit_note', 'creditor_phone', "VARCHAR(40) NOT NULL DEFAULT '' AFTER `creditor_address`"],
+        ['finance_credit_note', 'creditor_email', 'VARCHAR(120) NULL AFTER `creditor_phone`'],
+        ['finance_credit_note', 'creditor_nic', "VARCHAR(20) NOT NULL DEFAULT '' AFTER `creditor_email`"],
+        ['finance_credit_note', 'creditor_bank_details', 'VARCHAR(255) NULL AFTER `creditor_nic`'],
+        ['finance_credit_note', 'purpose', "VARCHAR(255) NOT NULL DEFAULT '' AFTER `creditor_bank_details`"],
+        ['finance_credit_note', 'notes', 'VARCHAR(255) NULL AFTER `purpose`'],
+        ['finance_credit_note', 'amount_outstanding', 'DECIMAL(12,2) NOT NULL DEFAULT 0 AFTER `amount`'],
     ] as [$table, $column, $definition]) {
         if (!column_exists($conn, $table, $column)) {
             if ($conn->query('ALTER TABLE `' . $table . '` ADD COLUMN `' . $column . '` ' . $definition)) {
@@ -266,8 +277,11 @@ function ensure_finance_schema(mysqli $conn): void
 
     // Widen enums for existing installs.
     @$conn->query("ALTER TABLE `finance_ledger_entry` MODIFY `entry_type` ENUM(
-        'invoice_receipt','bank_deposit','bank_withdrawal','nhq_payment','opening','reversal','adjustment','cash_draw','cash_payment','staff_credit','staff_credit_settle'
+        'invoice_receipt','bank_deposit','bank_withdrawal','nhq_payment','opening','reversal','adjustment','cash_draw','cash_payment','staff_credit','staff_credit_settle','bank_charge','bank_interest'
     ) NOT NULL");
+    @$conn->query("ALTER TABLE `finance_bank_transfer` MODIFY `transfer_kind` ENUM(
+        'deposit','cash_draw','bank_charge','bank_interest'
+    ) NOT NULL DEFAULT 'deposit'");
     @$conn->query("ALTER TABLE `finance_withdrawal` MODIFY `purpose_type` ENUM(
         'general','nhq_census','other_payment','staff_credit_settle'
     ) NOT NULL DEFAULT 'general'");
@@ -1305,6 +1319,120 @@ function finance_draw_cash_from_bank(mysqli $conn, float $amount, string $date, 
 }
 
 /**
+ * Deduct a bank charge / fee from the district bank account (statement debit).
+ */
+function finance_record_bank_charge(mysqli $conn, float $amount, string $date, string $description): array
+{
+    ensure_finance_schema($conn);
+    $amount = round($amount, 2);
+    if ($amount <= 0) {
+        return ['ok' => false, 'error' => 'Enter a positive amount.'];
+    }
+    $description = trim($description);
+    if ($description === '') {
+        return ['ok' => false, 'error' => 'Enter what this bank charge is for.'];
+    }
+    $bank = finance_account_balance($conn, 'bank');
+    if ($amount > $bank + 0.0001) {
+        return ['ok' => false, 'error' => 'Not enough bank balance (' . finance_lkr($bank) . ').'];
+    }
+    $conn->begin_transaction();
+    $bankId = finance_ledger_post(
+        $conn,
+        'bank',
+        'out',
+        $amount,
+        'bank_charge',
+        $description,
+        $date,
+        'bank_transfer',
+        null
+    );
+    if ($bankId <= 0) {
+        $conn->rollback();
+        return ['ok' => false, 'error' => 'Could not post the bank charge.'];
+    }
+    $by = finance_actor();
+    $kind = 'bank_charge';
+    $amountStr = number_format($amount, 2, '.', '');
+    $esc = static function (string $s) use ($conn): string {
+        return $conn->real_escape_string($s);
+    };
+    $sql = 'INSERT INTO finance_bank_transfer (transfer_date, amount, description, transfer_kind, cash_entry_id, bank_entry_id, recorded_by) VALUES ('
+        . '\'' . $esc($date) . '\','
+        . $amountStr . ','
+        . '\'' . $esc(mb_substr($description, 0, 255)) . '\','
+        . '\'' . $esc($kind) . '\','
+        . 'NULL,'
+        . (int) $bankId . ','
+        . '\'' . $esc($by) . '\')';
+    if (!$conn->query($sql)) {
+        $conn->rollback();
+        return ['ok' => false, 'error' => 'Could not save the bank charge.'];
+    }
+    $tid = (int) $conn->insert_id;
+    $conn->query('UPDATE finance_ledger_entry SET ref_id = ' . (int) $tid . ' WHERE id = ' . (int) $bankId);
+    $conn->commit();
+    finance_audit($conn, 'bank.charge', 'bank_transfer', $tid, ['amount' => $amount, 'description' => $description]);
+    return ['ok' => true, 'id' => $tid];
+}
+
+/**
+ * Credit bank interest into the district bank account (statement credit).
+ */
+function finance_record_bank_interest(mysqli $conn, float $amount, string $date, string $description): array
+{
+    ensure_finance_schema($conn);
+    $amount = round($amount, 2);
+    if ($amount <= 0) {
+        return ['ok' => false, 'error' => 'Enter a positive amount.'];
+    }
+    $description = trim($description);
+    if ($description === '') {
+        return ['ok' => false, 'error' => 'Enter a note for this bank interest credit.'];
+    }
+    $conn->begin_transaction();
+    $bankId = finance_ledger_post(
+        $conn,
+        'bank',
+        'in',
+        $amount,
+        'bank_interest',
+        $description,
+        $date,
+        'bank_transfer',
+        null
+    );
+    if ($bankId <= 0) {
+        $conn->rollback();
+        return ['ok' => false, 'error' => 'Could not post the bank interest.'];
+    }
+    $by = finance_actor();
+    $kind = 'bank_interest';
+    $amountStr = number_format($amount, 2, '.', '');
+    $esc = static function (string $s) use ($conn): string {
+        return $conn->real_escape_string($s);
+    };
+    $sql = 'INSERT INTO finance_bank_transfer (transfer_date, amount, description, transfer_kind, cash_entry_id, bank_entry_id, recorded_by) VALUES ('
+        . '\'' . $esc($date) . '\','
+        . $amountStr . ','
+        . '\'' . $esc(mb_substr($description, 0, 255)) . '\','
+        . '\'' . $esc($kind) . '\','
+        . 'NULL,'
+        . (int) $bankId . ','
+        . '\'' . $esc($by) . '\')';
+    if (!$conn->query($sql)) {
+        $conn->rollback();
+        return ['ok' => false, 'error' => 'Could not save the bank interest.'];
+    }
+    $tid = (int) $conn->insert_id;
+    $conn->query('UPDATE finance_ledger_entry SET ref_id = ' . (int) $tid . ' WHERE id = ' . (int) $bankId);
+    $conn->commit();
+    finance_audit($conn, 'bank.interest', 'bank_transfer', $tid, ['amount' => $amount, 'description' => $description]);
+    return ['ok' => true, 'id' => $tid];
+}
+
+/**
  * Normalize and validate payee fields for withdrawals / vouchers.
  * @return array{ok:bool,error?:string,payee?:array<string,string>}
  */
@@ -1319,22 +1447,22 @@ function finance_normalize_payee(array $raw): array
         'bank_details' => mb_substr(trim((string) ($raw['bank_details'] ?? '')), 0, 255),
     ];
     if ($payee['name'] === '') {
-        return ['ok' => false, 'error' => 'Enter the payee name.'];
+        return ['ok' => false, 'error' => 'Enter the name.'];
     }
     if ($payee['address'] === '') {
-        return ['ok' => false, 'error' => 'Enter the payee address.'];
+        return ['ok' => false, 'error' => 'Enter the address.'];
     }
     if ($payee['phone'] === '') {
-        return ['ok' => false, 'error' => 'Enter the payee contact number.'];
+        return ['ok' => false, 'error' => 'Enter the contact number.'];
     }
     if ($payee['nic'] === '') {
-        return ['ok' => false, 'error' => 'Enter the payee NIC (required for audit).'];
+        return ['ok' => false, 'error' => 'Enter the NIC.'];
     }
     if (!preg_match('/^([0-9]{9}[VX]|[0-9]{12})$/i', $payee['nic'])) {
-        return ['ok' => false, 'error' => 'Payee NIC must be 9 digits + V/X, or 12 digits.'];
+        return ['ok' => false, 'error' => 'NIC must be 9 digits + V/X, or 12 digits.'];
     }
     if ($payee['email'] !== '' && !filter_var($payee['email'], FILTER_VALIDATE_EMAIL)) {
-        return ['ok' => false, 'error' => 'Enter a valid payee email, or leave it blank.'];
+        return ['ok' => false, 'error' => 'Enter a valid email, or leave it blank.'];
     }
     return ['ok' => true, 'payee' => $payee];
 }
@@ -1356,22 +1484,115 @@ function finance_payee_details_summary(array $payee): string
 
 function finance_credit_note_get(mysqli $conn, int $id): ?array
 {
-    $stmt = $conn->prepare('SELECT * FROM finance_credit_note WHERE id = ? LIMIT 1');
-    if (!$stmt) {
+    if ($id <= 0) {
         return null;
+    }
+    ensure_finance_schema($conn);
+    $stmt = $conn->prepare(
+        'SELECT id, credit_no, credit_date, fy_label, amount, amount_outstanding,
+                creditor_name, creditor_address, creditor_phone, creditor_email, creditor_nic, creditor_bank_details,
+                purpose, notes, status, cash_entry_id, liability_entry_id, recorded_by, recorded_at,
+                void_reason, voided_by, voided_at
+         FROM finance_credit_note WHERE id = ? LIMIT 1'
+    );
+    if (!$stmt) {
+        // Fallback for older installs missing newer columns.
+        $stmt = $conn->prepare('SELECT * FROM finance_credit_note WHERE id = ? LIMIT 1');
+        if (!$stmt) {
+            return null;
+        }
     }
     $stmt->bind_param('i', $id);
     $stmt->execute();
     $res = $stmt->get_result();
     $row = $res ? $res->fetch_assoc() : null;
     $stmt->close();
-    return $row ?: null;
+    if (!$row) {
+        return null;
+    }
+    return finance_credit_note_repair_zero_amount($conn, $row);
+}
+
+/**
+ * Repair credit notes where ledger posted correctly but amount columns saved as 0
+ * (mysqli DECIMAL bind edge-case on some hosts).
+ *
+ * @param array<string,mixed> $row
+ * @return array<string,mixed>
+ */
+function finance_credit_note_repair_zero_amount(mysqli $conn, array $row): array
+{
+    $amount = (float) ($row['amount'] ?? 0);
+    $outstanding = (float) ($row['amount_outstanding'] ?? 0);
+    if ($amount > 0.009) {
+        return $row;
+    }
+    $cashId = (int) ($row['cash_entry_id'] ?? 0);
+    $liabId = (int) ($row['liability_entry_id'] ?? 0);
+    $ledgerAmount = 0.0;
+    foreach ([$cashId, $liabId] as $entryId) {
+        if ($entryId <= 0) {
+            continue;
+        }
+        $stmt = $conn->prepare('SELECT amount FROM finance_ledger_entry WHERE id = ? LIMIT 1');
+        if (!$stmt) {
+            continue;
+        }
+        $stmt->bind_param('i', $entryId);
+        $stmt->execute();
+        $stmt->bind_result($ledgerAmt);
+        if ($stmt->fetch()) {
+            $ledgerAmount = round((float) $ledgerAmt, 2);
+        }
+        $stmt->close();
+        if ($ledgerAmount > 0.009) {
+            break;
+        }
+    }
+    if ($ledgerAmount <= 0.009) {
+        return $row;
+    }
+    $id = (int) ($row['id'] ?? 0);
+    $status = (string) ($row['status'] ?? '');
+    // Fully open notes: restore both amount and outstanding from the ledger.
+    $newOutstanding = $outstanding;
+    if (in_array($status, ['open', ''], true) && $outstanding < 0.01) {
+        $newOutstanding = $ledgerAmount;
+    }
+    if ($id > 0) {
+        $amountStr = number_format($ledgerAmount, 2, '.', '');
+        $outStr = number_format($newOutstanding, 2, '.', '');
+        $conn->query(
+            'UPDATE finance_credit_note SET amount = ' . $amountStr
+            . ', amount_outstanding = ' . $outStr
+            . ' WHERE id = ' . (int) $id . ' AND amount < 0.01'
+        );
+    }
+    $row['amount'] = $ledgerAmount;
+    $row['amount_outstanding'] = $newOutstanding;
+    return $row;
 }
 
 /** @return list<array<string,mixed>> */
 function finance_credit_notes_list(mysqli $conn, int $limit = 100, bool $openOnly = false): array
 {
     ensure_finance_schema($conn);
+    // Heal any zero-amount notes before filtering open/outstanding lists.
+    $broken = @$conn->query(
+        "SELECT id, credit_no, credit_date, fy_label, amount, amount_outstanding,
+                creditor_name, creditor_address, creditor_phone, creditor_email, creditor_nic, creditor_bank_details,
+                purpose, notes, status, cash_entry_id, liability_entry_id, recorded_by, recorded_at,
+                void_reason, voided_by, voided_at
+         FROM finance_credit_note
+         WHERE amount < 0.01 AND status <> 'void'
+         ORDER BY id DESC LIMIT 50"
+    );
+    while ($broken && ($brow = $broken->fetch_assoc())) {
+        finance_credit_note_repair_zero_amount($conn, $brow);
+    }
+    if ($broken) {
+        $broken->free();
+    }
     $limit = max(1, min(500, $limit));
     $sql = $openOnly
         ? "SELECT * FROM finance_credit_note WHERE status IN ('open','partially_settled') AND amount_outstanding > 0.009 ORDER BY id DESC LIMIT {$limit}"
@@ -1449,35 +1670,48 @@ function finance_issue_credit_note(
         return ['ok' => false, 'error' => 'Could not post credit note to the ledger.'];
     }
 
+    $purposeSave = mb_substr($purpose, 0, 255);
+    // Use empty strings (not PHP null) so mysqli bind_param stays reliable.
+    // Bind DECIMAL amounts as strings — 'd' can store 0.00 on some PHP/MySQL builds.
+    $emailSave = $creditor['email'];
+    $bankSave = $creditor['bank_details'];
+    $notesSave = $notes;
+    $statusOpen = 'open';
+    $amountStr = number_format($amount, 2, '.', '');
+    $outstandingStr = $amountStr;
+    $creditorName = $creditor['name'];
+    $creditorAddress = $creditor['address'];
+    $creditorPhone = $creditor['phone'];
+    $creditorNic = $creditor['nic'];
     $esc = static function (string $s) use ($conn): string {
         return $conn->real_escape_string($s);
     };
-    $emailSql = $creditor['email'] === '' ? 'NULL' : ("'" . $esc($creditor['email']) . "'");
-    $bankSql = $creditor['bank_details'] === '' ? 'NULL' : ("'" . $esc($creditor['bank_details']) . "'");
-    $notesSql = $notes === '' ? 'NULL' : ("'" . $esc($notes) . "'");
+    $emailSql = $emailSave === '' ? 'NULL' : ("'" . $esc($emailSave) . "'");
+    $bankSql = $bankSave === '' ? 'NULL' : ("'" . $esc($bankSave) . "'");
+    $notesSql = $notesSave === '' ? 'NULL' : ("'" . $esc($notesSave) . "'");
     $sql = 'INSERT INTO finance_credit_note
-        (credit_no, credit_date, fy_label, amount, amount_outstanding,
-         creditor_name, creditor_address, creditor_phone, creditor_email, creditor_nic, creditor_bank_details,
-         purpose, notes, status, cash_entry_id, liability_entry_id, recorded_by)
-        VALUES (
-        \'' . $esc($creditNo) . '\',
-        \'' . $esc($date) . '\',
-        \'' . $esc($fy) . '\',
-        ' . (float) $amount . ',
-        ' . (float) $amount . ',
-        \'' . $esc($creditor['name']) . '\',
-        \'' . $esc($creditor['address']) . '\',
-        \'' . $esc($creditor['phone']) . '\',
-        ' . $emailSql . ',
-        \'' . $esc($creditor['nic']) . '\',
-        ' . $bankSql . ',
-        \'' . $esc(mb_substr($purpose, 0, 255)) . '\',
-        ' . $notesSql . ',
-        \'open\',
-        ' . (int) $cashId . ',
-        ' . (int) $liabId . ',
-        \'' . $esc($by) . '\'
-        )';
+            (credit_no, credit_date, fy_label, amount, amount_outstanding,
+             creditor_name, creditor_address, creditor_phone, creditor_email, creditor_nic, creditor_bank_details,
+             purpose, notes, status, cash_entry_id, liability_entry_id, recorded_by)
+         VALUES (
+            \'' . $esc($creditNo) . '\',
+            \'' . $esc($date) . '\',
+            \'' . $esc($fy) . '\',
+            ' . $amountStr . ',
+            ' . $outstandingStr . ',
+            \'' . $esc($creditorName) . '\',
+            \'' . $esc($creditorAddress) . '\',
+            \'' . $esc($creditorPhone) . '\',
+            ' . $emailSql . ',
+            \'' . $esc($creditorNic) . '\',
+            ' . $bankSql . ',
+            \'' . $esc($purposeSave) . '\',
+            ' . $notesSql . ',
+            \'' . $esc($statusOpen) . '\',
+            ' . (int) $cashId . ',
+            ' . (int) $liabId . ',
+            \'' . $esc($by) . '\'
+         )';
     if (!$conn->query($sql)) {
         error_log('finance_credit_note insert failed: ' . $conn->error);
         $conn->rollback();
@@ -1485,8 +1719,37 @@ function finance_issue_credit_note(
     }
     $id = (int) $conn->insert_id;
     if ($id <= 0) {
+        $find = $conn->prepare('SELECT id FROM finance_credit_note WHERE credit_no = ? LIMIT 1');
+        if ($find) {
+            $find->bind_param('s', $creditNo);
+            $find->execute();
+            $findRes = $find->get_result();
+            $found = $findRes ? $findRes->fetch_assoc() : null;
+            $find->close();
+            $id = (int) ($found['id'] ?? 0);
+        }
+    }
+    if ($id <= 0) {
         $conn->rollback();
         return ['ok' => false, 'error' => 'Could not save the credit note.'];
+    }
+    // Read raw row before repair helper so we catch a true zero-amount insert.
+    $check = $conn->prepare('SELECT credit_no, amount, creditor_name FROM finance_credit_note WHERE id = ? LIMIT 1');
+    $verifyOk = false;
+    if ($check) {
+        $check->bind_param('i', $id);
+        $check->execute();
+        $checkRes = $check->get_result();
+        $verify = $checkRes ? $checkRes->fetch_assoc() : null;
+        $check->close();
+        $verifyOk = $verify
+            && trim((string) ($verify['creditor_name'] ?? '')) !== ''
+            && trim((string) ($verify['credit_no'] ?? '')) === $creditNo
+            && abs((float) ($verify['amount'] ?? 0) - $amount) < 0.01;
+    }
+    if (!$verifyOk) {
+        $conn->rollback();
+        return ['ok' => false, 'error' => 'Credit note was saved incompletely. Please try again.'];
     }
     $conn->query('UPDATE finance_ledger_entry SET ref_id = ' . (int) $id . ' WHERE id IN (' . (int) $cashId . ',' . (int) $liabId . ')');
     $conn->commit();
@@ -1574,11 +1837,13 @@ function finance_request_withdrawal(
     string $purposeType,
     ?int $censusYear = null,
     array $payeeRaw = [],
-    ?int $creditNoteId = null
+    ?int $creditNoteId = null,
+    string $payFrom = 'cash'
 ): array {
     ensure_finance_schema($conn);
     $amount = round($amount, 2);
     $description = trim($description);
+    $payFrom = $payFrom === 'bank' ? 'bank' : 'cash';
     if ($amount <= 0) {
         return ['ok' => false, 'error' => 'Enter a positive amount.'];
     }
@@ -1623,7 +1888,6 @@ function finance_request_withdrawal(
     }
     /** @var array<string,string> $payee */
     $payee = $payeeCheck['payee'];
-    $cash = finance_cash_spendable($conn);
     if ($purposeType === 'nhq_census') {
         if ($censusYear === null || $censusYear < 1900) {
             return ['ok' => false, 'error' => 'Choose the census year for the NHQ remittance.'];
@@ -1635,17 +1899,25 @@ function finance_request_withdrawal(
         if ($amount > $outstanding + 0.0001) {
             return ['ok' => false, 'error' => 'Amount exceeds outstanding due to NHQ for ' . $censusYear . ' (' . finance_lkr($outstanding) . ').'];
         }
-        if ($amount > $cash + 0.0001) {
-            return ['ok' => false, 'error' => 'Not enough cash on hand (' . finance_lkr($cash) . '). Draw cash from the bank first if needed.'];
-        }
         $creditNoteId = null;
+    } elseif ($purposeType !== 'staff_credit_settle') {
+        $censusYear = null;
+        $creditNoteId = null;
+    }
+
+    if ($payFrom === 'bank') {
+        $bank = finance_account_balance($conn, 'bank');
+        if ($amount > $bank + 0.0001) {
+            return ['ok' => false, 'error' => 'Not enough bank balance (' . finance_lkr($bank) . ').'];
+        }
+        $headroom = finance_unrestricted_headroom($conn);
+        if ($amount > $headroom + 0.0001) {
+            return ['ok' => false, 'error' => 'This would use bank funds reserved as Due to NHQ. Unrestricted headroom is ' . finance_lkr($headroom) . '.'];
+        }
     } else {
+        $cash = finance_cash_spendable($conn);
         if ($amount > $cash + 0.0001) {
             return ['ok' => false, 'error' => 'Not enough cash on hand (' . finance_lkr($cash) . '). Draw cash from the bank or issue a credit note first.'];
-        }
-        if ($purposeType !== 'staff_credit_settle') {
-            $censusYear = null;
-            $creditNoteId = null;
         }
     }
     $by = finance_actor();
@@ -1657,9 +1929,11 @@ function finance_request_withdrawal(
     $emailSql = $payee['email'] === '' ? 'NULL' : ("'" . $esc($payee['email']) . "'");
     $bankSql = $payee['bank_details'] === '' ? 'NULL' : ("'" . $esc($payee['bank_details']) . "'");
     $hasCnCol = column_exists($conn, 'finance_withdrawal', 'credit_note_id');
+    $hasPayFrom = column_exists($conn, 'finance_withdrawal', 'pay_from');
     $sql = 'INSERT INTO finance_withdrawal
         (request_date, amount, description, purpose_type, census_year'
-        . ($hasCnCol ? ', credit_note_id' : '') . ',
+        . ($hasCnCol ? ', credit_note_id' : '')
+        . ($hasPayFrom ? ', pay_from' : '') . ',
          payee_name, payee_address, payee_phone, payee_email, payee_nic, payee_bank_details,
          status, requested_by)
         VALUES (
@@ -1668,7 +1942,8 @@ function finance_request_withdrawal(
         \'' . $esc($description) . '\',
         \'' . $esc($purposeType) . '\',
         ' . $cySql . ','
-        . ($hasCnCol ? ' ' . $cnSql . ',' : '') . '
+        . ($hasCnCol ? ' ' . $cnSql . ',' : '')
+        . ($hasPayFrom ? ' \'' . $esc($payFrom) . '\',' : '') . '
         \'' . $esc($payee['name']) . '\',
         \'' . $esc($payee['address']) . '\',
         \'' . $esc($payee['phone']) . '\',
@@ -1759,14 +2034,26 @@ function finance_approve_withdrawal(mysqli $conn, int $id): array
         return ['ok' => false, 'error' => 'The authorizer cannot also be the DC approver on the same payment.'];
     }
     $amount = (float) $row['amount'];
-    $cash = finance_cash_spendable($conn);
-    if ($amount > $cash + 0.0001) {
-        return ['ok' => false, 'error' => 'Cash on hand is insufficient (' . finance_lkr($cash) . '). Draw cash from the bank first if needed.'];
-    }
     $purpose = (string) $row['purpose_type'];
     $censusYear = $row['census_year'] !== null ? (int) $row['census_year'] : null;
     $creditNoteId = isset($row['credit_note_id']) && $row['credit_note_id'] !== null ? (int) $row['credit_note_id'] : 0;
     $creditNote = null;
+    $paysFromBank = (($row['pay_from'] ?? 'cash') === 'bank');
+    if ($paysFromBank) {
+        $bank = finance_account_balance($conn, 'bank');
+        if ($amount > $bank + 0.0001) {
+            return ['ok' => false, 'error' => 'Bank balance is insufficient (' . finance_lkr($bank) . ').'];
+        }
+        $headroom = finance_unrestricted_headroom($conn);
+        if ($amount > $headroom + 0.0001) {
+            return ['ok' => false, 'error' => 'This would use bank funds reserved as Due to NHQ. Unrestricted headroom is ' . finance_lkr($headroom) . '.'];
+        }
+    } else {
+        $cash = finance_cash_spendable($conn);
+        if ($amount > $cash + 0.0001) {
+            return ['ok' => false, 'error' => 'Cash on hand is insufficient (' . finance_lkr($cash) . '). Draw cash from the bank first if needed.'];
+        }
+    }
     if ($purpose === 'nhq_census') {
         $outstanding = function_exists('census_nhq_outstanding') ? census_nhq_outstanding($conn, (int) $censusYear) : 0.0;
         if ($amount > $outstanding + 0.0001) {
@@ -1788,14 +2075,28 @@ function finance_approve_withdrawal(mysqli $conn, int $id): array
     $date = date('Y-m-d');
     $fy = finance_fy_label_for_date($conn, $date);
     $conn->begin_transaction();
-    // Payments spend cash on hand (not bank). Draw cash from bank first when needed.
+    // Default: deduct cash on hand. Only deduct bank when the request selected "bank".
     $entryType = 'cash_payment';
     if ($purpose === 'nhq_census') {
         $entryType = 'nhq_payment';
     } elseif ($purpose === 'staff_credit_settle') {
         $entryType = 'staff_credit_settle';
     }
-    $cashEntry = finance_ledger_post($conn, 'cash_on_hand', 'out', $amount, $entryType, (string) $row['description'], $date, 'withdrawal', $id);
+    $cashEntry = 0;
+    $bankEntry = 0;
+    if ($paysFromBank) {
+        $bankEntry = finance_ledger_post($conn, 'bank', 'out', $amount, $entryType, (string) $row['description'], $date, 'withdrawal', $id);
+        if ($bankEntry <= 0) {
+            $conn->rollback();
+            return ['ok' => false, 'error' => 'Could not post bank payment.'];
+        }
+    } else {
+        $cashEntry = finance_ledger_post($conn, 'cash_on_hand', 'out', $amount, $entryType, (string) $row['description'], $date, 'withdrawal', $id);
+        if ($cashEntry <= 0) {
+            $conn->rollback();
+            return ['ok' => false, 'error' => 'Could not post cash payment.'];
+        }
+    }
     $nhqEntry = 0;
     $creditorEntry = 0;
     if ($purpose === 'nhq_census') {
@@ -1822,11 +2123,6 @@ function finance_approve_withdrawal(mysqli $conn, int $id): array
             return ['ok' => false, 'error' => 'Could not clear Due to creditors.'];
         }
     }
-    if ($cashEntry <= 0) {
-        $conn->rollback();
-        return ['ok' => false, 'error' => 'Could not post cash payment.'];
-    }
-    $bankEntry = 0; // legacy column; new payments use cash_entry_id
 
     $payeeFromWd = [
         'name' => trim((string) ($row['payee_name'] ?? '')),
@@ -1942,16 +2238,12 @@ function finance_approve_withdrawal(mysqli $conn, int $id): array
             $newOut = 0.0;
         }
         $cnStatus = $newOut <= 0.009 ? 'settled' : 'partially_settled';
-        $cnUp = $conn->prepare('UPDATE finance_credit_note SET amount_outstanding=?, status=? WHERE id=? AND status IN (\'open\',\'partially_settled\')');
-        if (!$cnUp) {
-            $conn->rollback();
-            return ['ok' => false, 'error' => 'Could not update credit note outstanding.'];
-        }
-        $cnUp->bind_param('dsi', $newOut, $cnStatus, $creditNoteId);
-        $cnUp->execute();
-        $cnOk = $cnUp->affected_rows > 0;
-        $cnUp->close();
-        if (!$cnOk) {
+        $outStr = number_format($newOut, 2, '.', '');
+        $cnSql = 'UPDATE finance_credit_note SET amount_outstanding=' . $outStr
+            . ', status=\'' . $conn->real_escape_string($cnStatus) . '\''
+            . ' WHERE id=' . (int) $creditNoteId
+            . ' AND status IN (\'open\',\'partially_settled\')';
+        if (!$conn->query($cnSql) || $conn->affected_rows < 1) {
             $conn->rollback();
             return ['ok' => false, 'error' => 'Could not update credit note outstanding.'];
         }
@@ -1973,7 +2265,9 @@ function finance_approve_withdrawal(mysqli $conn, int $id): array
     finance_audit($conn, 'withdrawal.approve', 'withdrawal', $id, [
         'voucher_id' => $voucherId,
         'cash_entry_id' => $cashEntry,
+        'bank_entry_id' => $bankEntry,
         'credit_note_id' => $creditNoteId > 0 ? $creditNoteId : null,
+        'paid_from' => $paysFromBank ? 'bank' : 'cash_on_hand',
     ]);
     return ['ok' => true, 'voucher_id' => $voucherId];
 }
@@ -2026,6 +2320,7 @@ function finance_payer_type_label(string $type): string
         'scout' => 'Scout',
         'leader' => 'Scout Leader',
         'donor' => 'Well Wisher (Non-Scout)',
+        'other' => 'Other deposits',
         default => 'Other',
     };
 }
@@ -2036,6 +2331,7 @@ function finance_line_type_label(string $type): string
         'census_scout' => 'Scout census',
         'census_leader' => 'Leader census',
         'donation' => 'Donation',
+        'other' => 'Other deposit',
         default => 'Other',
     };
 }
@@ -2096,35 +2392,42 @@ function finance_search_scouts(mysqli $conn, string $q, int $limit = 25): array
     return $out;
 }
 
-/** @return list<array{id:int,label:string,name:string,reg:string,group:string,group_id:int}> */
+/**
+ * Search active leaders (browse list when $q is empty / short).
+ *
+ * @return list<array{id:int,label:string,name:string,reg:string,group:string,group_id:int,nic:string,phone:string,address:string,email:string}>
+ */
 function finance_search_leaders(mysqli $conn_wdb, string $q, int $limit = 25): array
 {
     if (!$conn_wdb instanceof mysqli) {
         return [];
     }
     $q = trim($q);
-    if (mb_strlen($q) < 2) {
-        return [];
-    }
     $limit = max(1, min(50, $limit));
-    $like = '%' . $q . '%';
-    $sql = "SELECT l.id, l.registration_number, l.scout_group_id, p.full_name, g.name AS group_name
+    $browse = mb_strlen($q) < 1;
+    $sql = "SELECT l.id, l.registration_number, l.scout_group_id, p.full_name, p.nic, p.phone, p.address, p.email,
+                   g.name AS group_name
         FROM leaders l
         LEFT JOIN people p ON p.id = l.person_id
         LEFT JOIN scout_groups g ON g.id = l.scout_group_id
-        WHERE (l.is_active = 1 OR l.is_active IS NULL)
-          AND (
+        WHERE (l.is_active = 1 OR l.is_active IS NULL)";
+    if (!$browse) {
+        $sql .= " AND (
             l.registration_number LIKE ?
             OR COALESCE(p.full_name,'') LIKE ?
+            OR COALESCE(p.nic,'') LIKE ?
             OR COALESCE(g.name,'') LIKE ?
-          )
-        ORDER BY p.full_name, l.registration_number
-        LIMIT {$limit}";
+          )";
+    }
+    $sql .= " ORDER BY p.full_name, l.registration_number LIMIT {$limit}";
     $stmt = @$conn_wdb->prepare($sql);
     if (!$stmt) {
         return [];
     }
-    $stmt->bind_param('sss', $like, $like, $like);
+    if (!$browse) {
+        $like = '%' . $q . '%';
+        $stmt->bind_param('ssss', $like, $like, $like, $like);
+    }
     $stmt->execute();
     $res = $stmt->get_result();
     $out = [];
@@ -2132,9 +2435,13 @@ function finance_search_leaders(mysqli $conn_wdb, string $q, int $limit = 25): a
         $name = trim((string) ($row['full_name'] ?? ''));
         $reg = (string) ($row['registration_number'] ?? '');
         $group = (string) ($row['group_name'] ?? '');
+        $nic = trim((string) ($row['nic'] ?? ''));
         $label = $name !== '' ? $name : $reg;
         if ($reg !== '') {
             $label .= ' · ' . $reg;
+        }
+        if ($nic !== '') {
+            $label .= ' · NIC ' . $nic;
         }
         if ($group !== '') {
             $label .= ' · ' . $group;
@@ -2146,6 +2453,10 @@ function finance_search_leaders(mysqli $conn_wdb, string $q, int $limit = 25): a
             'reg' => $reg,
             'group' => $group,
             'group_id' => (int) ($row['scout_group_id'] ?? 0),
+            'nic' => $nic,
+            'phone' => trim((string) ($row['phone'] ?? '')),
+            'address' => trim((string) ($row['address'] ?? '')),
+            'email' => trim((string) ($row['email'] ?? '')),
         ];
     }
     $stmt->close();
@@ -2175,7 +2486,8 @@ function finance_resolve_leader_by_id(mysqli $conn_wdb, int $leaderId): ?array
     if (!$conn_wdb instanceof mysqli || $leaderId <= 0) {
         return null;
     }
-    $sql = 'SELECT l.id, l.registration_number, l.scout_group_id, l.is_active, p.full_name, g.name AS group_name
+    $sql = 'SELECT l.id, l.registration_number, l.scout_group_id, l.is_active,
+                   p.full_name, p.nic, p.phone, p.address, p.email, g.name AS group_name
         FROM leaders l
         LEFT JOIN people p ON p.id = l.person_id
         LEFT JOIN scout_groups g ON g.id = l.scout_group_id
@@ -2190,6 +2502,23 @@ function finance_resolve_leader_by_id(mysqli $conn_wdb, int $leaderId): ?array
     $row = $res ? $res->fetch_assoc() : null;
     $stmt->close();
     return $row ?: null;
+}
+
+/**
+ * Build creditor/payee fields from a WDB leader row.
+ *
+ * @return array{name:string,address:string,phone:string,email:string,nic:string,bank_details:string}
+ */
+function finance_creditor_from_leader(array $leader): array
+{
+    return [
+        'name' => trim((string) ($leader['full_name'] ?? '')),
+        'address' => trim((string) ($leader['address'] ?? '')),
+        'phone' => trim((string) ($leader['phone'] ?? '')),
+        'email' => trim((string) ($leader['email'] ?? '')),
+        'nic' => mb_strtoupper(trim((string) ($leader['nic'] ?? ''))),
+        'bank_details' => '',
+    ];
 }
 
 function finance_invoice_lines(mysqli $conn, int $invoiceId): array
@@ -2422,6 +2751,8 @@ function finance_report_summary(mysqli $conn, string $fyLabel): array
     $deposits = 0.0;
     $withdrawals = 0.0;
     $nhq = 0.0;
+    $bankCharges = 0.0;
+    $bankInterest = 0.0;
     $q = $conn->prepare("SELECT entry_type, direction, SUM(amount) t FROM finance_ledger_entry WHERE account_code='bank' AND entry_date BETWEEN ? AND ? GROUP BY entry_type, direction");
     if ($q) {
         $q->bind_param('ss', $start, $end);
@@ -2437,6 +2768,12 @@ function finance_report_summary(mysqli $conn, string $fyLabel): array
             if ($row['entry_type'] === 'nhq_payment' && $row['direction'] === 'out') {
                 $nhq += (float) $row['t'];
             }
+            if ($row['entry_type'] === 'bank_charge' && $row['direction'] === 'out') {
+                $bankCharges += (float) $row['t'];
+            }
+            if ($row['entry_type'] === 'bank_interest' && $row['direction'] === 'in') {
+                $bankInterest += (float) $row['t'];
+            }
         }
         $q->close();
     }
@@ -2448,6 +2785,8 @@ function finance_report_summary(mysqli $conn, string $fyLabel): array
         'deposits' => $deposits,
         'withdrawals' => $withdrawals,
         'nhq' => $nhq,
+        'bank_charges' => $bankCharges,
+        'bank_interest' => $bankInterest,
         'balances' => finance_balances($conn),
     ];
 }

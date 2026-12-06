@@ -50,8 +50,10 @@ $flash = flash_pull();
 <?php include '../components/HeaderNav.php'; ?>
 <div class="container my-4" style="max-width:520px;">
     <div class="ks-page-head">
-        <h2>Issue access PIN</h2>
-        <a class="btn btn-secondary" href="UpdateScout.php?id=<?php echo $id; ?>">Back</a>
+        <div>
+            <h2><?php echo ks_icon('key-round', 'ks-icon', 20); ?> Issue access PIN</h2>
+        </div>
+        <a class="btn btn-secondary" href="UpdateScout.php?id=<?php echo $id; ?>"><?php echo ks_icon('arrow-left', 'ks-icon', 16); ?> Back</a>
     </div>
     <?php render_flash($flash); ?>
     <?php if ($error): ?><div class="alert alert-danger"><?php echo h($error); ?></div><?php endif; ?>
@@ -73,7 +75,11 @@ $flash = flash_pull();
             <input type="hidden" name="id" value="<?php echo (int) $id; ?>">
             <div class="form-security"><?php echo turnstile_widget('issue-pin'); ?></div>
             <button type="submit" class="btn btn-warning" <?php echo $plainPin !== null ? 'disabled' : ''; ?>>
-                <?php echo $plainPin !== null ? 'PIN issued' : 'Generate / reset PIN'; ?>
+                <?php if ($plainPin !== null): ?>
+                    <?php echo ks_icon('check', 'ks-icon', 16); ?> PIN issued
+                <?php else: ?>
+                    <?php echo ks_icon('key-round', 'ks-icon', 16); ?> Generate / reset PIN
+                <?php endif; ?>
             </button>
         </form>
     </div>

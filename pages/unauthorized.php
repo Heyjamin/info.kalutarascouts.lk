@@ -13,6 +13,7 @@ require_once __DIR__ . '/../includes/bootstrap.php';
 <?php include '../components/HeaderNav.php'; ?>
 <main class="ks-auth">
     <div class="ks-auth-card text-center">
+        <div class="mb-3" style="color:var(--purple);"><?php echo ks_icon('shield-alert', 'ks-icon', 36); ?></div>
         <h1>Not authorised</h1>
         <?php $unlinked = ($_SESSION['auth_type'] ?? '') === 'staff' && access_level() === ACCESS_NONE; ?>
         <p class="ks-auth-lead">
@@ -23,9 +24,9 @@ require_once __DIR__ . '/../includes/bootstrap.php';
             <?php endif; ?>
         </p>
         <?php if ($unlinked): ?>
-            <a class="btn btn-primary" href="/pages/Logout.php">Sign out</a>
+            <a class="btn btn-primary" href="/pages/Logout.php"><?php echo ks_icon('log-out', 'ks-icon', 16); ?> Sign out</a>
         <?php else: ?>
-            <a class="btn btn-primary" href="/">Home</a>
+            <a class="btn btn-primary" href="/"><?php echo ks_icon('layout-dashboard', 'ks-icon', 16); ?> Home</a>
         <?php endif; ?>
     </div>
 </main>

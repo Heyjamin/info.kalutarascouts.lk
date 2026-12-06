@@ -141,10 +141,10 @@ $examinerCounts = fetch_catalogue_examiner_counts($conn, 'proficiency');
 <div class="container my-4">
     <div class="ks-page-head">
         <div>
-            <h2>Proficiency badges</h2>
+            <h2><?php echo ks_icon('sparkles', 'ks-icon', 20); ?> Proficiency badges</h2>
             <p class="lede">Each badge belongs to one scout section. Eligible age is years and months, checked from the scout's birthday on the passed date. Mark a badge inactive when a new syllabus replaces it. Inactive badges stay on old scout records and cannot be assigned.</p>
         </div>
-        <a href="AssignProficiency.php" class="btn btn-primary">Assign badge</a>
+        <a href="AssignProficiency.php" class="btn btn-primary"><?php echo ks_icon('badge-check', 'ks-icon', 16); ?> Assign badge</a>
     </div>
     <?php render_flash($flash); ?>
     <?php if ($error): ?><div class="alert alert-danger"><?php echo h($error); ?></div><?php endif; ?>

@@ -197,10 +197,10 @@ $currentExaminer = trim((string) ($record['examiner_name'] ?? ''));
 <div class="container my-4" style="max-width:720px;">
     <div class="ks-page-head">
         <div>
-            <h2>Edit <?php echo h($kindLabel); ?> record</h2>
+            <h2><?php echo ks_icon('pen-line', 'ks-icon', 20); ?> Edit <?php echo h($kindLabel); ?> record</h2>
             <p class="lede"><?php echo h_upper($badgeName); ?> · <?php echo h_upper(trim(($scout['sc_firstName'] ?? '') . ' ' . ($scout['sc_lastName'] ?? ''))); ?> · <?php echo h($reg); ?></p>
         </div>
-        <a class="btn btn-secondary" href="<?php echo h($back); ?>">Back to report</a>
+        <a class="btn btn-secondary" href="<?php echo h($back); ?>"><?php echo ks_icon('arrow-left', 'ks-icon', 16); ?> Back to report</a>
     </div>
     <?php if ($error !== ''): ?><div class="alert alert-danger"><?php echo h($error); ?></div><?php endif; ?>
     <form method="post" class="ks-sheet">

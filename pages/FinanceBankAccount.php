@@ -237,7 +237,7 @@ $roleBuckets = [
     ],
     'dc_approver' => [
         'label' => 'Approvers',
-        'hint' => 'Final approval — issues voucher and deducts cash on hand',
+        'hint' => 'Final approval — issues voucher and deducts cash or bank as selected',
     ],
     'reconciler' => [
         'label' => 'Bank reconcilers',
@@ -286,7 +286,7 @@ $fieldLabels = [
     <header class="finance-hero">
         <div class="finance-hero-copy">
             <p class="finance-eyebrow">District treasury</p>
-            <h1>Bank account &amp; officers</h1>
+            <h1><?php echo ks_icon('landmark', 'ks-icon', 26); ?> Bank account &amp; officers</h1>
             <p class="lede">Official district Scout bank details and the people authorised to handle cash, authorise payments, and approve withdrawals.</p>
         </div>
         <div class="finance-hero-meta">
@@ -305,9 +305,9 @@ $fieldLabels = [
         </div>
     </header>
 
-    <div class="d-flex flex-wrap gap-2 mb-3">
-        <a class="btn btn-secondary" href="Finance.php">Finance hub</a>
-        <a class="btn btn-secondary" href="FinanceSettings.php">FY &amp; other settings</a>
+    <div class="ks-page-actions mb-3">
+        <a class="btn btn-secondary" href="Finance.php"><?php echo ks_icon('wallet', 'ks-icon', 16); ?> Finance hub</a>
+        <a class="btn btn-secondary" href="FinanceSettings.php"><?php echo ks_icon('settings', 'ks-icon', 16); ?> FY &amp; other settings</a>
     </div>
 
     <?php render_flash($flash); ?>
@@ -315,7 +315,7 @@ $fieldLabels = [
 
     <section class="dash-zone finance-zone" id="bank" aria-label="Bank account">
         <div class="dash-zone-head">
-            <h2>District bank account</h2>
+            <h2><?php echo ks_icon('landmark', 'ks-icon', 18); ?> District bank account</h2>
             <p>Printed on invoices, payment vouchers and finance reports</p>
         </div>
 
@@ -478,7 +478,7 @@ $fieldLabels = [
 
     <section class="dash-zone finance-zone" id="officers" aria-label="Authorised officers">
         <div class="dash-zone-head">
-            <h2>Authorised officers</h2>
+            <h2><?php echo ks_icon('users-round', 'ks-icon', 18); ?> Authorised officers</h2>
             <p>District officials assigned to cash handling, authorisation, approval, and bank reconciliation</p>
         </div>
 

@@ -123,10 +123,10 @@ $scoutPhotoPath = fetch_scout_photo_path($conn, $reg);
 <div class="container my-4" style="max-width:820px;">
     <div class="ks-page-head">
         <div>
-            <h2>Update my details</h2>
+            <h2><?php echo ks_icon('pen-line', 'ks-icon', 20); ?> Update my details</h2>
             <p class="lede">Keep your contact details, guardian details and picture up to date.</p>
         </div>
-        <a class="btn btn-secondary" href="MyProfile.php">Back to my profile</a>
+        <a class="btn btn-secondary" href="MyProfile.php"><?php echo ks_icon('arrow-left', 'ks-icon', 16); ?> Back to my profile</a>
     </div>
     <?php render_flash($flash); ?>
     <?php if (isset($errors['general'])): ?><div class="alert alert-danger"><?php echo h($errors['general']); ?></div><?php endif; ?>

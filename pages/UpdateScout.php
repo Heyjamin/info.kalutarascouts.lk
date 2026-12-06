@@ -237,11 +237,13 @@ $scoutPhotoPath = fetch_scout_photo_path($conn, (string) ($scout['sc_RegNo'] ?? 
 <?php include '../components/HeaderNav.php'; ?>
 <div class="container my-4" style="max-width:820px;">
     <div class="ks-page-head">
-        <h2>Edit scout</h2>
         <div>
-            <a class="btn btn-warning" href="IssuePin.php?id=<?php echo $id; ?>">Issue PIN</a>
-            <a class="btn btn-secondary" href="ScoutReport.php?reg=<?php echo urlencode($scout['sc_RegNo']); ?>">Report</a>
-            <a class="btn btn-secondary" href="Scout.php">Back</a>
+            <h2><?php echo ks_icon('user-pen', 'ks-icon', 20); ?> Edit scout</h2>
+        </div>
+        <div class="ks-page-actions">
+            <a class="btn btn-warning" href="IssuePin.php?id=<?php echo $id; ?>"><?php echo ks_icon('key-round', 'ks-icon', 16); ?> Issue PIN</a>
+            <a class="btn btn-secondary" href="ScoutReport.php?reg=<?php echo urlencode($scout['sc_RegNo']); ?>"><?php echo ks_icon('file-text', 'ks-icon', 16); ?> Report</a>
+            <a class="btn btn-secondary" href="Scout.php"><?php echo ks_icon('arrow-left', 'ks-icon', 16); ?> Back</a>
         </div>
     </div>
     <?php if (isset($errors['general'])): ?><div class="alert alert-danger"><?php echo h($errors['general']); ?></div><?php endif; ?>

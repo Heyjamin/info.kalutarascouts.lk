@@ -64,7 +64,8 @@ $levelLabels = ['district' => 'District', 'badge_secretary' => 'Badge Secretary'
 <div class="container my-4">
     <div class="ks-page-head">
         <div>
-            <h2>Progress log</h2>
+            <h2><?php echo ks_icon('scroll-text', 'ks-icon', 20); ?> Progress log</h2>
+            <p class="lede">Awards and proficiency badges recorded across the district register.</p>
         </div>
     </div>
     <form method="get" class="ks-sheet ks-filterbar">
@@ -81,8 +82,8 @@ $levelLabels = ['district' => 'District', 'badge_secretary' => 'Badge Secretary'
             <input class="form-control" id="reg" name="reg" maxlength="50" value="<?php echo h($filterReg); ?>" placeholder="Part of a registration number">
         </div>
         <div class="ks-filter-actions">
-            <button class="btn btn-primary" type="submit">Filter</button>
-            <a class="btn btn-secondary" href="ProgressLog.php">Reset</a>
+            <button class="btn btn-primary" type="submit"><?php echo ks_icon('funnel', 'ks-icon', 16); ?> Filter</button>
+            <a class="btn btn-secondary" href="ProgressLog.php"><?php echo ks_icon('rotate-ccw', 'ks-icon', 16); ?> Reset</a>
         </div>
     </form>
     <div class="table-responsive ks-sheet p-0 ks-table-card">

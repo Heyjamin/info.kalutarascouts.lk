@@ -73,8 +73,13 @@ if ($res) {
 <body class="is-staff">
 <?php include '../components/HeaderNav.php'; ?>
 <div class="container my-4">
-    <div class="ks-page-head"><div><h2>Census fees</h2><p class="lede">Separate scout and leader fees per year. If a year has no fee, the latest configured fee for that type is used.</p></div>
-        <a class="btn btn-secondary" href="Finance.php">Finance</a></div>
+    <div class="ks-page-head">
+        <div>
+            <h2><?php echo ks_icon('circle-dollar-sign', 'ks-icon', 20); ?> Census fees</h2>
+            <p class="lede">Separate scout and leader fees per year. If a year has no fee, the latest configured fee for that type is used.</p>
+        </div>
+        <a class="btn btn-secondary" href="Finance.php"><?php echo ks_icon('wallet', 'ks-icon', 16); ?> Finance</a>
+    </div>
     <?php render_flash($flash); ?>
     <?php render_finance_error($error); ?>
 

@@ -17,7 +17,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $ptype = request_enum('purpose_type', ['general', 'nhq_census', 'other_payment', 'staff_credit_settle'], 'general');
         $cy = $ptype === 'nhq_census' ? request_int('census_year', $year) : null;
         $creditNoteId = $ptype === 'staff_credit_settle' ? request_int('credit_note_id', 0) : null;
+        $payFrom = request_enum('pay_from', ['cash', 'bank'], 'cash');
         $amount = finance_parse_money_input(request_string('amount', 20), false);
+        $isStaff = request_string('is_staff', 5) === '1';
+        $leaderId = request_int('leader_id', 0);
         $payeeRaw = [
             'name' => request_string('payee_name', 200),
             'address' => request_string('payee_address', 255),
@@ -36,8 +39,39 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $error = 'Enter a valid census year for NHQ remittance.';
         } elseif ($ptype === 'staff_credit_settle' && (int) $creditNoteId <= 0) {
             $error = 'Choose the staff credit note to settle.';
+        } elseif ($isStaff && $ptype !== 'nhq_census' && $ptype !== 'staff_credit_settle') {
+            if ($leaderId <= 0) {
+                $error = 'Search and select a staff / leader payee.';
+            } else {
+                global $conn_wdb;
+                $leader = ($conn_wdb instanceof mysqli) ? finance_resolve_leader_by_id($conn_wdb, $leaderId) : null;
+                if (!$leader || (isset($leader['is_active']) && (int) $leader['is_active'] === 0)) {
+                    $error = 'Selected staff / leader was not found or is inactive.';
+                } else {
+                    $fromLeader = finance_creditor_from_leader($leader);
+                    foreach (['name', 'address', 'phone', 'email', 'nic'] as $field) {
+                        if (trim((string) ($payeeRaw[$field] ?? '')) === '' && $fromLeader[$field] !== '') {
+                            $payeeRaw[$field] = $fromLeader[$field];
+                        }
+                    }
+                    if ($fromLeader['name'] !== '') {
+                        $payeeRaw['name'] = $fromLeader['name'];
+                    }
+                    if ($payeeRaw['name'] === '') {
+                        $error = 'Selected leader has no name on record.';
+                    } else {
+                        $result = finance_request_withdrawal($conn, $amount, $date, $desc, $ptype, $cy, $payeeRaw, $creditNoteId, $payFrom);
+                        if (!empty($result['ok'])) {
+                            flash_set('success', 'Payment request #' . (int) $result['id'] . ' submitted for authorization.');
+                            header('Location: FinanceWithdrawals.php');
+                            exit();
+                        }
+                        $error = $result['error'] ?? 'Request failed.';
+                    }
+                }
+            }
         } else {
-            $result = finance_request_withdrawal($conn, $amount, $date, $desc, $ptype, $cy, $payeeRaw, $creditNoteId);
+            $result = finance_request_withdrawal($conn, $amount, $date, $desc, $ptype, $cy, $payeeRaw, $creditNoteId, $payFrom);
             if (!empty($result['ok'])) {
                 flash_set('success', 'Payment request #' . (int) $result['id'] . ' submitted for authorization.');
                 header('Location: FinanceWithdrawals.php');
@@ -130,10 +164,14 @@ $prefill = static function (string $key, string $fromNote = '') use ($posted, $s
 <body class="is-staff">
 <?php include '../components/HeaderNav.php'; ?>
 <div class="container my-4">
-    <div class="ks-page-head"><div><h2>Payments from cash on hand</h2><p class="lede">Pay or buy from <strong>cash on hand</strong> only. Draw cash from the bank first if needed. Authorize then DC-approve — approval issues a payment voucher and deducts cash. Settle staff credit notes the same way after bank cash is available.</p></div>
-        <div class="d-flex gap-2 flex-wrap">
-            <a class="btn btn-secondary" href="FinanceCreditNotes.php">Credit notes</a>
-            <a class="btn btn-secondary" href="Finance.php">Finance</a>
+    <div class="ks-page-head">
+        <div>
+            <h2><?php echo ks_icon('arrow-up-from-line', 'ks-icon', 20); ?> Payment vouchers</h2>
+            <p class="lede">Authorize then DC-approve to issue a voucher. By default the amount is deducted from <strong>cash on hand</strong>. Choose <strong>Deduct from bank</strong> only when the payment should come straight from the district bank.</p>
+        </div>
+        <div class="ks-page-actions">
+            <a class="btn btn-secondary" href="FinanceCreditNotes.php"><?php echo ks_icon('hand-coins', 'ks-icon', 16); ?> Credit notes</a>
+            <a class="btn btn-secondary" href="Finance.php"><?php echo ks_icon('wallet', 'ks-icon', 16); ?> Finance</a>
         </div>
     </div>
     <?php render_flash($flash); ?>
@@ -145,10 +183,12 @@ $prefill = static function (string $key, string $fromNote = '') use ($posted, $s
         <input type="hidden" name="do" value="request">
         <h3 style="margin-top:0;">New payment request</h3>
         <p class="hint">Cash on hand <?php echo h(finance_lkr(finance_cash_spendable($conn))); ?>
+            · Bank <?php echo h(finance_lkr(finance_account_balance($conn, 'bank'))); ?>
+            · Bank draw headroom <?php echo h(finance_lkr(finance_unrestricted_headroom($conn))); ?>
             · Due to creditors <?php echo h(finance_lkr(finance_account_balance($conn, 'due_to_creditors'))); ?>
             · Census <?php echo (int) $year; ?> collection is <strong><?php echo h($collection); ?></strong>
             · NHQ outstanding <?php echo h(finance_lkr($nhqOut)); ?>.
-            <a href="FinanceCashBank.php">Draw cash from bank</a> if cash is low.</p>
+            <a href="FinanceCashBank.php">Cash &amp; bank</a> for deposits / draws.</p>
         <div class="row g-3">
             <div class="col-md-3">
                 <label class="form-label" for="request_date">Date</label>
@@ -191,17 +231,47 @@ $prefill = static function (string $key, string $fromNote = '') use ($posted, $s
                     <?php endforeach; ?>
                 </select>
             </div>
-            <div class="col-md-12">
+            <div class="col-md-6">
                 <label class="form-label" for="wd_description">Description / purpose</label>
                 <input class="form-control" id="wd_description" name="description" required maxlength="200" value="<?php echo h($posted('description', $settleNote ? ('Settle credit ' . $settleNote['credit_no'] . ' — ' . $settleNote['creditor_name']) : '')); ?>">
+            </div>
+            <div class="col-md-6">
+                <span class="form-label d-block">Deduct from</span>
+                <?php $payFromPosted = $posted('pay_from', 'cash'); ?>
+                <div class="d-flex flex-wrap gap-3 mt-1">
+                    <label class="form-check mb-0">
+                        <input class="form-check-input" type="radio" name="pay_from" id="pay_from_cash" value="cash" <?php echo $payFromPosted !== 'bank' ? 'checked' : ''; ?>>
+                        <span class="form-check-label">Cash on hand</span>
+                    </label>
+                    <label class="form-check mb-0">
+                        <input class="form-check-input" type="radio" name="pay_from" id="pay_from_bank" value="bank" <?php echo $payFromPosted === 'bank' ? 'checked' : ''; ?>>
+                        <span class="form-check-label">Bank account</span>
+                    </label>
+                </div>
+                <p class="hint mb-0 mt-1">Cash on hand is the default. Select bank only to deduct the district bank balance instead.</p>
             </div>
         </div>
 
         <h3 class="mt-4" style="font-size:1.05rem;">Payee</h3>
+        <?php
+        $isStaffPosted = $posted('is_staff') === '1'
+            && $posted('purpose_type', $defaultPurpose) !== 'nhq_census'
+            && $posted('purpose_type', $defaultPurpose) !== 'staff_credit_settle';
+        ?>
+        <div class="form-check mb-3" id="payee_staff_check_wrap">
+            <input class="form-check-input" type="checkbox" name="is_staff" id="is_staff" value="1" <?php echo $isStaffPosted ? 'checked' : ''; ?>>
+            <label class="form-check-label" for="is_staff">Is Staff?</label>
+        </div>
         <div class="row g-3">
+            <div class="col-md-12" id="staff_search_wrap" <?php echo $isStaffPosted ? '' : 'hidden'; ?>>
+                <label class="form-label" for="staff_pick">Search staff / leader *</label>
+                <select id="staff_pick" data-no-search="1" placeholder="Click to browse or type a name, registration, or NIC…"></select>
+                <input type="hidden" name="leader_id" id="leader_id" value="<?php echo h($posted('leader_id')); ?>">
+                <p class="hint mb-0 mt-1">Click to browse staff, then type to filter. Details fill from the leaders database — complete any blanks if needed.</p>
+            </div>
             <div class="col-md-6">
                 <label class="form-label" for="payee_name">Payee name *</label>
-                <input class="form-control" id="payee_name" name="payee_name" required maxlength="200" value="<?php echo h($prefill('payee_name', 'creditor_name')); ?>">
+                <input class="form-control" id="payee_name" name="payee_name" required maxlength="200" value="<?php echo h($prefill('payee_name', 'creditor_name')); ?>" <?php echo $isStaffPosted ? 'readonly' : ''; ?>>
             </div>
             <div class="col-md-3">
                 <label class="form-label" for="payee_nic">NIC *</label>
@@ -238,6 +308,7 @@ $prefill = static function (string $key, string $fromNote = '') use ($posted, $s
                     <th class="finance-amount">Amount (LKR)</th>
                     <th>Payee</th>
                     <th>Type</th>
+                    <th>From</th>
                     <th>Status</th>
                     <th>Purpose</th>
                     <th class="no-export no-sort no-print">Actions</th>
@@ -245,12 +316,14 @@ $prefill = static function (string $key, string $fromNote = '') use ($posted, $s
             </thead>
             <tbody>
             <?php foreach ($rows as $w): ?>
+                <?php $fromLabel = (($w['pay_from'] ?? 'cash') === 'bank') ? 'Bank' : 'Cash'; ?>
                 <tr>
                     <td data-order="<?php echo (int) $w['id']; ?>"><?php echo (int) $w['id']; ?></td>
                     <td data-order="<?php echo h($w['request_date']); ?>"><?php echo h($w['request_date']); ?></td>
                     <td class="finance-amount" data-order="<?php echo h((string) $w['amount']); ?>"><?php echo h(finance_lkr($w['amount'])); ?></td>
                     <td><?php echo h($w['payee_name'] ?? '—'); ?><?php if (!empty($w['payee_nic'])): ?><div class="hint mb-0"><?php echo h($w['payee_nic']); ?></div><?php endif; ?></td>
                     <td><?php echo h($w['purpose_type']); ?></td>
+                    <td><?php echo h($fromLabel); ?></td>
                     <td><?php echo h($w['status']); ?></td>
                     <td><?php echo h($w['description']); ?></td>
                     <td class="no-export no-print text-nowrap">
@@ -299,6 +372,12 @@ $prefill = static function (string $key, string $fromNote = '') use ($posted, $s
   var censusWrap = document.getElementById('census_year_wrap');
   var creditWrap = document.getElementById('credit_note_wrap');
   var creditSel = document.getElementById('credit_note_id');
+  var isStaff = document.getElementById('is_staff');
+  var staffCheckWrap = document.getElementById('payee_staff_check_wrap');
+  var searchWrap = document.getElementById('staff_search_wrap');
+  var staffPick = document.getElementById('staff_pick');
+  var leaderId = document.getElementById('leader_id');
+  var staffTs = null;
   if (!purpose || !nameEl || !addrEl) return;
   var nhqName = <?php echo json_encode($nhqPayeeName, JSON_UNESCAPED_UNICODE); ?>;
   var nhqAddr = <?php echo json_encode($nhqPayeeDetails, JSON_UNESCAPED_UNICODE); ?>;
@@ -311,6 +390,137 @@ $prefill = static function (string $key, string $fromNote = '') use ($posted, $s
       if (!el) return;
       el.readOnly = !!locked;
     });
+  }
+
+  function applyLeader(item) {
+    if (!item) {
+      if (leaderId) leaderId.value = '';
+      return;
+    }
+    if (leaderId) leaderId.value = item.id || '';
+    nameEl.value = item.name || '';
+    nameEl.setAttribute('readonly', 'readonly');
+    if (nicEl && item.nic) nicEl.value = String(item.nic).toUpperCase();
+    if (phoneEl && item.phone) phoneEl.value = item.phone;
+    if (addrEl && item.address) addrEl.value = item.address;
+    if (emailEl && item.email) emailEl.value = item.email;
+    touched.name = true;
+    touched.address = true;
+  }
+
+  function clearStaffPayee() {
+    if (leaderId) leaderId.value = '';
+    if (staffTs) {
+      staffTs.clear(true);
+      staffTs.clearOptions();
+    }
+    [nameEl, addrEl, phoneEl, nicEl, emailEl, bankEl].forEach(function (el) {
+      if (!el) return;
+      el.value = '';
+      el.removeAttribute('readonly');
+    });
+    touched.name = false;
+    touched.address = false;
+  }
+
+  function loadLeaders(query, callback) {
+    fetch('FinancePayerSearch.php?type=leader&q=' + encodeURIComponent(query || ''), {
+      credentials: 'same-origin',
+      headers: { 'Accept': 'application/json' }
+    })
+      .then(function (r) { return r.json(); })
+      .then(function (data) { callback((data && data.results) || []); })
+      .catch(function () { callback(); });
+  }
+
+  function initStaffSearch() {
+    if (!staffPick || typeof TomSelect === 'undefined') return;
+    if (staffTs) return;
+    if (staffPick.tomselect) {
+      try { staffPick.tomselect.destroy(); } catch (e) {}
+    }
+    staffTs = new TomSelect(staffPick, {
+      valueField: 'id',
+      labelField: 'label',
+      searchField: ['label', 'name', 'reg', 'nic', 'group'],
+      create: false,
+      maxOptions: 50,
+      loadThrottle: 200,
+      preload: 'focus',
+      openOnFocus: true,
+      dropdownParent: 'body',
+      placeholder: staffPick.getAttribute('placeholder') || 'Search…',
+      plugins: ['dropdown_input'],
+      shouldLoad: function () { return true; },
+      load: function (query, callback) { loadLeaders(query || '', callback); },
+      render: {
+        option: function (item, escape) {
+          var meta = [item.reg, item.nic ? ('NIC ' + item.nic) : '', item.group].filter(Boolean).join(' · ');
+          return '<div><strong>' + escape(item.name || item.label) + '</strong>' +
+            (meta ? '<div class="text-muted" style="font-size:.8rem">' + escape(meta) + '</div>' : '') +
+            '</div>';
+        },
+        item: function (item, escape) {
+          return '<div>' + escape(item.label || item.name || '') + '</div>';
+        },
+        no_results: function () { return '<div class="no-results">No matches</div>'; },
+        loading: function () { return '<div class="no-results">Searching…</div>'; }
+      },
+      onChange: function (value) {
+        applyLeader(value ? (this.options[value] || null) : null);
+      },
+      onInitialize: function () {
+        this.wrapper.classList.add('ks-tomselect');
+        this.wrapper.classList.add('ks-staff-pick');
+      },
+      onDropdownOpen: function () {
+        var self = this;
+        var control = self.control || self.wrapper;
+        if (self.dropdown && control) {
+          var w = Math.max(control.offsetWidth || 0, 280);
+          self.dropdown.style.width = w + 'px';
+          self.dropdown.style.minWidth = w + 'px';
+          self.dropdown.style.zIndex = '5000';
+        }
+        if (Object.keys(self.options).length === 0) {
+          self.load('');
+        }
+      },
+      onFocus: function () {
+        if (!this.isOpen) this.open();
+      }
+    });
+  }
+
+  function syncStaffMode(fromToggle) {
+    var purposeLocksStaff = purpose.value === 'nhq_census' || purpose.value === 'staff_credit_settle';
+    var on = !purposeLocksStaff && !!(isStaff && isStaff.checked);
+    if (staffCheckWrap) staffCheckWrap.hidden = purposeLocksStaff;
+    if (searchWrap) searchWrap.hidden = !on;
+    if (purposeLocksStaff) {
+      if (isStaff) isStaff.checked = false;
+      if (leaderId) leaderId.value = '';
+      if (staffTs) {
+        staffTs.clear(true);
+        staffTs.clearOptions();
+      }
+      return;
+    }
+    if (!on) {
+      if (fromToggle) clearStaffPayee();
+      else nameEl.removeAttribute('readonly');
+      return;
+    }
+    nameEl.setAttribute('readonly', 'readonly');
+    initStaffSearch();
+    if (staffTs) {
+      window.setTimeout(function () {
+        try { staffTs.positionDropdown(); } catch (e) {}
+        staffTs.focus();
+        staffTs.open();
+        staffTs.load('');
+      }, 30);
+    }
   }
 
   function applyCreditOption(opt) {
@@ -336,6 +546,7 @@ $prefill = static function (string $key, string $fromNote = '') use ($posted, $s
     if (creditWrap) creditWrap.hidden = !isSettle;
     if (creditSel) creditSel.required = isSettle;
     setPayeeLocked(isSettle);
+    syncStaffMode(false);
     if (isNhq) {
       if (!touched.name || nameEl.value.trim() === '') nameEl.value = nhqName || '';
       if (!touched.address || addrEl.value.trim() === '') addrEl.value = nhqAddr || '';
@@ -351,6 +562,10 @@ $prefill = static function (string $key, string $fromNote = '') use ($posted, $s
       applyCreditOption(creditSel.selectedOptions[0]);
     });
   }
+  if (isStaff) {
+    isStaff.addEventListener('change', function () { syncStaffMode(true); });
+  }
+  if (isStaff && isStaff.checked) initStaffSearch();
   purpose.addEventListener('change', syncPurpose);
   syncPurpose();
 })();

@@ -27,12 +27,12 @@ $payerType = (string) ($inv['payer_type'] ?? 'other');
     <?php render_flash($flash); ?>
     <div class="ks-page-head">
         <div>
-            <h2><?php echo h($inv['invoice_no']); ?></h2>
+            <h2><?php echo ks_icon('receipt', 'ks-icon', 20); ?> <?php echo h($inv['invoice_no']); ?></h2>
             <p class="lede"><?php echo h($inv['invoice_date']); ?> · <?php echo h($inv['status']); ?> · <?php echo h(finance_lkr($inv['total'])); ?></p>
         </div>
         <div class="ks-page-actions">
-            <a class="btn btn-primary" href="InvoicePrint.php?id=<?php echo (int) $id; ?>" target="_blank">Print / PDF</a>
-            <a class="btn btn-secondary" href="Finance.php">Finance</a>
+            <a class="btn btn-primary" href="InvoicePrint.php?id=<?php echo (int) $id; ?>" target="_blank"><?php echo ks_icon('printer', 'ks-icon', 16); ?> Print / PDF</a>
+            <a class="btn btn-secondary" href="Finance.php"><?php echo ks_icon('wallet', 'ks-icon', 16); ?> Finance</a>
         </div>
     </div>
     <div class="ks-sheet mb-3">

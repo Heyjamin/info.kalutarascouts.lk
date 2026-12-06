@@ -107,8 +107,13 @@ $book = finance_account_balance($conn, 'bank');
 <body class="is-staff">
 <?php include '../components/HeaderNav.php'; ?>
 <div class="container my-4">
-    <div class="ks-page-head"><div><h2>Bank reconciliation</h2><p class="lede">Monthly reconcile of district bank. Preparer and reviewer must be different people.</p></div>
-        <a class="btn btn-secondary" href="Finance.php">Finance</a></div>
+    <div class="ks-page-head">
+        <div>
+            <h2><?php echo ks_icon('list-checks', 'ks-icon', 20); ?> Bank reconciliation</h2>
+            <p class="lede">Monthly reconcile of district bank. Preparer and reviewer must be different people.</p>
+        </div>
+        <a class="btn btn-secondary" href="Finance.php"><?php echo ks_icon('wallet', 'ks-icon', 16); ?> Finance</a>
+    </div>
     <?php render_flash($flash); ?>
     <?php render_finance_error($error); ?>
 

@@ -148,7 +148,7 @@ foreach ($opsDefs as $key => $meta) {
 <div class="container my-4">
     <div class="ks-page-head">
         <div>
-            <h2>Staff access</h2>
+            <h2><?php echo ks_icon('shield', 'ks-icon', 20); ?> Staff access</h2>
             <p class="lede">Administrators keep full access. District Officials only receive the module operations you assign here.</p>
         </div>
     </div>

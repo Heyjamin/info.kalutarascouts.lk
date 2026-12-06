@@ -339,11 +339,11 @@ $chartPayload = [
 ];
 
 $sectionKpis = [
-    ['key' => 'supipi', 'label' => 'Supipi Section', 'tone' => 'supipi', 'names' => ['Supipi']],
-    ['key' => 'singithi', 'label' => 'Singithi Section', 'tone' => 'singithi', 'names' => ['Singithi']],
-    ['key' => 'cub', 'label' => 'Cub Section', 'tone' => 'cub', 'names' => ['Cub']],
-    ['key' => 'scout', 'label' => 'Scout Section', 'tone' => 'scout', 'names' => ['Scout', 'Junior Scout', 'Senior Scout']],
-    ['key' => 'rover', 'label' => 'Rover Section', 'tone' => 'rover', 'names' => ['Rover']],
+    ['key' => 'supipi', 'label' => 'Supipi Section', 'tone' => 'supipi', 'names' => ['Supipi'], 'logo_dir' => 'Supipi'],
+    ['key' => 'singithi', 'label' => 'Singithi Section', 'tone' => 'singithi', 'names' => ['Singithi'], 'logo_dir' => 'Singithi'],
+    ['key' => 'cub', 'label' => 'Cub Section', 'tone' => 'cub', 'names' => ['Cub'], 'logo_dir' => 'Cub'],
+    ['key' => 'scout', 'label' => 'Scout Section', 'tone' => 'scout', 'names' => ['Scout', 'Junior Scout', 'Senior Scout'], 'logo_dir' => 'Scout'],
+    ['key' => 'rover', 'label' => 'Rover Section', 'tone' => 'rover', 'names' => ['Rover'], 'logo_dir' => 'Rover'],
 ];
 // Roll counts up by section code so "Singithi Scout", "SI", etc. still land on the Singithi card.
 $sectionCountMap = [];
@@ -358,9 +358,9 @@ foreach ($bySection as $row) {
 foreach ($sectionKpis as &$kpi) {
     $kpi['count'] = (int) ($sectionCountMap[$kpi['key']] ?? 0);
     $kpi['share'] = $stats['active'] > 0 ? (int) round(($kpi['count'] / $stats['active']) * 100) : 0;
+    $kpi['logo_url'] = portal_url('img/' . $kpi['logo_dir'] . '/android-chrome-192x192.png');
 }
 unset($kpi);
-$logoUrl = brand_logo_url('192');
 
 $nowLabel = date('l, d M Y · H:i');
 ?>
@@ -386,17 +386,17 @@ $nowLabel = date('l, d M Y · H:i');
             <span class="dc-clock"><?php echo h($nowLabel); ?> · Asia/Colombo</span>
             <div class="dc-banner-actions">
                 <?php if ($canWrite): ?>
-                    <a class="btn btn-warning btn-sm" href="pages/CreateScout.php">Register scout</a>
+                    <a class="btn btn-warning btn-sm" href="pages/CreateScout.php"><?php echo ks_icon('user-plus', 'ks-icon', 15); ?> Register scout</a>
                 <?php endif; ?>
-                <a class="btn btn-secondary btn-sm" href="pages/Scout.php">Scout records</a>
-                <a class="btn btn-secondary btn-sm" href="pages/ScoutReport.php">Scout report</a>
+                <a class="btn btn-secondary btn-sm" href="pages/Scout.php"><?php echo ks_icon('users', 'ks-icon', 15); ?> Scout records</a>
+                <a class="btn btn-secondary btn-sm" href="pages/ScoutReport.php"><?php echo ks_icon('file-text', 'ks-icon', 15); ?> Scout report</a>
             </div>
         </div>
     </header>
 
     <section class="dash-zone">
         <div class="dash-zone-head">
-            <h2>Section membership</h2>
+            <h2><?php echo ks_icon('layers', 'ks-icon', 18); ?> Section membership</h2>
             <p>Active youth by section · share of active register</p>
         </div>
         <div class="section-kpi-row" aria-label="Section membership">
@@ -409,7 +409,7 @@ $nowLabel = date('l, d M Y · H:i');
                             <strong class="section-kpi-count"><?php echo number_format($kpi['count']); ?></strong>
                             <span class="section-kpi-label"><?php echo h($kpi['label']); ?></span>
                         </div>
-                        <img class="section-kpi-logo" src="<?php echo h($logoUrl); ?>" alt="" width="40" height="40">
+                        <img class="section-kpi-logo" src="<?php echo h($kpi['logo_url']); ?>" alt="<?php echo h($kpi['label']); ?>" width="40" height="40">
                     </div>
                     <div class="section-kpi-share">
                         <div class="section-kpi-share-meta">
@@ -428,36 +428,36 @@ $nowLabel = date('l, d M Y · H:i');
 
     <section class="dash-zone">
         <div class="dash-zone-head">
-            <h2>District pulse</h2>
+            <h2><?php echo ks_icon('activity', 'ks-icon', 18); ?> District pulse</h2>
             <p>Operational indicators across membership and programme</p>
         </div>
         <div class="dash-kpi-row" aria-label="Key performance indicators">
             <article class="dash-kpi is-primary">
-                <span class="dash-kpi-label">Active membership</span>
+                <span class="dash-kpi-label"><?php echo ks_icon('users', 'ks-icon', 14); ?> Active membership</span>
                 <strong class="dash-kpi-value"><?php echo $stats['active']; ?></strong>
                 <span class="dash-kpi-meta"><?php echo $activeShare; ?>% of <?php echo $stats['total']; ?> total</span>
                 <div class="dash-kpi-meter"><span style="width:<?php echo $activeShare; ?>%;"></span></div>
             </article>
             <?php if ($seesAll): ?>
             <article class="dash-kpi">
-                <span class="dash-kpi-label">Scout groups</span>
+                <span class="dash-kpi-label"><?php echo ks_icon('map-pinned', 'ks-icon', 14); ?> Scout groups</span>
                 <strong class="dash-kpi-value"><?php echo $stats['groups']; ?></strong>
                 <span class="dash-kpi-meta">Active in Warrant DB</span>
             </article>
             <?php else: ?>
             <article class="dash-kpi">
-                <span class="dash-kpi-label">Your scout group</span>
+                <span class="dash-kpi-label"><?php echo ks_icon('map-pinned', 'ks-icon', 14); ?> Your scout group</span>
                 <strong class="dash-kpi-value" style="font-size:1.05rem;line-height:1.25;"><?php echo h_upper(implode(', ', staff_access()['group_names'] ?: ['—'])); ?></strong>
                 <span class="dash-kpi-meta">Statistics for this group only</span>
             </article>
             <?php endif; ?>
             <article class="dash-kpi">
-                <span class="dash-kpi-label">Joined <?php echo $year; ?></span>
+                <span class="dash-kpi-label"><?php echo ks_icon('user-plus', 'ks-icon', 14); ?> Joined <?php echo $year; ?></span>
                 <strong class="dash-kpi-value"><?php echo $stats['joined_year']; ?></strong>
                 <span class="dash-kpi-meta">New this calendar year</span>
             </article>
             <article class="dash-kpi">
-                <span class="dash-kpi-label">Programme depth</span>
+                <span class="dash-kpi-label"><?php echo ks_icon('award', 'ks-icon', 14); ?> Programme depth</span>
                 <strong class="dash-kpi-value"><?php echo $stats['awards'] + $stats['profs']; ?></strong>
                 <span class="dash-kpi-meta"><?php echo $stats['awards']; ?> awards · <?php echo $stats['profs']; ?> badges</span>
             </article>
@@ -466,7 +466,7 @@ $nowLabel = date('l, d M Y · H:i');
 
     <section class="dash-zone">
         <div class="dash-zone-head">
-            <h2>Analytics</h2>
+            <h2><?php echo ks_icon('chart-column', 'ks-icon', 18); ?> Analytics</h2>
             <p>Trends, distribution, and programme volume</p>
         </div>
         <div class="dash-grid">

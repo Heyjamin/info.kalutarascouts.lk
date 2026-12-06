@@ -80,7 +80,7 @@ $events = fetch_events($conn);
 <div class="container my-4">
     <div class="ks-page-head">
         <div>
-            <h2>District events</h2>
+            <h2><?php echo ks_icon('calendar-days', 'ks-icon', 20); ?> District events</h2>
             <p class="lede"><?php echo $canManageEvents ? 'Create camps and activities, then open Attendance to add scouts. Participation appears on each scout’s profile.' : 'Open an event and mark attendance for the scouts of your own group and section.'; ?></p>
         </div>
     </div>
@@ -90,7 +90,7 @@ $events = fetch_events($conn);
     <form method="post" class="ks-sheet">
         <?php echo csrf_field(); ?>
         <input type="hidden" name="id" value="<?php echo (int) $form['id']; ?>">
-        <h3 style="margin-top:0;"><?php echo $form['id'] ? 'Update event' : 'Add event'; ?></h3>
+        <h3 style="margin-top:0;"><?php echo ks_icon($form['id'] ? 'pen-line' : 'calendar-plus', 'ks-icon', 18); ?> <?php echo $form['id'] ? 'Update event' : 'Add event'; ?></h3>
         <div class="row g-3">
             <div class="col-md-6">
                 <label class="form-label">Event name *</label>
