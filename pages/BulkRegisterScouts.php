@@ -15,6 +15,7 @@ $membershipAwards = scout_bulk_membership_awards($conn);
 $awardIdMethod = $_SERVER['REQUEST_METHOD'] === 'POST' ? 'POST' : 'GET';
 $awardId = request_int('membership_award_id', 0, $awardIdMethod);
 $examinerId = request_int('examiner_id', 0, $awardIdMethod);
+$enforceRegRule = $_SERVER['REQUEST_METHOD'] === 'POST' ? !empty($_POST['enable_reg_rule']) : true;
 
 $allExaminers = fetch_registered_examiners($conn, true);
 $examinerOptions = $awardId > 0 ? fetch_examiners_for_award($conn, $awardId) : [];
@@ -155,7 +156,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                         $groups,
                         $awardId,
                         $examinerId,
-                        $origName
+                        $origName,
+                        $enforceRegRule
                     );
                     if (empty($import['ok'])) {
                         $error = $import['error'] ?? 'Import failed.';
@@ -283,6 +285,13 @@ $activeBatchId = is_array($summary) ? (int) ($summary['batch_id'] ?? 0) : 0;
                 <label class="form-label" for="csv_file">CSV file *</label>
                 <input class="form-control" type="file" name="csv_file" id="csv_file" accept=".csv,text/csv" required>
                 <p class="hint mb-0 mt-1">Max 2 MB · max 1000 rows · UTF-8 CSV recommended.</p>
+            </div>
+            <div class="col-md-12">
+                <div class="form-check">
+                    <input class="form-check-input" type="checkbox" name="enable_reg_rule" id="enable_reg_rule" value="1" <?php echo $enforceRegRule ? 'checked' : ''; ?>>
+                    <label class="form-check-label" for="enable_reg_rule">Enable Register number rule</label>
+                </div>
+                <p class="hint mb-0 mt-1">When unticked, provided register numbers skip format checks and only check uniqueness.</p>
             </div>
         </div>
         <button class="btn btn-primary mt-3" type="submit" <?php echo $membershipAwards ? '' : 'disabled'; ?>>

@@ -4,8 +4,8 @@
 **Host:** `info.kalutarascouts.lk`  
 **Organization:** Kalutara District Scout Association  
 **Document status:** Spec-ready (implementation current)  
-**Version:** 1.9  
-**Date:** 6 December 2026  
+**Version:** 1.10  
+**Date:** 9 December 2026  
 
 This document describes what the Scout Data Portal must do. The companion build contract is `docs/spec.md`. Day-to-day operator instructions are in `docs/USER_GUIDE.md`. Schema updates for youth data are applied manually with `sql/kalutar1_info.sql`. The Warrant DB shape used for read-only binds is documented in `sql/Leaders_schema.sql` (reference copy of `kalutar1_wdb`). The live Scout Leaders / Warrant application on `adm.kalutarascouts.lk` (`kalutar1_wdb`, files in `public_html/adm.kalutarascouts.lk`) is a **read-only bind** for this product. The only exception is the warrant photo write-back in FR-47, which needs an owner decision (see §5.11).
 
@@ -44,7 +44,7 @@ Leader warrants, adult training, Scout Group master data, and district staff acc
 - Short safety notes only (blood group, allergies note) — not a medical record system.
 - Section progression history; district/group events and attendance (optional camping nights).
 - Activity / audit log for critical youth-data actions; portal login log for staff/scout sign-ins.
-- CSV roster import/export and an analytics dashboard (section KPIs with logos under `img/{Supipi|Singithi|Cub|Scout|Rover}/`, charts, membership calendar with Joins / Awards / Badges flags).
+- CSV roster import/export (including bulk scout register with Membership Badge) and an analytics dashboard (section KPIs with logos under `img/{Supipi|Singithi|Cub|Scout|Rover}/`, charts, membership calendar with Joins / Awards / Badges flags).
 - District **Finance** (FR-73–FR-79): census fees/collection/NHQ; invoices (incl. Other deposits); cash & bank (deposit, draw, charge, interest); staff credit notes; dual-control payment vouchers with `pay_from` cash (default) or bank; bank recon; FY reports. Schema via `ensure_finance_schema()`.
 - Appearance: Kalutara District purple/gold branding (`Fraunces` / `DM Sans`).
 - Youth SQL schema updates run manually against `kalutar1_info` only (`sql/kalutar1_info.sql`). Census/finance tables are created by the application. The application does not create or alter `kalutar1_wdb` schema. The single data write to `kalutar1_wdb` is the photo write-back in FR-47 (exception).
@@ -151,6 +151,7 @@ The WDB role sets whether district-level staff can write. What a person can see,
 ### 5.3 Scout membership register
 
 - **FR-13.** An operator or administrator can register a new scout with at least: first name, last name, gender, section, Scout group (from WDB), serial, and registered year. The portal builds the registration number from those parts.
+- **FR-13a.** On single register and update, the scout’s DOB is checked against the section age band on the **join date** (or today if join date is blank). Under/over age is refused with a short message of the form `Under Age: YY Y : MM M : DD D` or `Over Age: …`.
 - **FR-14.** Registration number is unique within `kalutar1_info.scout`. New numbers must match `District/Group/Serial/Year/SectionCode/Gender` (e.g. `14/129/3042/2026/SI/M`). Section codes are SU, SI, CU, SC, RO; gender is M or F.
 - **FR-14a.** Youth sections offered are only Supipi, Singithi, Cub, Scout, and Rover (Supipi included).
 - **FR-15.** Choosing a Scout group stores `wdb_group_id`, uses the group’s numeric district registration number in the reg string, and refreshes the denormalized `sc_Group` display name from WDB.
@@ -167,7 +168,7 @@ The WDB role sets whether district-level staff can write. What a person can see,
 - **FR-22.** An administrator maintains award and proficiency catalogues (name, description, image path, section, sort order, active flag). Catalogue entries are retired (inactive), not physically deleted, when still referenced.
 - **FR-22a.** The Award catalogue, Proficiencies, Badge examiners, and Events tables offer an opt-in keyword search box. Matching is done in the browser on the rows shown on that page.
 - **FR-22b.** The Badge examiners card does not show a “sourced from” note.
-- **FR-23.** The Badge Secretary, or an operator or administrator at district level, assigns an award or proficiency to a scout with completion date and a **registered badge examiner**. Scouts and scout leaders can never assign or edit them; awards and proficiencies reach a scout only through an examiner linked to that badge (FR-25c). age-at-completion is computed from date of birth as `Y Years M Months D Days` (correct spelling of Months). Examiner id/name/position/warrant are stored on the earned row when schema columns exist.
+- **FR-23.** The Badge Secretary, or an operator or administrator at district level, assigns an award or proficiency to a scout with completion date and a **registered badge examiner**. Scouts and scout leaders can never assign or edit them; awards and proficiencies reach a scout only through an examiner linked to that badge (FR-25c). Age-at-completion is computed from date of birth as `Y Years M Months D Days` (correct spelling of Months). Catalogue min/max ages are enforced on the **completion (passed) date**, not the join date; under/over age uses the short form in FR-13a. Examiner id/name/position/warrant are stored on the earned row when schema columns exist.
 - **FR-24.** Scout report shows awards and proficiencies in date order in tables only (badge image, name, passed date, age, examiner). No award/proficiency summary cards. The scout passport bust photo (when stored) appears in the identity header on screen and in print/PDF.
 - **FR-23a.** Each award in a section has a pathway step (`sort_order`). Step 0 means the award is off the pathway and has no sequence check. Administrators set the step and the Minimum Service Period (months) on the award catalogue.
 - **FR-23b.** For a scout on the pathway, the next pathway award may be assigned only when every earlier active step in that section is already held, in order. Steps cannot be skipped.
@@ -202,7 +203,9 @@ The WDB role sets whether district-level staff can write. What a person can see,
 - **FR-30b.** The dashboard is shown to district-level staff (all data) and scout leaders. A leader’s dashboard, KPIs, charts, recent lists, notifications, and calendar cover their own scout group only (all its sections). It omits the district group count and the recent sign-in list. The Badge Secretary goes to the scout records instead of the dashboard.
 - **FR-30a.** The membership calendar normalizes event dates to `YYYY-MM-DD`, supports month/year pickers, and flags days with **Joins** (scout join dates), **Awards** (`scoutaward.CompleteDate`), and **Badges** (`scoutprof.CompleteDate`) using distinct legend colours.
 - **FR-31.** Operator or administrator can export a roster CSV of filtered scouts (and table exports where the UI offers CSV/PDF).
-- **FR-32.** Administrator (or operator if permitted) can import a CSV roster; each run is recorded in `scout_import_batch` with success/error counts.
+- **FR-32.** Staff with scout-manage permission can bulk-register scouts from a CSV on `BulkRegisterScouts.php`. Each file is one section only. The operator selects one Membership Badge (active catalogue awards whose name contains “Membership”) and one examiner for the whole file. Each valid row creates the scout and that membership award; invalid rows are skipped. Each run is recorded in `scout_import_batch` (filename, uploader, row/success/error counts, status, section, optional `result_json`).
+- **FR-32a.** On bulk register, section age band and Membership Badge catalogue min/max ages are checked on **`date_passed_membership_badge`**, not join date. Refusal messages use the short under/over age form in FR-13a.
+- **FR-32b.** After upload, staff can view a paginated result table for the batch and download a result CSV (input columns plus membership award, status, and error). **Upload history** lists recent batches with View (reload result) and CSV download when `result_json` is stored.
 - **FR-33.** Age-band alerts flag scouts whose age is outside or near the limits of their current section.
 
 ### 5.7 PIN administration
@@ -321,7 +324,7 @@ The Warrant site is at `public_html/adm.kalutarascouts.lk`, a sibling of this po
 | `kalutar1_info.badge_examiner` / `badge_examiner_award` / `badge_examiner_proficiency` | Local examiner registry (`examiner_type` internal or external, `nic` for external); many-to-many links to awards (internal only) and proficiency badges |
 | `kalutar1_info.sc_award.sort_order` / `min_service_months` / `is_active` | Award pathway step (0 = off pathway), Minimum Service Period, active flag |
 | `kalutar1_info` parent id columns | `section_id`, `wdb_group_id`, `award_id`, `proficiency_id` beside existing names (no foreign keys) |
-| `kalutar1_info.scout_import_batch` | Import runs |
+| `kalutar1_info.scout_import_batch` | Bulk register runs (counts, section, `result_json` row results) |
 | `kalutar1_info.info_settings` | Portal settings (census year, FY, bank/NHQ display, PIN policy) |
 | `kalutar1_info` finance / census tables | Fees, invoices, ledger (`cash_on_hand`/`bank`/`due_to_nhq`/`due_to_creditors`), bank transfers (incl. charge/interest), credit notes, withdrawals (`pay_from`), payment vouchers, FY, recon, capabilities, audit — created by `ensure_finance_schema()` |
 | `kalutar1_wdb.*` | Staff auth + groups + leader/warrant context (read; see `sql/Leaders_schema.sql`). Photo write-back to `leaders.photo_path` only (FR-47) |
@@ -362,6 +365,7 @@ Obsolete local tables (`users`, `sc_master`, `sc_grouplist`, leader qualificatio
 6. Staff can issue a PIN; the scout can sign in with reg. no + PIN and see only their own report.
 7. Guardians, consent flags, and lifecycle status are editable; archived scouts remain searchable under filters.
 8. Activity log records PIN issue, examiner register, and scout create/update; dashboard calendar flags joins/awards/badges correctly.
+8a. Bulk CSV register creates scouts and Membership Badge awards; age is checked on the badge passed date; history can reopen or re-download a batch result (FR-32–FR-32b).
 9. Running `sql/kalutar1_info.sql` does not alter `kalutar1_wdb`; `SHOW TABLES` in `kalutar1_info` no longer shows `users` / `sc_master` / `sc_grouplist`.
 10. UI uses Kalutara District purple/gold branding so both district tools read as one product family.
 11. Award pathway: a scout cannot receive a pathway award out of order or before the Minimum Service Period of the previous step; inactive awards are ignored; reactivation is refused on a step clash (FR-23a–FR-23e).
@@ -402,6 +406,7 @@ The Scout Data Portal is the district **youth membership and district finance** 
 
 | Version | Date | Changes |
 | --- | --- | --- |
+| 1.10 | 9 December 2026 | Bulk scout CSV register (FR-32–FR-32b): Membership Badge + examiner, age on badge passed date, short under/over age messages, result storage/history; FR-13a single-register join-date age; assign award age on passed date (FR-23) |
 | 1.0 | Initial | Dual-database portal, WDB staff sign-in, youth register, awards, proficiencies, examiners, reports, PIN access |
 | 1.1 | 1 December 2026 | Keyword search; award pathway configuration and enforcement; Minimum Service Period; inactive awards; many-to-many examiner links; examiner form layout; warrant photo display; System integrity build |
 | 1.2 | 3 December 2026 | Uppercase names and addresses (FR-15a); warrant images from the Warrant site folders on this server (FR-45–FR-50); staff profile picture in the mast (FR-40a); integrity default address `TO BE CONFIRMED`; FR-47 photo write-back flagged as an owner decision; Warrant site references changed to `adm.kalutarascouts.lk`; Microsoft 365 staff picture by email via Microsoft Graph (FR-45a) |

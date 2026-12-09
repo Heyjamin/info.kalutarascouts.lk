@@ -115,29 +115,32 @@ Sections: **Supipi (SU), Singithi (SI), Cub (CU), Scout (SC), Rover (RO)**.
 **Path:** `/pages/CreateScout.php`
 
 1. Enter names (saved **UPPERCASE**), gender, **date of birth**, section, Scout group (from Warrant DB).  
-2. DOB is checked against the section age band on the join date (under/over age is refused).  
+2. DOB is checked against the section age band on the **join date** (or today if join date is blank). Under/over age is refused with a short message such as `Under Age: 04 Y : 01 M : 30 D`.  
 3. Confirm serial and registered year; the portal builds the register number.  
 4. Complete address, contacts, consent, and safety notes as required.  
-5. Save. The scout appears in Scout records.
+5. Save. The scout appears in Scout records.  
+6. For many youth at once with Membership Badge, use **Bulk register** instead.
 
 ### Bulk register scouts (CSV)
 
 **Path:** `/pages/BulkRegisterScouts.php` (also **Bulk upload** on Register scout / Scout records)
 
-1. Download the CSV template.  
-2. Fill rows for **one section only** (e.g. all Singithi). Use `firstname` + `lastname`, or a single `name` column (system splits before/after the last space).  
-3. Leave `reg_no` blank to auto-generate, or supply a valid register number.  
-4. On the upload page, choose the **Membership Badge** (awards with “Membership” in the name) and one **examiner** for the whole file.  
-5. Upload. Valid rows create the scout and membership award; bad rows are skipped with an error in the **result CSV**. Section and Membership Badge age bands are checked on **date_passed_membership_badge** (not join date).  
-6. Download the result CSV for assigned register numbers and errors.  
+1. Download the CSV template (UTF-8, max 2 MB / 1000 rows).  
+2. Fill rows for **one section only** (e.g. all Singithi). Use `firstname` + `lastname`, or a single `name` column (the system splits before/after the last space).  
+3. Required columns include `gender`, `DOB`, `date_of_joined`, `date_passed_membership_badge`, `section`, and `scout_group`. Leave `reg_no` blank to auto-generate, or supply a valid register number.  
+4. On the upload page, choose the **Membership Badge** (active awards whose name contains “Membership”) and one **examiner** for the whole file.  
+5. Upload. Valid rows create the scout **and** the Membership Badge award; bad rows are skipped.  
+6. **Age checks** (section band and award catalogue min/max) use **`date_passed_membership_badge`**, not join date. Skip messages are short, e.g. `Under Age: 04 Y : 01 M : 30 D` / `Over Age: …`.  
+7. After upload, open the **Upload result** table (paginated, horizontally scrollable) or **Download result CSV** for register numbers and row errors.  
+8. **Upload history** lists past batches. Use **View** to reopen a batch result, or **CSV** to download that batch’s result file again. Row details are stored on the batch (`scout_import_batch`); older runs without stored rows show “No CSV”.
 
-Assign award / proficiency also refuses under/over age using the catalogue min/max ages on the passed date.
+Assign award / proficiency also refuses under/over age using the catalogue min/max ages on the **completion (passed) date**, with the same short under/over age wording.
 
 ### Update scout
 
 **Path:** `/pages/UpdateScout.php` (from the scout list/profile)
 
-Correct details, guardians, consent, lifecycle, and notes. Names and addresses display and save in uppercase. Empty address default used by integrity is `TO BE CONFIRMED`.
+Correct details, guardians, consent, lifecycle, and notes. Names and addresses display and save in uppercase. Empty address default used by integrity is `TO BE CONFIRMED`. Changing section re-checks the section age band on the **join date** (same short under/over age messages as single register).
 
 ### Issue / reset PIN
 
@@ -168,8 +171,9 @@ Maintain proficiency badges; link examiners as needed.
 1. Select the scout (scoped by your access).
 2. Choose award or proficiency.
 3. Choose a **registered badge examiner** (required).
-4. Enter completion date; age text is calculated.
-5. Save. Pathway rules block out-of-order awards and early service periods.
+4. Enter completion (passed) date; age-at-completion text is calculated from DOB on that date.
+5. Catalogue min/max ages are enforced on the **passed date** (not join date). Under/over age is refused with a short message such as `Under Age: 04 Y : 01 M : 30 D`.
+6. Save. Pathway rules block out-of-order awards and early service periods.
 
 ### Edit progress
 
@@ -488,6 +492,7 @@ Across Finance forms:
 | Dashboard | `/` |
 | Scout records | `/pages/Scout.php` |
 | Register scout | `/pages/CreateScout.php` |
+| Bulk register scouts | `/pages/BulkRegisterScouts.php` |
 | Awards / Proficiencies | `/pages/Awards.php` · `/pages/Proficiencies.php` |
 | Assign award / badge | `/pages/AssignAward.php` |
 | Badge examiners | `/pages/BadgeExaminers.php` |
@@ -522,6 +527,7 @@ Across Finance forms:
 
 | Version | Date | Changes |
 | --- | --- | --- |
+| 1.3 | 9 December 2026 | Bulk register: Membership Badge + examiner, age on `date_passed_membership_badge`, short under/over age messages, result table + upload history with view/CSV download; assign award age on passed date |
 | 1.2 | 6 December 2026 | Full current app: voucher `pay_from` cash (default) or bank; bank charges/interest; Other deposits + Is Staff?; dual control authoriser ≠ DC; section KPI logos; credit-note print amounts |
 | 1.1 | 6 December 2026 | Cash vs bank (deposit/draw); payments from cash on hand; staff credit notes and settle-staff-credit vouchers; Due to creditors on hub |
 | 1.0 | 5 December 2026 | First full user guide covering youth, programme, access, integrity, and finance modules |

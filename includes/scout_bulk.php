@@ -482,7 +482,8 @@ function scout_bulk_process_row(
     string $fileSectionCode,
     string $district,
     int &$nextSerial,
-    array &$usedRegs
+    array &$usedRegs,
+    bool $enforceRegRule = true
 ): array {
     $selectedAwardName = trim((string) ($award['sca_Name'] ?? ''));
     $out = [
@@ -595,37 +596,42 @@ function scout_bulk_process_row(
     $providedReg = trim((string) ($row['reg_no'] ?? ''));
     $builtReg = '';
     if ($providedReg !== '') {
-        $regErr = null;
-        if (!validate_scout_reg_no($providedReg, $regErr)) {
-            $out['error_message'] = $regErr ?? 'Register number format is invalid.';
-            return $out;
+        if ($enforceRegRule) {
+            $regErr = null;
+            if (!validate_scout_reg_no($providedReg, $regErr)) {
+                $out['error_message'] = $regErr ?? 'Register number format is invalid.';
+                return $out;
+            }
+            $parts = parse_scout_reg_no($providedReg);
+            if (!$parts) {
+                $out['error_message'] = 'Register number format is invalid.';
+                return $out;
+            }
+            if (strtoupper((string) $parts['section_code']) !== strtoupper($fileSectionCode)) {
+                $out['error_message'] = 'Register number section code does not match this file’s section (' . $fileSectionCode . ').';
+                return $out;
+            }
+            if (strtoupper((string) $parts['gender_code']) !== $genderCode) {
+                $out['error_message'] = 'Register number gender code does not match the gender column.';
+                return $out;
+            }
+            if ((string) $parts['group'] !== $groupNo) {
+                $out['error_message'] = 'Register number group segment (' . $parts['group'] . ') does not match scout group number ' . $groupNo . '.';
+                return $out;
+            }
+            // Normalize casing via rebuild
+            $builtReg = build_scout_reg_no(
+                (string) $parts['district'],
+                (string) $parts['group'],
+                (string) $parts['serial'],
+                (string) $parts['year'],
+                (string) $parts['section_code'],
+                (string) $parts['gender_code']
+            );
+        } else {
+            // Rule disabled: keep provided register number as-is; uniqueness is still checked below.
+            $builtReg = $providedReg;
         }
-        $parts = parse_scout_reg_no($providedReg);
-        if (!$parts) {
-            $out['error_message'] = 'Register number format is invalid.';
-            return $out;
-        }
-        if (strtoupper((string) $parts['section_code']) !== strtoupper($fileSectionCode)) {
-            $out['error_message'] = 'Register number section code does not match this file’s section (' . $fileSectionCode . ').';
-            return $out;
-        }
-        if (strtoupper((string) $parts['gender_code']) !== $genderCode) {
-            $out['error_message'] = 'Register number gender code does not match the gender column.';
-            return $out;
-        }
-        if ((string) $parts['group'] !== $groupNo) {
-            $out['error_message'] = 'Register number group segment (' . $parts['group'] . ') does not match scout group number ' . $groupNo . '.';
-            return $out;
-        }
-        // Normalize casing via rebuild
-        $builtReg = build_scout_reg_no(
-            (string) $parts['district'],
-            (string) $parts['group'],
-            (string) $parts['serial'],
-            (string) $parts['year'],
-            (string) $parts['section_code'],
-            (string) $parts['gender_code']
-        );
     } else {
         $year = (int) substr($join, 0, 4);
         if ($year < 1990 || $year > ((int) date('Y') + 1)) {
@@ -832,7 +838,8 @@ function scout_bulk_import(
     array $groups,
     int $awardId,
     int $examinerId,
-    string $filename = 'upload.csv'
+    string $filename = 'upload.csv',
+    bool $enforceRegRule = true
 ): array {
     ensure_scout_import_batch_table($conn);
     ensure_programme_schema($conn);
@@ -924,7 +931,8 @@ function scout_bulk_import(
             $fileSectionCode,
             $district,
             $nextSerial,
-            $usedRegs
+            $usedRegs,
+            $enforceRegRule
         );
         $results[] = $result;
         if (($result['status'] ?? '') === 'ok') {

@@ -10,7 +10,7 @@
 This portal **manages Scout (student) profiles and programme records**.  
 Leader registration, warrants, and Scout Group master data are owned by the Warrant DB app (`adm.kalutarascouts.lk`) on the same server. This portal **reads** that schema (see `sql/Leaders_schema.sql`) for staff auth, group pickers, and badge-examiner import.
 
-**Doc version:** 1.9 · **Updated:** 6 December 2026  
+**Doc version:** 1.10 · **Updated:** 9 December 2026  
 
 **Operator guide:** [`docs/USER_GUIDE.md`](USER_GUIDE.md) (all modules). **Requirements:** [`docs/SRS.md`](SRS.md). **Finance design:** [`docs/census-finance-module-plan.md`](census-finance-module-plan.md).
 
@@ -109,7 +109,7 @@ It **only** alters `kalutar1_info`. It does **not** modify `kalutar1_wdb`.
 | `scout_activity_log` | Audit trail (create/edit/PIN/award actions) |
 | `scout_event` | Camps, hikes, courses, ceremonies |
 | `scout_attendance` | Event attendance + optional camping nights |
-| `scout_import_batch` | CSV roster import batches |
+| `scout_import_batch` | Bulk scout CSV register batches (`filename`, `uploaded_by`, counts, `status`, `section_name`, `result_json`, timestamps) |
 | `info_settings` | Portal settings (census year, PIN policy, finance display) |
 | `census_fee` / `census_fee_history` | Scout & leader census fees per year |
 | `census_collection_period` | Open / finished census collection per year |
@@ -353,7 +353,8 @@ Research inputs: SLSA Youth Programme 2021 (sections + progressive awards), Scou
 | Feature | Description |
 |---------|-------------|
 | Staff sign-in | WDB username/password |
-| Scout register / edit / list | CRUD on `kalutar1_info.scout` |
+| Scout register / edit / list | CRUD on `kalutar1_info.scout`; single register/update checks section age on **join date** (short under/over age messages) |
+| Bulk register scouts | `pages/BulkRegisterScouts.php` + `includes/scout_bulk.php`: one-section CSV; Membership Badge + examiner; creates scout + award; section/award age on **`date_passed_membership_badge`**; `scout_import_batch` history with view/CSV download |
 | Archive / lifecycle | Mark inactive, transferred, aged_out, left — **no hard delete** of history |
 | Group picker | **Read** active rows from `kalutar1_wdb.scout_groups` |
 | Section picker | Local `scoutsection` (SLSA youth ages) |
@@ -365,7 +366,7 @@ Research inputs: SLSA Youth Programme 2021 (sections + progressive awards), Scou
 | Award pathway | Administrator sets each award’s pathway step per scout section (`sort_order`, 0 = off pathway) and its Minimum Service Period in months; see §9.4 |
 | System integrity | Administrator-only page that fills blank values from data the portal already holds; see §9.5 |
 | Keyword search | Opt-in search box on Award catalogue, Proficiencies, Badge examiners, and Events tables (`data-ks-search="1"`) |
-| Assign award / proficiency | Insert earned rows with required examiner eligible for that badge only; age string `Y Years M Months D Days` |
+| Assign award / proficiency | Insert earned rows with required examiner eligible for that badge only; age string `Y Years M Months D Days`; catalogue min/max ages enforced on **completion (passed) date** (short under/over age messages) |
 | Examiner eligibility picker | Replaces the checkbox container on Badge examiners, Award catalogue and Proficiencies. `render_examiner_eligibility_checklist()` outputs a search box, a hidden candidate list, and a “Currently allowed” list (`js/portal-picker.js`, CSS `.ks-picker*` in `css/admin.css`). The form still posts `award_ids[]`, `proficiency_ids[]` or `examiner_ids[]`. Administrators get **Remove**; others see saved items locked, and `examiner_links_merge_locked()` keeps stored links on the server when a non-administrator saves |
 | Progress log | `pages/ProgressLog.php` (Badge Secretary and district level): award and proficiency add / edit / remove entries from `scout_activity_log` with scout, details (previous passed date and examiner on a change), actor and `meta_json.acting_as`. `log_scout_activity()` adds `acting_as` (access level) and `sign_in` (`account` or `nic`) to every staff entry |
 | Staff access page | Point-form description of each role, per-account table and override form (`pages/StaffAccess.php`); no explanatory paragraph |
@@ -386,7 +387,7 @@ Research inputs: SLSA Youth Programme 2021 (sections + progressive awards), Scou
 | **SLSA progressive awards alignment** | Membership → Scout Award → CCA → PMSA → PSA (+ Cub stars) | `sc_award` flags |
 | **Events + attendance + camp nights** | Programme delivery; supports camping-night award rules | `scout_event`, `scout_attendance` |
 | **Activity / audit log** | Accountability for youth data changes | `scout_activity_log` |
-| **CSV roster import / export** | Census & bulk group updates; data quality | `scout_import_batch` + export UI |
+| **CSV roster import / export** | Bulk scout register (Membership Badge) + roster/table CSV/PDF export | `scout_import_batch` (+ `result_json`) · `BulkRegisterScouts.php` · table export UI |
 | **Analytics dashboard** | Section KPIs with logos from `img/{Supipi\|Singithi\|Cub\|Scout\|Rover}/android-chrome-192x192.png` (Progress link → filtered Scout roster), Chart.js trends/distribution, activity feeds, membership calendar (Joins / Awards / Badges) | Queries on `scout`, `scoutaward`, `scoutprof`, logs + WDB group count |
 | **District finance** | Census fees/collection/NHQ; invoices (incl. Other deposits + Is Staff?); cash & bank (deposit/draw/charge/interest); credit notes; dual-control vouchers with `pay_from` cash\|bank; recon; FY reports | Tables created by `ensure_finance_schema()` — see `docs/census-finance-module-plan.md` |
 | **Badge examiner registry** | Every award/badge pass names a Scout Leader or District Officer | `badge_examiner` (+ WDB read map) |
@@ -480,7 +481,7 @@ Scout nav: Profile / Report only + Sign out.
 3. Section history on promote/transfer.  
 4. Events + attendance (camping nights).  
 5. Audit log writes on create/update/PIN/award/examiner.  
-6. Analytics dashboard (charts + membership calendar) + CSV import/export.  
+6. Analytics dashboard (charts + membership calendar) + CSV import/export (bulk scout register with Membership Badge, batch history).  
 7. Age-band alerts near section limits.  
 8. Badge examiner registry bound to `sql/Leaders_schema.sql` read path; required examiner on award/proficiency assign.
 
@@ -646,6 +647,7 @@ The Scout Data Portal is the **youth scout membership system**:
 
 | Version | Date | Changes |
 |---------|------|---------|
+| 1.10 | 9 December 2026 | Bulk scout CSV register (`BulkRegisterScouts.php`, `scout_bulk.php`): Membership Badge + examiner, age on badge passed date, short under/over age messages, batch history/`result_json`; assign award age on passed date |
 | 1.0 | Initial | Dual-DB portal, staff auth against WDB, scout records, awards, proficiencies, report, PIN access |
 | 1.1 | 1 December 2026 | Keyword search; award pathway configuration and enforcement; Minimum Service Period; inactive awards; many-to-many examiner links; examiner form layout; warrant photo display and upload; System integrity build; parent id columns |
 | 1.2 | 3 December 2026 | Uppercase names and addresses (forms save uppercase, existing rows display uppercase); integrity default address `TO BE CONFIRMED`; warrant images served from `storage/leader-photos`, `storage/profiles`, `storage/groups` on this server; staff profile picture in the header; `pages/WdbPhoto.php`; Companion site references changed to `adm.kalutarascouts.lk`; Microsoft 365 staff profile picture by email through Microsoft Graph with an application certificate (`includes/msgraph.php`, `pages/AdminPhoto.php`) |

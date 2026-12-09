@@ -544,7 +544,7 @@ CREATE TABLE IF NOT EXISTS `scout_attendance` (
     ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
--- CSV / bulk import batches (roster quality & census)
+-- CSV bulk scout register batches (Membership Badge upload + result history)
 CREATE TABLE IF NOT EXISTS `scout_import_batch` (
   `id` INT UNSIGNED NOT NULL AUTO_INCREMENT,
   `filename` VARCHAR(255) NOT NULL,
@@ -554,6 +554,8 @@ CREATE TABLE IF NOT EXISTS `scout_import_batch` (
   `error_count` INT UNSIGNED NOT NULL DEFAULT 0,
   `status` ENUM('pending','completed','failed') NOT NULL DEFAULT 'pending',
   `error_log` TEXT NULL,
+  `section_name` VARCHAR(50) NULL DEFAULT NULL,
+  `result_json` LONGTEXT NULL,
   `created_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
   `completed_at` DATETIME NULL DEFAULT NULL,
   PRIMARY KEY (`id`)
