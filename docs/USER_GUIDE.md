@@ -127,7 +127,7 @@ Sections: **Supipi (SU), Singithi (SI), Cub (CU), Scout (SC), Rover (RO)**.
 
 1. Download the CSV template (UTF-8, max 2 MB / 1000 rows).  
 2. Fill rows for **one section only** (e.g. all Singithi). Use `firstname` + `lastname`, or a single `name` column (the system splits before/after the last space).  
-3. Required columns include `gender`, `DOB`, `date_of_joined`, `date_passed_membership_badge`, `section`, and `scout_group`. Leave `reg_no` blank to auto-generate, or supply a valid register number.  
+3. Required columns include `gender`, `DOB`, `date_of_joined`, `date_passed_membership_badge`, `section`, and `scout_group`. Leave `reg_no` blank to auto-generate, or supply a valid register number. Use **Enable Register number rule** (checked by default) to enforce the standard format; untick it to skip format checks for provided `reg_no` values and check uniqueness only.  
 4. On the upload page, choose the **Membership Badge** (active awards whose name contains “Membership”) and one **examiner** for the whole file.  
 5. Upload. Valid rows create the scout **and** the Membership Badge award; bad rows are skipped.  
 6. **Age checks** (section band and award catalogue min/max) use **`date_passed_membership_badge`**, not join date. Skip messages are short, e.g. `Under Age: 04 Y : 01 M : 30 D` / `Over Age: …`.  
@@ -189,9 +189,11 @@ Badge Secretary (and Admin) can correct or remove recorded awards/proficiencies.
 
 | Type | How to register |
 | --- | --- |
-| From Warrant DB | Search eligible Scout Leaders / district posts and copy into the local examiner registry |
-| External | Manual name, NIC, address, contact, email, photo; link to proficiency badges only |
+| Internal (Warrant DB) | Use **Register** on the **Eligible from leaders database** table (copies name, NIC, position, warrant, group, school, contacts, and photo) |
+| External | Use **Register external examiner** (name, NIC, address, contact, email, photo); links to proficiency badges only |
 
+- **Internal examiners:** opening **Details** automatically resyncs personal details from the Warrant registry by NIC. Personal details are read-only; only **Awards** and **Proficiency badges** can be added or removed.
+- **External examiners:** personal details can be edited, and an external examiner can be switched to **Internal** (typing NIC and pressing Enter/Tab or moving to another field auto-syncs matching Warrant registry fields and locks non-empty values as read-only; empty fields stay editable).
 - Examiners link **many-to-many** to awards and/or proficiencies.  
 - Removing a linked examiner from an award/badge list is **administrator-only**.  
 - External examiners appear on Assign proficiency for linked badges, not on Assign award.
@@ -527,6 +529,7 @@ Across Finance forms:
 
 | Version | Date | Changes |
 | --- | --- | --- |
+| 1.4 | 9 December 2026 | Bulk register: optional Enable Register number rule toggle; Badge examiners: internal auto-resync by NIC & read-only personal details, external→internal NIC auto-sync from Warrant DB; sidebar Leaders & warrants link to `/sign-in` |
 | 1.3 | 9 December 2026 | Bulk register: Membership Badge + examiner, age on `date_passed_membership_badge`, short under/over age messages, result table + upload history with view/CSV download; assign award age on passed date |
 | 1.2 | 6 December 2026 | Full current app: voucher `pay_from` cash (default) or bank; bank charges/interest; Other deposits + Is Staff?; dual control authoriser ≠ DC; section KPI logos; credit-note print amounts |
 | 1.1 | 6 December 2026 | Cash vs bank (deposit/draw); payments from cash on hand; staff credit notes and settle-staff-credit vouchers; Due to creditors on hub |

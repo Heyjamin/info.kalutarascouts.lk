@@ -159,9 +159,25 @@ function census_nhq_remitted(mysqli $conn, int $year): float
     return (float) $amt;
 }
 
+function census_nhq_opening(mysqli $conn, int $year): float
+{
+    $amt = 0.0;
+    $label = (string) $year;
+    $s = @$conn->prepare('SELECT COALESCE(SUM(opening_due_to_nhq), 0) FROM finance_fy WHERE fy_label = ? OR YEAR(start_date) = ?');
+    if ($s) {
+        $s->bind_param('si', $label, $year);
+        if ($s->execute()) {
+            $s->bind_result($amt);
+            $s->fetch();
+        }
+        $s->close();
+    }
+    return (float) $amt;
+}
+
 function census_nhq_outstanding(mysqli $conn, int $year): float
 {
-    return max(0.0, census_nhq_collected($conn, $year) - census_nhq_remitted($conn, $year));
+    return max(0.0, census_nhq_opening($conn, $year) + census_nhq_collected($conn, $year) - census_nhq_remitted($conn, $year));
 }
 
 function census_resolve_scout(mysqli $conn, string $reg): ?array

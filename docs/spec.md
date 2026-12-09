@@ -10,7 +10,7 @@
 This portal **manages Scout (student) profiles and programme records**.  
 Leader registration, warrants, and Scout Group master data are owned by the Warrant DB app (`adm.kalutarascouts.lk`) on the same server. This portal **reads** that schema (see `sql/Leaders_schema.sql`) for staff auth, group pickers, and badge-examiner import.
 
-**Doc version:** 1.10 · **Updated:** 9 December 2026  
+**Doc version:** 1.11 · **Updated:** 9 December 2026  
 
 **Operator guide:** [`docs/USER_GUIDE.md`](USER_GUIDE.md) (all modules). **Requirements:** [`docs/SRS.md`](SRS.md). **Finance design:** [`docs/census-finance-module-plan.md`](census-finance-module-plan.md).
 
@@ -373,7 +373,7 @@ Research inputs: SLSA Youth Programme 2021 (sections + progressive awards), Scou
 | Edit / remove earned progress | `pages/EditProgress.php` (Badge Secretary and district writers): change passed date and examiner (only those allowed for the badge) or remove the record; age recomputed, highest award refreshed, logged. Linked from the **Edit** column of the staff scout report |
 | Scout report | By reg no; full-width web view; A4 print/PDF with official district brand header/footer, group logo + scarf from WDB, multi-page flow (natural breaks only), examiner + camping nights. Awards/proficiencies shown in tables only |
 | Issue / reset scout PIN | Admin/operator; show once |
-| Leaders / groups manage | **Link out** to `https://adm.kalutarascouts.lk` (CRUD stays in the Warrant app) |
+| Leaders / groups manage | **Link out** to `https://adm.kalutarascouts.lk/sign-in` (CRUD stays in the Warrant app) |
 
 ### 6.3 Staff — professional (added)
 
@@ -647,6 +647,7 @@ The Scout Data Portal is the **youth scout membership system**:
 
 | Version | Date | Changes |
 |---------|------|---------|
+| 1.11 | 9 December 2026 | Bulk register: Enable Register number rule toggle; Badge examiners: internal auto-resync by NIC & read-only profile, external→internal WDB NIC auto-sync (`lookup_wdb_examiner_by_nic`, `sync_internal_examiner_from_wdb`); sidebar Leaders & warrants → `/sign-in` |
 | 1.10 | 9 December 2026 | Bulk scout CSV register (`BulkRegisterScouts.php`, `scout_bulk.php`): Membership Badge + examiner, age on badge passed date, short under/over age messages, batch history/`result_json`; assign award age on passed date |
 | 1.0 | Initial | Dual-DB portal, staff auth against WDB, scout records, awards, proficiencies, report, PIN access |
 | 1.1 | 1 December 2026 | Keyword search; award pathway configuration and enforcement; Minimum Service Period; inactive awards; many-to-many examiner links; examiner form layout; warrant photo display and upload; System integrity build; parent id columns |
