@@ -797,6 +797,125 @@ function examiner_nic_owner(mysqli $conn, string $nic, int $exceptId = 0): int
 }
 
 /**
+ * Look up a Warrant DB leader by NIC for auto-filling when converting an external examiner to internal.
+ *
+ * @return array<string,string|int>|null
+ */
+function lookup_wdb_examiner_by_nic(mysqli $conn_wdb, string $nicInput): ?array
+{
+    $nic = examiner_normalize_nic($nicInput);
+    if ($nic === '') {
+        return null;
+    }
+    $sql = "SELECT
+                l.id AS leader_id,
+                COALESCE(p.full_name, '') AS full_name,
+                COALESCE(p.phone, '') AS contact_number,
+                COALESCE(p.email, '') AS email_address,
+                COALESCE(p.address, '') AS address,
+                COALESCE(l.registration_number, '') AS leader_reg_no,
+                COALESCE(l.photo_path, '') AS leader_photo,
+                COALESCE(g.name, '') AS group_name,
+                COALESCE(g.school_or_institute, '') AS school_name,
+                COALESCE((
+                    SELECT w.warrant_number
+                    FROM warrants w
+                    WHERE w.leader_id = l.id
+                    ORDER BY (w.status = 'active') DESC, w.valid_until DESC, w.id DESC
+                    LIMIT 1
+                ), '') AS warrant_no,
+                COALESCE((
+                    SELECT ap.name
+                    FROM warrants w
+                    JOIN appointment_posts ap ON ap.id = w.appointment_post_id
+                    WHERE w.leader_id = l.id
+                    ORDER BY (w.status = 'active') DESC, w.valid_until DESC, w.id DESC
+                    LIMIT 1
+                ), '') AS warrant_position,
+                COALESCE((
+                    SELECT wg.name
+                    FROM warrants w
+                    JOIN scout_groups wg ON wg.id = w.scout_group_id
+                    WHERE w.leader_id = l.id
+                    ORDER BY (w.status = 'active') DESC, w.valid_until DESC, w.id DESC
+                    LIMIT 1
+                ), '') AS warrant_group_name,
+                COALESCE((
+                    SELECT wg.school_or_institute
+                    FROM warrants w
+                    JOIN scout_groups wg ON wg.id = w.scout_group_id
+                    WHERE w.leader_id = l.id
+                    ORDER BY (w.status = 'active') DESC, w.valid_until DESC, w.id DESC
+                    LIMIT 1
+                ), '') AS warrant_school_name,
+                COALESCE((
+                    SELECT dp.name
+                    FROM leader_district_appointments lda
+                    JOIN district_posts dp ON dp.id = lda.district_post_id
+                    WHERE lda.leader_id = l.id AND lda.is_current = 1
+                    ORDER BY lda.id DESC
+                    LIMIT 1
+                ), '') AS district_position
+            FROM people p
+            JOIN leaders l ON l.person_id = p.id
+            LEFT JOIN scout_groups g ON g.id = l.scout_group_id
+            WHERE UPPER(REPLACE(TRIM(p.nic), ' ', '')) = ?
+            ORDER BY l.is_active DESC, l.id DESC
+            LIMIT 1";
+    $stmt = @$conn_wdb->prepare($sql);
+    if (!$stmt) {
+        return null;
+    }
+    $stmt->bind_param('s', $nic);
+    if (!$stmt->execute()) {
+        $stmt->close();
+        return null;
+    }
+    $row = $stmt->get_result()->fetch_assoc();
+    $stmt->close();
+    if (!$row) {
+        return null;
+    }
+    $pos = trim((string) ($row['district_position'] ?? ''));
+    if ($pos === '') {
+        $pos = trim((string) ($row['warrant_position'] ?? ''));
+    }
+    $warrant = trim((string) ($row['warrant_no'] ?? ''));
+    if ($warrant === '') {
+        $warrant = trim((string) ($row['leader_reg_no'] ?? ''));
+    }
+    $group = trim((string) ($row['warrant_group_name'] ?? ''));
+    if ($group === '') {
+        $group = trim((string) ($row['group_name'] ?? ''));
+    }
+    $school = trim((string) ($row['warrant_school_name'] ?? ''));
+    if ($school === '') {
+        $school = trim((string) ($row['school_name'] ?? ''));
+    }
+    $leaderId = (int) ($row['leader_id'] ?? 0);
+    $photoPath = trim((string) ($row['leader_photo'] ?? ''));
+    if ($photoPath === '' && $leaderId > 0 && function_exists('fetch_wdb_leader_photo_path')) {
+        $photoPath = fetch_wdb_leader_photo_path($conn_wdb, $leaderId);
+    }
+    $photoUrl = ($photoPath !== '' && function_exists('wdb_leader_photo_url'))
+        ? wdb_leader_photo_url($photoPath)
+        : '';
+    return [
+        'leader_id' => $leaderId,
+        'full_name' => trim((string) ($row['full_name'] ?? '')),
+        'position_name' => $pos,
+        'warrant_no' => $warrant,
+        'group_name' => $group,
+        'school_name' => $school,
+        'contact_number' => trim((string) ($row['contact_number'] ?? '')),
+        'email_address' => trim((string) ($row['email_address'] ?? '')),
+        'address' => trim((string) ($row['address'] ?? '')),
+        'photo_path' => $photoPath,
+        'photo_url' => $photoUrl,
+    ];
+}
+
+/**
  * Register an external badge examiner (an outside professional person, not a Scout Leader).
  * External examiners have no warrant leader id, are kept only in kalutar1_info, and are linked
  * to proficiency badges only.
@@ -994,6 +1113,42 @@ function update_badge_examiner_profile(mysqli $conn, int $id, array $data): arra
     if ($id <= 0) {
         return ['ok' => false, 'error' => 'Invalid examiner.'];
     }
+    $typeStmt = $conn->prepare('SELECT examiner_type, full_name, position_name FROM badge_examiner WHERE id = ? LIMIT 1');
+    $curRow = null;
+    if ($typeStmt) {
+        $typeStmt->bind_param('i', $id);
+        $typeStmt->execute();
+        $curRow = $typeStmt->get_result()->fetch_assoc() ?: null;
+        $typeStmt->close();
+    }
+    if (!$curRow) {
+        return ['ok' => false, 'error' => 'Examiner not found.'];
+    }
+
+    $requestedType = strtolower(trim((string) ($data['examiner_type'] ?? '')));
+    if ($requestedType !== 'internal' && $requestedType !== 'external') {
+        $requestedType = examiner_is_external($curRow) ? 'external' : 'internal';
+    }
+    $isExternal = $requestedType === 'external';
+
+    $name = substr(upper_text((string) ($data['full_name'] ?? ($curRow['full_name'] ?? ''))), 0, 200);
+    if ($name === '') {
+        return ['ok' => false, 'error' => 'Examiner name is required.'];
+    }
+
+    $nicRaw = trim((string) ($data['nic'] ?? ''));
+    $nic = null;
+    if ($nicRaw !== '') {
+        $nicNorm = examiner_normalize_nic($nicRaw);
+        if ($nicNorm === '') {
+            return ['ok' => false, 'error' => 'Enter a valid NIC (9 digits and V or X, or 12 digits).'];
+        }
+        if (examiner_nic_owner($conn, $nicNorm, $id) > 0) {
+            return ['ok' => false, 'error' => 'Another examiner already has this NIC.'];
+        }
+        $nic = $nicNorm;
+    }
+
     $address = substr(upper_text(integrity_address_default((string) ($data['address'] ?? ''))), 0, 255);
     $phone = substr(integrity_phone_default((string) ($data['contact_number'] ?? '')), 0, 30);
     $email = substr(trim((string) ($data['email_address'] ?? '')), 0, 150);
@@ -1002,48 +1157,69 @@ function update_badge_examiner_profile(mysqli $conn, int $id, array $data): arra
     }
     $photo = array_key_exists('photo_path', $data) ? substr(trim((string) $data['photo_path']), 0, 200) : null;
 
-    $sets = ['address=?', 'contact_number=?', 'email_address=?'];
-    $types = 'sss';
-    $values = [$address, $phone, $email];
+    if ($isExternal) {
+        $position = 'External Examiner';
+        $warrantNo = null;
+        $groupName = null;
+        $schoolName = null;
+    } else {
+        $position = substr(trim((string) ($data['position_name'] ?? '')), 0, 120);
+        if ($position === '' || strcasecmp($position, 'External Examiner') === 0) {
+            $position = 'Scout Leader';
+        }
+        $warrantNo = substr(trim((string) ($data['warrant_no'] ?? '')), 0, 80);
+        $warrantNo = $warrantNo !== '' ? $warrantNo : null;
+        $groupName = substr(trim((string) ($data['group_name'] ?? '')), 0, 200);
+        $groupName = $groupName !== '' ? $groupName : null;
+        $schoolName = substr(trim((string) ($data['school_name'] ?? '')), 0, 200);
+        $schoolName = $schoolName !== '' ? $schoolName : null;
+    }
+
+    $sets = [
+        'examiner_type=?',
+        'full_name=?',
+        'nic=?',
+        'position_name=?',
+        'warrant_no=?',
+        'group_name=?',
+        'school_name=?',
+        'address=?',
+        'contact_number=?',
+        'email_address=?',
+    ];
+    $types = 'ssssssssss';
+    $values = [
+        $requestedType,
+        $name,
+        $nic,
+        $position,
+        $warrantNo,
+        $groupName,
+        $schoolName,
+        $address,
+        $phone,
+        $email,
+    ];
     if ($photo !== null && $photo !== '') {
         $sets[] = 'photo_path=?';
         $types .= 's';
         $values[] = $photo;
     }
-
-    // External examiners also keep their own name and NIC here (internal ones come from the warrant registry).
-    $typeStmt = $conn->prepare('SELECT examiner_type FROM badge_examiner WHERE id = ? LIMIT 1');
-    $isExternal = false;
-    if ($typeStmt) {
-        $typeStmt->bind_param('i', $id);
-        $typeStmt->execute();
-        $typeRow = $typeStmt->get_result()->fetch_assoc();
-        $typeStmt->close();
-        $isExternal = $typeRow !== null && examiner_is_external($typeRow);
-    }
-    if ($isExternal) {
-        $name = substr(upper_text((string) ($data['full_name'] ?? '')), 0, 200);
-        $nic = examiner_normalize_nic((string) ($data['nic'] ?? ''));
-        if ($name === '') {
-            return ['ok' => false, 'error' => 'Examiner name is required.'];
+    $syncedLeaderId = isset($data['wdb_leader_id']) ? (int) $data['wdb_leader_id'] : 0;
+    if (!$isExternal && $syncedLeaderId > 0) {
+        $dupStmt = $conn->prepare('SELECT id FROM badge_examiner WHERE wdb_leader_id = ? AND id <> ? LIMIT 1');
+        $taken = false;
+        if ($dupStmt) {
+            $dupStmt->bind_param('ii', $syncedLeaderId, $id);
+            $dupStmt->execute();
+            $taken = (bool) $dupStmt->get_result()->fetch_assoc();
+            $dupStmt->close();
         }
-        if ($nic === '') {
-            return ['ok' => false, 'error' => 'Enter a valid NIC (9 digits and V or X, or 12 digits).'];
+        if (!$taken) {
+            $sets[] = 'wdb_leader_id=?';
+            $types .= 'i';
+            $values[] = $syncedLeaderId;
         }
-        if (examiner_nic_owner($conn, $nic, $id) > 0) {
-            return ['ok' => false, 'error' => 'Another examiner already has this NIC.'];
-        }
-        if (!examiner_contact_valid((string) ($data['contact_number'] ?? ''))) {
-            return ['ok' => false, 'error' => 'Enter a valid contact number.'];
-        }
-        if (trim((string) ($data['address'] ?? '')) === '') {
-            return ['ok' => false, 'error' => 'Address is required.'];
-        }
-        $sets[] = 'full_name=?';
-        $sets[] = 'nic=?';
-        $types .= 'ss';
-        $values[] = $name;
-        $values[] = $nic;
     }
 
     $types .= 'i';

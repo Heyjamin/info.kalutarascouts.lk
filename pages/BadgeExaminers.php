@@ -4,6 +4,14 @@ require_once __DIR__ . '/../includes/bootstrap.php';
 require_district_op('examiners');
 ensure_examiner_schema($conn);
 
+if (isset($_GET['wdb_lookup_nic'])) {
+    header('Content-Type: application/json; charset=utf-8');
+    $nic = request_string('wdb_lookup_nic', 20, 'GET');
+    $found = lookup_wdb_examiner_by_nic($conn_wdb, $nic);
+    echo json_encode(['found' => $found !== null, 'data' => $found], JSON_UNESCAPED_UNICODE);
+    exit();
+}
+
 $flash = flash_pull();
 $error = '';
 $awardCatalog = fetch_award_catalog($conn, false);
@@ -174,13 +182,22 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if (isset($_POST['save_examiner_profile'])) {
         $eid = request_int('examiner_id', 0);
         $payload = [
+            'examiner_type' => request_enum('examiner_type', ['internal', 'external'], 'internal'),
+            'full_name' => request_string('full_name', 200),
+            'nic' => request_string('nic', 20),
+            'position_name' => request_string('position_name', 120),
+            'warrant_no' => request_string('warrant_no', 80),
+            'group_name' => request_string('group_name', 200),
+            'school_name' => request_string('school_name', 200),
             'address' => request_string('address', 255),
             'contact_number' => request_string('contact_number', 30),
             'email_address' => request_string('email_address', 150),
-            // Used for external examiners only (name and NIC are theirs to keep).
-            'full_name' => request_string('full_name', 200),
-            'nic' => request_string('nic', 20),
+            'wdb_leader_id' => request_int('synced_wdb_leader_id', 0),
         ];
+        $syncedPhoto = request_string('synced_photo_path', 200);
+        if ($syncedPhoto !== '') {
+            $payload['photo_path'] = $syncedPhoto;
+        }
         $exRow = null;
         foreach (fetch_registered_examiners($conn, false) as $row) {
             if ((int) $row['id'] === $eid) {
@@ -310,7 +327,7 @@ if ($fromLeader && isset($registeredLeaderIds[(int) $fromLeader['leader_id']])) 
 }
 $wdbGroups = function_exists('fetch_wdb_groups') ? fetch_wdb_groups($conn_wdb, true) : [];
 $showExternal = (request_string('external', 20, 'GET') === '1' || $externalFailed) && !$editExaminer && !$fromLeader;
-$showManual = (request_string('new', 20, 'GET') === '1' || !$available) && !$editExaminer && !$fromLeader && !$showExternal;
+$showManual = false;
 $externalProfIds = $externalFailed ? request_id_list('proficiency_ids') : [];
 ?>
 <!DOCTYPE html>
@@ -331,8 +348,7 @@ $externalProfIds = $externalFailed ? request_id_list('proficiency_ids') : [];
             <p class="lede">Register Scout Leaders and District Officers (internal examiners) and outside professional people (external examiners) so every proficiency or award pass can name an examiner.</p>
         </div>
         <div class="ks-page-actions">
-            <a class="btn btn-success" href="BadgeExaminers.php?new=1#register-examiner"><?php echo ks_icon('user-plus', 'ks-icon', 16); ?> Register examiner</a>
-            <a class="btn btn-outline-success" href="BadgeExaminers.php?external=1#register-external"><?php echo ks_icon('user-round', 'ks-icon', 16); ?> Register external examiner</a>
+            <a class="btn btn-success" href="BadgeExaminers.php?external=1#register-external"><?php echo ks_icon('user-round', 'ks-icon', 16); ?> Register external examiner</a>
             <a class="btn btn-secondary" href="AssignProficiency.php"><?php echo ks_icon('badge-check', 'ks-icon', 16); ?> Assign badge</a>
         </div>
     </div>
@@ -466,10 +482,10 @@ $externalProfIds = $externalFailed ? request_id_list('proficiency_ids') : [];
                     <div class="col-md-4">
                         <label class="form-label">Group</label>
                         <?php if ($wdbGroups): ?>
-                            <select class="form-select" name="group_name" data-ks-select>
-                                <option value="">Select group</option>
+                            <select class="form-select" name="group_name" data-ks-select data-group-school-target="manual_school_name">
+                                <option value="" data-school="">Select group</option>
                                 <?php foreach ($wdbGroups as $g): ?>
-                                    <option value="<?php echo h($g['name'] ?? ''); ?>"><?php echo h(wdb_group_option_label($g)); ?></option>
+                                    <option value="<?php echo h($g['name'] ?? ''); ?>" data-school="<?php echo h((string) ($g['school'] ?? '')); ?>"><?php echo h(wdb_group_option_label($g)); ?></option>
                                 <?php endforeach; ?>
                             </select>
                         <?php else: ?>
@@ -478,7 +494,7 @@ $externalProfIds = $externalFailed ? request_id_list('proficiency_ids') : [];
                     </div>
                     <div class="col-md-4">
                         <label class="form-label">School / institute</label>
-                        <input class="form-control" name="school_name" maxlength="200">
+                        <input class="form-control" name="school_name" id="manual_school_name" maxlength="200" readonly placeholder="Auto-filled from group">
                     </div>
                     <div class="col-12">
                         <label class="form-label">Address</label>
@@ -537,10 +553,12 @@ $externalProfIds = $externalFailed ? request_id_list('proficiency_ids') : [];
                 <?php echo csrf_field(); ?>
                 <input type="hidden" name="examiner_id" value="<?php echo (int) $editExaminer['id']; ?>">
                 <input type="hidden" name="save_examiner_profile" value="1">
+                <input type="hidden" name="synced_wdb_leader_id" id="edit_synced_leader_id" value="">
+                <input type="hidden" name="synced_photo_path" id="edit_synced_photo_path" value="">
                 <div class="col-12"><h4 class="examiner-subhead">Contact details</h4></div>
                 <div class="col-md-3">
                     <label class="form-label">Passport photo</label>
-                    <div class="examiner-photo-box">
+                    <div class="examiner-photo-box" id="edit_examiner_photo_box">
                         <?php if ($editPhotoUrl !== ''): ?>
                             <img class="portrait-bust" src="<?php echo h($editPhotoUrl); ?>" alt="">
                         <?php else: ?>
@@ -553,16 +571,77 @@ $externalProfIds = $externalFailed ? request_id_list('proficiency_ids') : [];
                 </div>
                 <div class="col-md-9">
                     <div class="row g-3">
-                        <?php if ($editIsExternal): ?>
-                            <div class="col-md-6">
-                                <label class="form-label">Full name *</label>
-                                <input class="form-control ks-upper" name="full_name" required maxlength="200" value="<?php echo h_upper($editExaminer['full_name'] ?? ''); ?>">
+                        <div class="col-md-4">
+                            <label class="form-label" for="edit_examiner_type">Examiner type *</label>
+                            <select class="form-select" name="examiner_type" id="edit_examiner_type" data-no-search="1">
+                                <option value="internal" <?php echo !$editIsExternal ? 'selected' : ''; ?>>Internal</option>
+                                <option value="external" <?php echo $editIsExternal ? 'selected' : ''; ?>>External</option>
+                            </select>
+                        </div>
+                        <div class="col-md-5">
+                            <label class="form-label">Full name *</label>
+                            <input class="form-control ks-upper" name="full_name" required maxlength="200" value="<?php echo h_upper($editExaminer['full_name'] ?? ''); ?>">
+                        </div>
+                        <div class="col-md-3">
+                            <label class="form-label" for="edit_examiner_nic">NIC</label>
+                            <input class="form-control ks-upper" id="edit_examiner_nic" name="nic" maxlength="20" autocomplete="off" placeholder="123456789V" pattern="[0-9]{9}[VvXx]|[0-9]{12}" value="<?php echo h_upper($editExaminer['nic'] ?? ''); ?>">
+                            <?php if ($editIsExternal): ?>
+                                <div class="hint mt-1" id="edit_nic_sync_status" hidden></div>
+                            <?php endif; ?>
+                        </div>
+                        <div class="col-12" id="edit-internal-fields" <?php echo $editIsExternal ? 'hidden' : ''; ?>>
+                            <?php
+                            $curPos = !$editIsExternal ? trim((string) ($editExaminer['position_name'] ?? '')) : '';
+                            $posList = examiner_allowed_positions();
+                            if ($curPos !== '' && !in_array($curPos, $posList, true)) {
+                                array_unshift($posList, $curPos);
+                            }
+                            $curGroup = trim((string) ($editExaminer['group_name'] ?? ''));
+                            $groupHasCur = false;
+                            foreach ($wdbGroups as $g) {
+                                if (strcasecmp((string) ($g['name'] ?? ''), $curGroup) === 0) {
+                                    $groupHasCur = true;
+                                    break;
+                                }
+                            }
+                            ?>
+                            <div class="row g-3">
+                                <div class="col-md-6">
+                                    <label class="form-label">Position name</label>
+                                    <select class="form-select" name="position_name" data-ks-select>
+                                        <option value="">Select position</option>
+                                        <?php foreach ($posList as $posName): ?>
+                                            <option value="<?php echo h($posName); ?>" <?php echo strcasecmp($curPos, $posName) === 0 ? 'selected' : ''; ?>><?php echo h($posName); ?></option>
+                                        <?php endforeach; ?>
+                                    </select>
+                                </div>
+                                <div class="col-md-6">
+                                    <label class="form-label">Warrant no</label>
+                                    <input class="form-control" name="warrant_no" maxlength="80" value="<?php echo h($editExaminer['warrant_no'] ?? ''); ?>">
+                                </div>
+                                <div class="col-md-6">
+                                    <label class="form-label">Group name</label>
+                                    <?php if ($wdbGroups): ?>
+                                        <select class="form-select" name="group_name" data-ks-select data-group-school-target="edit_school_name">
+                                            <option value="" data-school="">Select group</option>
+                                            <?php if ($curGroup !== '' && !$groupHasCur): ?>
+                                                <option value="<?php echo h($curGroup); ?>" data-school="<?php echo h($editExaminer['school_name'] ?? ''); ?>" selected><?php echo h($curGroup); ?></option>
+                                            <?php endif; ?>
+                                            <?php foreach ($wdbGroups as $g): ?>
+                                                <?php $gName = (string) ($g['name'] ?? ''); ?>
+                                                <option value="<?php echo h($gName); ?>" data-school="<?php echo h((string) ($g['school'] ?? '')); ?>" <?php echo strcasecmp($curGroup, $gName) === 0 ? 'selected' : ''; ?>><?php echo h(wdb_group_option_label($g)); ?></option>
+                                            <?php endforeach; ?>
+                                        </select>
+                                    <?php else: ?>
+                                        <input class="form-control" name="group_name" maxlength="200" value="<?php echo h($curGroup); ?>">
+                                    <?php endif; ?>
+                                </div>
+                                <div class="col-md-6">
+                                    <label class="form-label">School / institute</label>
+                                    <input class="form-control" name="school_name" id="edit_school_name" maxlength="200" readonly placeholder="Auto-filled from group" value="<?php echo h($editExaminer['school_name'] ?? ''); ?>">
+                                </div>
                             </div>
-                            <div class="col-md-6">
-                                <label class="form-label">NIC *</label>
-                                <input class="form-control ks-upper" name="nic" required maxlength="20" autocomplete="off" pattern="[0-9]{9}[VvXx]|[0-9]{12}" value="<?php echo h_upper($editExaminer['nic'] ?? ''); ?>">
-                            </div>
-                        <?php endif; ?>
+                        </div>
                         <div class="col-12">
                             <label class="form-label">Address</label>
                             <textarea class="form-control ks-upper" name="address" rows="2"><?php echo h_upper($editExaminer['address'] ?? ''); ?></textarea>
@@ -576,7 +655,7 @@ $externalProfIds = $externalFailed ? request_id_list('proficiency_ids') : [];
                             <input type="email" class="form-control" name="email_address" value="<?php echo h($editExaminer['email_address'] ?? ''); ?>">
                         </div>
                         <?php if ($editCanUpload): ?>
-                            <div class="col-12">
+                            <div class="col-12" id="edit_photo_upload_wrap">
                                 <?php
                                 $uploadHint = $editLeaderId > 0
                                     ? 'No warrant photo yet. Upload one and it is saved on the warrant registry as well.'
@@ -588,9 +667,181 @@ $externalProfIds = $externalFailed ? request_id_list('proficiency_ids') : [];
                     </div>
                 </div>
                 <div class="col-12 ks-auth-actions">
-                    <button class="btn btn-success" type="submit">Save contact details</button>
+                    <button class="btn btn-success" type="submit">Save examiner details</button>
                 </div>
             </form>
+            <script>
+            (function () {
+              var sel = document.getElementById('edit_examiner_type');
+              var box = document.getElementById('edit-internal-fields');
+              if (!sel || !box) return;
+              var wasExternal = <?php echo $editIsExternal ? 'true' : 'false'; ?>;
+              var nicInput = document.getElementById('edit_examiner_nic');
+              var statusEl = document.getElementById('edit_nic_sync_status');
+              var form = sel.closest('form');
+              var photoBox = document.getElementById('edit_examiner_photo_box');
+              var photoUploadWrap = document.getElementById('edit_photo_upload_wrap');
+              var syncedLeaderInput = document.getElementById('edit_synced_leader_id');
+              var syncedPhotoInput = document.getElementById('edit_synced_photo_path');
+              var origPhotoHtml = photoBox ? photoBox.innerHTML : '';
+              var lastSyncedNic = '';
+
+              function setStatus(msg) {
+                if (!statusEl) return;
+                statusEl.textContent = msg || '';
+                statusEl.hidden = !msg;
+              }
+
+              function setInputField(name, val, lock) {
+                var el = form ? form.querySelector('input[name="' + name + '"], textarea[name="' + name + '"]') : null;
+                if (!el) return;
+                if (val !== null) el.value = val;
+                el.readOnly = !!lock;
+              }
+
+              function setSelectField(name, val, lock) {
+                var el = form ? form.querySelector('select[name="' + name + '"]') : null;
+                if (!el) return;
+                var mirrorId = 'wdb_mirror_' + name;
+                var mirror = document.getElementById(mirrorId);
+                if (val !== null && val !== '') {
+                  var matched = false;
+                  for (var i = 0; i < el.options.length; i++) {
+                    if (el.options[i].value.toLowerCase() === val.toLowerCase()) {
+                      el.value = el.options[i].value;
+                      matched = true;
+                      break;
+                    }
+                  }
+                  if (!matched) {
+                    var opt = document.createElement('option');
+                    opt.value = val;
+                    opt.textContent = val;
+                    el.appendChild(opt);
+                    el.value = val;
+                  }
+                  if (el.tomselect) {
+                    if (!el.tomselect.options[el.value]) {
+                      el.tomselect.addOption({ value: el.value, text: el.value });
+                    }
+                    el.tomselect.setValue(el.value, true);
+                  }
+                }
+                if (lock) {
+                  el.disabled = true;
+                  if (el.tomselect) el.tomselect.disable();
+                  if (!mirror) {
+                    mirror = document.createElement('input');
+                    mirror.type = 'hidden';
+                    mirror.id = mirrorId;
+                    mirror.name = name;
+                    form.appendChild(mirror);
+                  }
+                  mirror.value = el.value;
+                } else {
+                  el.disabled = false;
+                  if (el.tomselect) el.tomselect.enable();
+                  if (mirror) mirror.remove();
+                }
+              }
+
+              function unlockAll() {
+                setInputField('full_name', null, false);
+                setSelectField('position_name', null, false);
+                setSelectField('group_name', null, false);
+                setInputField('warrant_no', null, false);
+                setInputField('school_name', null, true);
+                setInputField('address', null, false);
+                setInputField('contact_number', null, false);
+                setInputField('email_address', null, false);
+                if (syncedLeaderInput) syncedLeaderInput.value = '';
+                if (syncedPhotoInput) syncedPhotoInput.value = '';
+                if (photoBox) photoBox.innerHTML = origPhotoHtml;
+                if (photoUploadWrap) photoUploadWrap.hidden = false;
+              }
+
+              function runWdbSync(force) {
+                if (!wasExternal || sel.value !== 'internal' || !nicInput) return;
+                var nic = (nicInput.value || '').trim().toUpperCase();
+                if (!nic) {
+                  lastSyncedNic = '';
+                  setStatus('');
+                  return;
+                }
+                if (!force && nic === lastSyncedNic) return;
+                lastSyncedNic = nic;
+                setStatus('Checking Warrant registry…');
+                fetch('BadgeExaminers.php?wdb_lookup_nic=' + encodeURIComponent(nic), { credentials: 'same-origin' })
+                  .then(function (r) { return r.json(); })
+                  .then(function (res) {
+                    if (!res || !res.found || !res.data) {
+                      unlockAll();
+                      setStatus('No warrant record found for this NIC. You can enter details manually.');
+                      return;
+                    }
+                    var d = res.data;
+                    setInputField('full_name', d.full_name ? d.full_name.toUpperCase() : '', !!d.full_name);
+                    setSelectField('position_name', d.position_name || '', !!d.position_name);
+                    setInputField('warrant_no', d.warrant_no || '', !!d.warrant_no);
+                    setSelectField('group_name', d.group_name || '', !!d.group_name);
+                    setInputField('school_name', d.school_name || '', !!d.school_name);
+                    setInputField('address', d.address ? d.address.toUpperCase() : '', !!d.address);
+                    setInputField('contact_number', d.contact_number || '', !!d.contact_number);
+                    setInputField('email_address', d.email_address || '', !!d.email_address);
+                    if (syncedLeaderInput) syncedLeaderInput.value = d.leader_id ? String(d.leader_id) : '';
+                    if (d.photo_url) {
+                      if (photoBox) {
+                        var img = document.createElement('img');
+                        img.className = 'portrait-bust';
+                        img.src = d.photo_url;
+                        img.alt = '';
+                        photoBox.innerHTML = '';
+                        photoBox.appendChild(img);
+                      }
+                      if (syncedPhotoInput) syncedPhotoInput.value = d.photo_path || '';
+                      if (photoUploadWrap) photoUploadWrap.hidden = true;
+                    } else {
+                      if (syncedPhotoInput) syncedPhotoInput.value = '';
+                      if (photoBox) photoBox.innerHTML = origPhotoHtml;
+                      if (photoUploadWrap) photoUploadWrap.hidden = false;
+                    }
+                    setStatus('Warrant record synced. Empty fields remain editable.');
+                  })
+                  .catch(function () {
+                    lastSyncedNic = '';
+                    setStatus('Could not reach Warrant registry.');
+                  });
+              }
+
+              function syncType() {
+                var isInternal = sel.value === 'internal';
+                box.hidden = !isInternal;
+                if (!isInternal) {
+                  lastSyncedNic = '';
+                  unlockAll();
+                  setStatus('');
+                } else if (wasExternal && nicInput && (nicInput.value || '').trim() !== '') {
+                  runWdbSync(false);
+                }
+              }
+
+              sel.addEventListener('change', syncType);
+              if (nicInput && wasExternal) {
+                nicInput.addEventListener('keydown', function (e) {
+                  if (sel.value !== 'internal') return;
+                  if (e.key === 'Enter') {
+                    e.preventDefault();
+                    runWdbSync(true);
+                  }
+                });
+                nicInput.addEventListener('blur', function () {
+                  if (sel.value !== 'internal') return;
+                  runWdbSync(false);
+                });
+              }
+              syncType();
+            })();
+            </script>
 
             <?php if (!$editIsExternal): ?>
             <form method="post" id="examiner-awards" data-examiner-form class="row g-3" style="margin-bottom:1.25rem;">
@@ -744,6 +995,20 @@ $externalProfIds = $externalFailed ? request_id_list('proficiency_ids') : [];
 <?php include '../components/Footer.php'; ?>
 <?php portal_scripts('../'); ?>
 <?php portal_datatable_scripts(); ?>
+<script>
+(function () {
+  document.querySelectorAll('select[data-group-school-target]').forEach(function (sel) {
+    var target = document.getElementById(sel.getAttribute('data-group-school-target'));
+    if (!target) return;
+    function syncSchool() {
+      var opt = sel.options[sel.selectedIndex];
+      target.value = opt ? (opt.getAttribute('data-school') || '') : '';
+    }
+    sel.addEventListener('change', syncSchool);
+    if (sel.value && !target.value) syncSchool();
+  });
+})();
+</script>
 </body>
 </html>
 <?php
