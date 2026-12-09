@@ -80,48 +80,26 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $error = $check['error'];
             $scout = $check['scout'] ?: $scout;
         } else {
-            $name = upper_text($check['item']['sca_Name'] ?? '');
             $age = $check['age'];
             $years = $check['age_years'];
-            $yearsSql = $years === null ? '' : number_format($years, 2, '.', '');
             $by = current_username();
-            $exId = (int) $exam['examiner_id'];
-            $exLeader = (int) $exam['examiner_leader_id'];
-            $exName = $exam['examiner_name'];
-            $exPos = $exam['examiner_position'];
-            $exWarrant = $exam['examiner_warrant'];
-            if (column_exists($conn, 'scoutaward', 'examiner_id')) {
-                $stmt = $conn->prepare('INSERT INTO scoutaward (sc_RegNo, sca_Name, CompleteDate, age, age_years, recorded_by, examiner_id, examiner_leader_id, examiner_name, examiner_position, examiner_warrant)
-                    VALUES (?,?,?,?,NULLIF(?, \'\'),?,?,?,?,?,?)');
-                $stmt->bind_param('ssssssiisss', $reg, $name, $date, $age, $yearsSql, $by, $exId, $exLeader, $exName, $exPos, $exWarrant);
-            } elseif (column_exists($conn, 'scoutaward', 'age_years') && column_exists($conn, 'scoutaward', 'recorded_by')) {
-                $stmt = $conn->prepare('INSERT INTO scoutaward (sc_RegNo, sca_Name, CompleteDate, age, age_years, recorded_by) VALUES (?,?,?,?,NULLIF(?, \'\'),?)');
-                $stmt->bind_param('ssssss', $reg, $name, $date, $age, $yearsSql, $by);
-            } else {
-                $stmt = $conn->prepare('INSERT INTO scoutaward (sc_RegNo, sca_Name, CompleteDate, age) VALUES (?,?,?,?)');
-                $stmt->bind_param('ssss', $reg, $name, $date, $age);
-            }
-            if ($stmt && $stmt->execute()) {
-                $upd = $conn->prepare('UPDATE scout SET sc_highestAwd = ?, sc_updatedBy = ? WHERE sc_RegNo = ?');
-                if ($upd) {
-                    $upd->bind_param('sss', $name, $by, $reg);
-                    $upd->execute();
-                    $upd->close();
-                }
+            $exName = (string) ($exam['examiner_name'] ?? '');
+            $exPos = (string) ($exam['examiner_position'] ?? '');
+            $saved = insert_scout_award_record($conn, $reg, $check['item'], $date, $age, $years, $exam, $by);
+            if (!empty($saved['ok'])) {
+                $name = (string) ($saved['name'] ?? ($check['item']['sca_Name'] ?? ''));
                 log_scout_activity($conn, $reg, 'award.add', 'Award assigned: ' . $name . ' (examiner: ' . $exName . ')', [
                     'passed' => $date,
                     'age' => $age,
                     'examiner' => $exName,
                     'examiner_position' => $exPos,
+                    'award_id' => (int) ($saved['award_id'] ?? 0),
                 ]);
                 flash_set('success', 'Award recorded with examiner ' . $exName . '.');
                 header('Location: ScoutReport.php?reg=' . urlencode($reg));
                 exit();
             }
-            $error = 'The award could not be saved. Try again.';
-            if ($stmt) {
-                $stmt->close();
-            }
+            $error = $saved['error'] ?? 'The award could not be saved. Try again.';
         }
     }
 }

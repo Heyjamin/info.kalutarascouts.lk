@@ -2683,6 +2683,39 @@ input.form-control.finance-money-input {
     min-width: 32rem;
   }
 }
+/* Bulk register result: card clips; table body scrolls horizontally */
+.ks-bulk-result-card {
+  overflow: hidden;
+  max-width: 100%;
+}
+.ks-bulk-result-card > .ks-table-shell {
+  overflow: visible;
+  max-width: 100%;
+}
+.ks-bulk-result-card .dataTables_wrapper {
+  width: 100%;
+  max-width: 100%;
+  overflow: hidden;
+}
+.ks-bulk-result-card .dataTables_scroll {
+  width: 100%;
+  max-width: 100%;
+}
+.ks-bulk-result-card .dataTables_scrollHead,
+.ks-bulk-result-card .dataTables_scrollBody {
+  width: 100% !important;
+  max-width: 100%;
+  overflow-x: auto !important;
+  -webkit-overflow-scrolling: touch;
+}
+.ks-bulk-result-card table,
+.ks-bulk-result-card table.dataTable {
+  min-width: 72rem;
+  width: 100% !important;
+}
+.ks-bulk-result-card td.text-nowrap {
+  white-space: nowrap;
+}
 .finance-bank-readonly {
   padding-top: 1.15rem;
   padding-bottom: 1.2rem;

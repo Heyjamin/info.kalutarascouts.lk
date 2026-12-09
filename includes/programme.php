@@ -26,6 +26,7 @@ function ensure_programme_schema(mysqli $conn): void
         ['sc_profeciency', 'age_min_months', 'SMALLINT UNSIGNED NULL DEFAULT NULL'],
         ['sc_profeciency', 'age_max_months', 'SMALLINT UNSIGNED NULL DEFAULT NULL'],
         ['scoutaward', 'age_years', 'DECIMAL(6,2) NULL DEFAULT NULL'],
+        ['scoutaward', 'award_id', 'INT UNSIGNED NULL DEFAULT NULL'],
         ['scoutprof', 'age_years', 'DECIMAL(6,2) NULL DEFAULT NULL'],
     ];
     foreach ($columns as [$table, $column, $definition]) {
@@ -260,29 +261,60 @@ function format_completed_age(?string $dob, ?string $onDate): string
     return $text;
 }
 
+/** Compact age for error tables: "04 Y : 01 M : 30 D". */
+function format_age_ymd_short(?string $dob, ?string $onDate): string
+{
+    if (!$dob || !$onDate || strpos($dob, '0000') === 0) {
+        return '';
+    }
+    try {
+        $from = new DateTimeImmutable($dob);
+        $to = new DateTimeImmutable($onDate);
+    } catch (Throwable $e) {
+        return '';
+    }
+    if ($to < $from) {
+        return '';
+    }
+    $diff = $from->diff($to);
+    return sprintf('%02d Y : %02d M : %02d D', (int) $diff->y, (int) $diff->m, (int) $diff->d);
+}
+
 function age_limit_failure(?string $dob, string $onDate, ?int $minMonths, ?int $maxMonths, string $noun): ?string
 {
     if ($minMonths === null && $maxMonths === null) {
         return null;
     }
-    $completed = format_completed_age($dob, $onDate);
+    $short = format_age_ymd_short($dob, $onDate);
     $nounLabel = $noun === 'badge' ? 'proficiency badge' : 'award';
-    if ($completed === '') {
-        return 'Add a date of birth on the scout record before this ' . $nounLabel . ' can be checked for age.';
+    if ($short === '') {
+        return 'DOB required for ' . $nounLabel . ' age check';
     }
     if ($minMonths !== null) {
         $open = shift_date_by_months((string) $dob, $minMonths);
         if ($open !== null && $onDate < $open) {
-            return 'Under age. On the passed date this scout is ' . $completed . '. This ' . $nounLabel . ' can be given from ' . format_age_months($minMonths) . ', which is ' . fmt_date($open) . '.';
+            return 'Under Age: ' . $short;
         }
     }
     if ($maxMonths !== null) {
         $close = shift_date_by_months((string) $dob, $maxMonths);
         if ($close !== null && $onDate > $close) {
-            return 'Over age. On the passed date this scout is ' . $completed . '. This ' . $nounLabel . ' can be given only up to ' . format_age_months($maxMonths) . ', and the last eligible day was ' . fmt_date($close) . '.';
+            return 'Over Age: ' . $short;
         }
     }
     return null;
+}
+
+/** Age-band check for an award catalogue row on the passed date. */
+function award_age_failure(array $awardRow, ?string $dob, string $onDate): ?string
+{
+    return age_limit_failure(
+        $dob,
+        $onDate,
+        stored_age_months($awardRow, 'age_min'),
+        stored_age_months($awardRow, 'age_max'),
+        'award'
+    );
 }
 
 function render_assignment_error(string $error): void
@@ -1166,13 +1198,7 @@ function validate_award_assignment(mysqli $conn, string $reg, int $awardId, stri
     $years = age_years_at($scout['sc_DOB'] ?? '', $date);
     $out['age_years'] = $years;
     $out['age'] = age_at_date($scout['sc_DOB'] ?? '', $date);
-    $ageError = age_limit_failure(
-        (string) ($scout['sc_DOB'] ?? ''),
-        $date,
-        stored_age_months($item, 'age_min'),
-        stored_age_months($item, 'age_max'),
-        'award'
-    );
+    $ageError = award_age_failure($item, (string) ($scout['sc_DOB'] ?? ''), $date);
     if ($ageError !== null) {
         $out['error'] = $ageError;
         return $out;
@@ -1257,16 +1283,154 @@ function validate_proficiency_assignment(mysqli $conn, string $reg, int $profId,
     return $out;
 }
 
+/**
+ * Insert a scout award row linked to the catalogue award (by id + exact name).
+ *
+ * @param array<string,mixed> $awardRow sc_award row
+ * @param array<string,mixed>|null $exam examiner_bind_payload() result
+ * @return array{ok:bool,error?:string,name?:string,award_id?:int}
+ */
+function insert_scout_award_record(
+    mysqli $conn,
+    string $reg,
+    array $awardRow,
+    string $passedDate,
+    string $ageText,
+    ?float $ageYears,
+    ?array $exam = null,
+    string $recordedBy = ''
+): array {
+    ensure_programme_schema($conn);
+    $awardId = (int) ($awardRow['sca_Id'] ?? 0);
+    $name = trim((string) ($awardRow['sca_Name'] ?? ''));
+    if ($reg === '' || $awardId <= 0 || $name === '' || !valid_date($passedDate)) {
+        return ['ok' => false, 'error' => 'Award details are incomplete.'];
+    }
+    $by = $recordedBy !== '' ? $recordedBy : current_username();
+    $yearsSql = $ageYears === null ? '' : number_format($ageYears, 2, '.', '');
+    $exId = (int) ($exam['examiner_id'] ?? 0);
+    $exLeader = (int) ($exam['examiner_leader_id'] ?? 0);
+    $exName = (string) ($exam['examiner_name'] ?? '');
+    $exPos = (string) ($exam['examiner_position'] ?? '');
+    $exWarrant = (string) ($exam['examiner_warrant'] ?? '');
+    $hasAwardId = column_exists($conn, 'scoutaward', 'award_id');
+    $hasExam = column_exists($conn, 'scoutaward', 'examiner_id');
+    $hasYears = column_exists($conn, 'scoutaward', 'age_years');
+    $hasBy = column_exists($conn, 'scoutaward', 'recorded_by');
+
+    if ($hasExam && $hasYears && $hasBy && $hasAwardId) {
+        $stmt = $conn->prepare(
+            'INSERT INTO scoutaward (sc_RegNo, sca_Name, CompleteDate, age, age_years, recorded_by, examiner_id, examiner_leader_id, examiner_name, examiner_position, examiner_warrant, award_id)
+             VALUES (?,?,?,?,NULLIF(?, \'\'),?,?,?,?,?,?,?)'
+        );
+        if (!$stmt) {
+            return ['ok' => false, 'error' => 'Could not prepare award insert.'];
+        }
+        $stmt->bind_param(
+            'ssssssiisssi',
+            $reg,
+            $name,
+            $passedDate,
+            $ageText,
+            $yearsSql,
+            $by,
+            $exId,
+            $exLeader,
+            $exName,
+            $exPos,
+            $exWarrant,
+            $awardId
+        );
+    } elseif ($hasExam && $hasYears && $hasBy) {
+        $stmt = $conn->prepare(
+            'INSERT INTO scoutaward (sc_RegNo, sca_Name, CompleteDate, age, age_years, recorded_by, examiner_id, examiner_leader_id, examiner_name, examiner_position, examiner_warrant)
+             VALUES (?,?,?,?,NULLIF(?, \'\'),?,?,?,?,?,?)'
+        );
+        if (!$stmt) {
+            return ['ok' => false, 'error' => 'Could not prepare award insert.'];
+        }
+        $stmt->bind_param(
+            'ssssssiisss',
+            $reg,
+            $name,
+            $passedDate,
+            $ageText,
+            $yearsSql,
+            $by,
+            $exId,
+            $exLeader,
+            $exName,
+            $exPos,
+            $exWarrant
+        );
+    } elseif ($hasYears && $hasBy && $hasAwardId) {
+        $stmt = $conn->prepare(
+            'INSERT INTO scoutaward (sc_RegNo, sca_Name, CompleteDate, age, age_years, recorded_by, award_id)
+             VALUES (?,?,?,?,NULLIF(?, \'\'),?,?)'
+        );
+        if (!$stmt) {
+            return ['ok' => false, 'error' => 'Could not prepare award insert.'];
+        }
+        $stmt->bind_param('ssssssi', $reg, $name, $passedDate, $ageText, $yearsSql, $by, $awardId);
+    } elseif ($hasYears && $hasBy) {
+        $stmt = $conn->prepare(
+            'INSERT INTO scoutaward (sc_RegNo, sca_Name, CompleteDate, age, age_years, recorded_by)
+             VALUES (?,?,?,?,NULLIF(?, \'\'),?)'
+        );
+        if (!$stmt) {
+            return ['ok' => false, 'error' => 'Could not prepare award insert.'];
+        }
+        $stmt->bind_param('ssssss', $reg, $name, $passedDate, $ageText, $yearsSql, $by);
+    } elseif ($hasAwardId) {
+        $stmt = $conn->prepare('INSERT INTO scoutaward (sc_RegNo, sca_Name, CompleteDate, age, award_id) VALUES (?,?,?,?,?)');
+        if (!$stmt) {
+            return ['ok' => false, 'error' => 'Could not prepare award insert.'];
+        }
+        $stmt->bind_param('ssssi', $reg, $name, $passedDate, $ageText, $awardId);
+    } else {
+        $stmt = $conn->prepare('INSERT INTO scoutaward (sc_RegNo, sca_Name, CompleteDate, age) VALUES (?,?,?,?)');
+        if (!$stmt) {
+            return ['ok' => false, 'error' => 'Could not prepare award insert.'];
+        }
+        $stmt->bind_param('ssss', $reg, $name, $passedDate, $ageText);
+    }
+
+    if (!$stmt->execute()) {
+        $err = $stmt->error;
+        $stmt->close();
+        return ['ok' => false, 'error' => $err !== '' ? $err : 'Award insert failed.'];
+    }
+    $stmt->close();
+
+    $upd = $conn->prepare('UPDATE scout SET sc_highestAwd = ?, sc_updatedBy = ? WHERE sc_RegNo = ?');
+    if ($upd) {
+        $upd->bind_param('sss', $name, $by, $reg);
+        $upd->execute();
+        $upd->close();
+    }
+
+    return ['ok' => true, 'name' => $name, 'award_id' => $awardId];
+}
+
 /** @return list<array{name:string,CompleteDate:string,age:string,pic:string,section:string,examiner:string,examiner_position:string}> */
 function fetch_scout_award_records(mysqli $conn, string $reg): array
 {
     $rows = [];
     $hasExam = column_exists($conn, 'scoutaward', 'examiner_name');
-    $sql = $hasExam
-        ? 'SELECT a.scaw_Id AS rid, a.sca_Name, a.CompleteDate, a.age, a.examiner_name, a.examiner_position, c.sc_AwardPic AS pic, c.section_name
-           FROM scoutaward a LEFT JOIN sc_award c ON c.sca_Name = a.sca_Name WHERE a.sc_RegNo = ? ORDER BY a.CompleteDate, a.sca_Name'
-        : 'SELECT a.scaw_Id AS rid, a.sca_Name, a.CompleteDate, a.age, c.sc_AwardPic AS pic, c.section_name
-           FROM scoutaward a LEFT JOIN sc_award c ON c.sca_Name = a.sca_Name WHERE a.sc_RegNo = ? ORDER BY a.CompleteDate, a.sca_Name';
+    $hasAwardId = column_exists($conn, 'scoutaward', 'award_id');
+    if ($hasAwardId) {
+        $join = 'LEFT JOIN sc_award c ON (
+            (COALESCE(a.award_id, 0) > 0 AND c.sca_Id = a.award_id)
+            OR (COALESCE(a.award_id, 0) = 0 AND c.sca_Name = a.sca_Name)
+        )';
+    } else {
+        $join = 'LEFT JOIN sc_award c ON c.sca_Name = a.sca_Name';
+    }
+    $examCols = $hasExam ? ', a.examiner_name, a.examiner_position' : '';
+    $sql = "SELECT a.scaw_Id AS rid, a.sca_Name, a.CompleteDate, a.age{$examCols}, c.sc_AwardPic AS pic, c.section_name, c.sca_Name AS catalog_name
+            FROM scoutaward a {$join}
+            WHERE a.sc_RegNo = ?
+            ORDER BY a.CompleteDate, a.sca_Name";
     $stmt = $conn->prepare($sql);
     if (!$stmt) {
         return $rows;
@@ -1275,9 +1439,13 @@ function fetch_scout_award_records(mysqli $conn, string $reg): array
     $stmt->execute();
     $res = $stmt->get_result();
     while ($row = $res->fetch_assoc()) {
+        $displayName = trim((string) ($row['catalog_name'] ?? ''));
+        if ($displayName === '') {
+            $displayName = (string) ($row['sca_Name'] ?? '');
+        }
         $rows[] = [
             'rid' => (int) ($row['rid'] ?? 0),
-            'name' => upper_text($row['sca_Name'] ?? ''),
+            'name' => upper_text($displayName),
             'CompleteDate' => (string) $row['CompleteDate'],
             'age' => (string) ($row['age'] ?? ''),
             'pic' => (string) ($row['pic'] ?? ''),

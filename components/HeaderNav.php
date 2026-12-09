@@ -66,6 +66,7 @@ $pageTitles = [
     '/index.php' => 'Dashboard',
     '/pages/Scout.php' => 'Scout records',
     '/pages/CreateScout.php' => 'Register scout',
+    '/pages/BulkRegisterScouts.php' => 'Bulk register scouts',
     '/pages/UpdateScout.php' => 'Update scout',
     '/pages/IssuePin.php' => 'Issue access PIN',
     '/pages/Awards.php' => 'Award catalogue',
@@ -173,11 +174,11 @@ $noticeCount = count($mastNotices);
             <a class="<?php echo $active('/') ? 'is-active' : ''; ?>" href="/"><?php echo $navIco('dashboard'); ?> Dashboard</a>
             <?php endif; ?>
             <?php if ($canViewScouts): ?>
-            <a class="<?php echo $active('/pages/Scout.php') || $active('/pages/UpdateScout.php') || $active('/pages/IssuePin.php') ? 'is-active' : ''; ?>" href="/pages/Scout.php"><?php echo $navIco('scouts'); ?> Scout records</a>
+            <a class="<?php echo $active('/pages/Scout.php') || $active('/pages/UpdateScout.php') || $active('/pages/IssuePin.php') || $active('/pages/BulkRegisterScouts.php') ? 'is-active' : ''; ?>" href="/pages/Scout.php"><?php echo $navIco('scouts'); ?> Scout records</a>
             <?php endif; ?>
             <?php if ($canWrite): ?>
                 <div class="sidebar-label">Membership</div>
-                <a class="<?php echo $active('/pages/CreateScout.php') ? 'is-active' : ''; ?>" href="/pages/CreateScout.php"><?php echo $navIco('register'); ?> Register scout</a>
+                <a class="<?php echo $active('/pages/CreateScout.php') || $active('/pages/BulkRegisterScouts.php') ? 'is-active' : ''; ?>" href="/pages/CreateScout.php"><?php echo $navIco('register'); ?> Register scout</a>
             <?php endif; ?>
             <?php if ($canCatalogue || $canEditProgress || $canExaminers || $canEventsManage || (!$canWrite && $canMarkAttendance)): ?>
                 <div class="sidebar-label">Programme</div>

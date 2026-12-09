@@ -94,6 +94,18 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         if ($joinRaw !== '' && $join === '') {
             $errors['sc_JoinDate'] = 'Invalid join date';
         }
+        if (empty($errors['sc_Section']) && empty($errors['sc_DOB']) && empty($errors['sc_JoinDate'])) {
+            $dobForAge = $dob !== '' ? $dob : (string) ($scout['sc_DOB'] ?? '');
+            $joinForAge = $join !== '' ? $join : ((string) ($scout['sc_JoinDate'] ?? '') !== '' ? (string) $scout['sc_JoinDate'] : date('Y-m-d'));
+            if ($dobForAge === '' || strpos($dobForAge, '0000') === 0) {
+                $errors['sc_DOB'] = 'Date of birth is required to check the section age band.';
+            } else {
+                $sectionAgeErr = scout_section_age_failure($dobForAge, $joinForAge, $section);
+                if ($sectionAgeErr !== null) {
+                    $errors['sc_DOB'] = $sectionAgeErr;
+                }
+            }
+        }
         if ($emailRaw !== '' && $email === '') {
             $errors['sc_Email'] = 'Email is invalid';
         }

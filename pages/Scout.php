@@ -171,7 +171,10 @@ if ($stmt) {
             <p class="lede">Search and manage youth membership for your access scope.</p>
         </div>
         <?php if ($canEdit): ?>
-            <a href="CreateScout.php" class="btn btn-success"><?php echo ks_icon('user-plus', 'ks-icon', 16); ?> Register scout</a>
+            <div class="ks-page-actions">
+                <a href="BulkRegisterScouts.php" class="btn btn-primary"><?php echo ks_icon('upload', 'ks-icon', 16); ?> Bulk upload</a>
+                <a href="CreateScout.php" class="btn btn-success"><?php echo ks_icon('user-plus', 'ks-icon', 16); ?> Register scout</a>
+            </div>
         <?php endif; ?>
     </div>
     <?php render_flash($flash); ?>

@@ -242,6 +242,74 @@ function scout_section_catalog()
     ];
 }
 
+/**
+ * Age band (completed years) for a section name.
+ * @return array{min:?float,max:?float,name:string}|null
+ */
+function scout_section_age_limits(string $section): ?array
+{
+    $section = normalize_scout_section($section);
+    if ($section === '') {
+        return null;
+    }
+    foreach (scout_section_catalog() as $s) {
+        if (strcasecmp((string) $s['name'], $section) === 0) {
+            return [
+                'min' => isset($s['age_min']) ? (float) $s['age_min'] : null,
+                'max' => isset($s['age_max']) ? (float) $s['age_max'] : null,
+                'name' => (string) $s['name'],
+            ];
+        }
+    }
+    return null;
+}
+
+/**
+ * Under/over-age message for registering into a section on $onDate (usually join date).
+ * Returns null when the age is within the section band.
+ */
+function scout_section_age_failure(?string $dob, string $onDate, string $section): ?string
+{
+    $limits = scout_section_age_limits($section);
+    if ($limits === null) {
+        return null;
+    }
+    $dob = trim((string) $dob);
+    $onDate = trim($onDate);
+    if ($dob === '' || strpos($dob, '0000') === 0) {
+        return 'DOB required';
+    }
+    if ($onDate === '' || !function_exists('valid_date') || !valid_date($onDate)) {
+        return 'Join date required';
+    }
+    if (!function_exists('age_years_at')) {
+        return null;
+    }
+    $years = age_years_at($dob, $onDate);
+    if ($years === null) {
+        return 'DOB must be on or before join date';
+    }
+    $short = function_exists('format_age_ymd_short')
+        ? format_age_ymd_short($dob, $onDate)
+        : (string) $years;
+    if ($short === '') {
+        return 'DOB required';
+    }
+    $min = $limits['min'];
+    $max = $limits['max'];
+    if ($min !== null && $years < $min) {
+        return 'Under Age: ' . $short;
+    }
+    if ($max !== null) {
+        // Rover band is open at the top until archive age (match integrity_outside_band).
+        $over = strcasecmp($limits['name'], 'Rover') === 0 ? ($years >= $max) : ($years > $max);
+        if ($over) {
+            return 'Over Age: ' . $short;
+        }
+    }
+    return null;
+}
+
 /** Filter / UI options including parent Scout (Junior + Senior). */
 function scout_section_filter_options(): array
 {

@@ -114,10 +114,24 @@ Sections: **Supipi (SU), Singithi (SI), Cub (CU), Scout (SC), Rover (RO)**.
 
 **Path:** `/pages/CreateScout.php`
 
-1. Enter names (saved **UPPERCASE**), gender, section, Scout group (from Warrant DB).
-2. Confirm serial and registered year; the portal builds the register number.
-3. Complete address, contacts, consent, and safety notes as required.
-4. Save. The scout appears in Scout records.
+1. Enter names (saved **UPPERCASE**), gender, **date of birth**, section, Scout group (from Warrant DB).  
+2. DOB is checked against the section age band on the join date (under/over age is refused).  
+3. Confirm serial and registered year; the portal builds the register number.  
+4. Complete address, contacts, consent, and safety notes as required.  
+5. Save. The scout appears in Scout records.
+
+### Bulk register scouts (CSV)
+
+**Path:** `/pages/BulkRegisterScouts.php` (also **Bulk upload** on Register scout / Scout records)
+
+1. Download the CSV template.  
+2. Fill rows for **one section only** (e.g. all Singithi). Use `firstname` + `lastname`, or a single `name` column (system splits before/after the last space).  
+3. Leave `reg_no` blank to auto-generate, or supply a valid register number.  
+4. On the upload page, choose the **Membership Badge** (awards with “Membership” in the name) and one **examiner** for the whole file.  
+5. Upload. Valid rows create the scout and membership award; bad rows are skipped with an error in the **result CSV**. Section and Membership Badge age bands are checked on **date_passed_membership_badge** (not join date).  
+6. Download the result CSV for assigned register numbers and errors.  
+
+Assign award / proficiency also refuses under/over age using the catalogue min/max ages on the passed date.
 
 ### Update scout
 

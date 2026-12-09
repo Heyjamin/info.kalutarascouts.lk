@@ -276,6 +276,7 @@
     $table.wrap($wrap);
     $wrap = $table.parent();
 
+    var scrollX = $table.attr('data-ks-scroll-x') === '1';
     var api = $table.DataTable({
       paging: true,
       pageLength: pageLen,
@@ -285,7 +286,8 @@
       info: true,
       searching: searchable,
       search: { smart: true },
-      autoWidth: false,
+      autoWidth: !scrollX,
+      scrollX: scrollX,
       stateSave: false,
       columnDefs: [
         { targets: 'ks-select-col', orderable: false, searchable: false, className: 'no-export no-print' },

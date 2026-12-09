@@ -57,8 +57,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         if (!validate_person_name($fields['sc_lastName'], 'Last name', $err)) {
             $errors['sc_lastName'] = $err;
         }
-        if ($fields['sc_DOB'] === '' && request_string('sc_DOB', 10) !== '') {
-            $errors['sc_DOB'] = 'Date of birth is invalid.';
+        if ($fields['sc_DOB'] === '') {
+            $errors['sc_DOB'] = request_string('sc_DOB', 10) !== ''
+                ? 'Date of birth is invalid.'
+                : 'Date of birth is required to check the section age band.';
         }
         if ($fields['sc_Gender'] === '') {
             $errors['sc_Gender'] = 'Gender is required.';
@@ -85,6 +87,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         } else {
             $fields['sc_Section'] = normalize_scout_section($fields['sc_Section']);
             $sectionCode = scout_section_code_from_name($fields['sc_Section']);
+            if (empty($errors['sc_DOB'])) {
+                $joinForAge = $fields['sc_JoinDate'] !== '' ? $fields['sc_JoinDate'] : date('Y-m-d');
+                $sectionAgeErr = scout_section_age_failure($fields['sc_DOB'], $joinForAge, $fields['sc_Section']);
+                if ($sectionAgeErr !== null) {
+                    $errors['sc_DOB'] = $sectionAgeErr;
+                }
+            }
         }
 
         $year = preg_replace('/\D+/', '', $fields['reg_year']);
@@ -266,7 +275,10 @@ $guardianForm = guardians_for_form(
             <h2><?php echo ks_icon('user-plus', 'ks-icon', 20); ?> Register scout</h2>
             <p class="lede">New youth membership for the Kalutara District register.</p>
         </div>
-        <a href="Scout.php" class="btn btn-secondary"><?php echo ks_icon('arrow-left', 'ks-icon', 16); ?> Back to records</a>
+        <div class="ks-page-actions">
+            <a href="BulkRegisterScouts.php" class="btn btn-primary"><?php echo ks_icon('upload', 'ks-icon', 16); ?> Bulk upload</a>
+            <a href="Scout.php" class="btn btn-secondary"><?php echo ks_icon('arrow-left', 'ks-icon', 16); ?> Back to records</a>
+        </div>
     </div>
     <?php if (isset($errors['general'])): ?><div class="alert alert-danger"><?php echo h($errors['general']); ?></div><?php endif; ?>
     <?php if (isset($errors['sc_RegNo'])): ?><div class="alert alert-danger"><?php echo h($errors['sc_RegNo']); ?></div><?php endif; ?>
@@ -344,8 +356,9 @@ $guardianForm = guardians_for_form(
                 <input class="form-control ks-upper" name="sc_lastName" value="<?php echo h_upper($fields['sc_lastName']); ?>" required>
             </div>
             <div class="col-md-4">
-                <label class="form-label">Date of birth</label>
-                <input type="date" class="form-control" name="sc_DOB" value="<?php echo h($fields['sc_DOB']); ?>">
+                <label class="form-label">Date of birth *</label>
+                <input type="date" class="form-control" name="sc_DOB" value="<?php echo h($fields['sc_DOB']); ?>" required>
+                <?php if (isset($errors['sc_DOB'])): ?><div class="text-danger"><?php echo h($errors['sc_DOB']); ?></div><?php endif; ?>
             </div>
             <div class="col-md-4">
                 <label class="form-label">Join date</label>
