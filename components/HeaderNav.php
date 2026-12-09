@@ -231,7 +231,7 @@ $noticeCount = count($mastNotices);
             <?php endif; ?>
             <?php if ($isPortalAdmin || ($accessLevel === 'district' && $canDashboard)): ?>
             <div class="sidebar-label">District</div>
-            <a href="<?php echo htmlspecialchars(WDB_LEADERS_URL, ENT_QUOTES, 'UTF-8'); ?>" target="_blank" rel="noopener"><?php echo $navIco('external'); ?> Leaders &amp; warrants</a>
+            <a href="<?php echo htmlspecialchars(rtrim(WDB_LEADERS_URL, '/') . '/sign-in', ENT_QUOTES, 'UTF-8'); ?>" target="_blank" rel="noopener"><?php echo $navIco('external'); ?> Leaders &amp; warrants</a>
             <?php endif; ?>
         </nav>
     </aside>

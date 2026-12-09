@@ -324,6 +324,7 @@ function fetch_wdb_examiner_candidates_from_leaders_schema(mysqli $conn_wdb): ar
         'l.id AS leader_id',
         'l.registration_number AS leader_reg',
         'p.full_name AS full_name',
+        'COALESCE(p.nic, \'\') AS nic',
         'COALESCE(p.address, \'\') AS address',
         'COALESCE(p.phone, \'\') AS contact_number',
         'COALESCE(p.email, \'\') AS email_address',
@@ -392,6 +393,7 @@ function fetch_wdb_examiner_candidates_from_leaders_schema(mysqli $conn_wdb): ar
                 'leader_id' => $id,
                 'warrant_no' => '',
                 'full_name' => trim((string) ($row['full_name'] ?? '')),
+                'nic' => examiner_normalize_nic((string) ($row['nic'] ?? '')),
                 'position_name' => '',
                 'group_name' => trim((string) ($row['group_name'] ?? '')),
                 'school_name' => trim((string) ($row['school_name'] ?? '')),
@@ -852,7 +854,7 @@ function lookup_wdb_examiner_by_nic(mysqli $conn_wdb, string $nicInput): ?array
                     SELECT dp.name
                     FROM leader_district_appointments lda
                     JOIN district_posts dp ON dp.id = lda.district_post_id
-                    WHERE lda.leader_id = l.id AND lda.is_current = 1
+                    WHERE lda.leader_id = l.id AND lda.retired_on IS NULL
                     ORDER BY lda.id DESC
                     LIMIT 1
                 ), '') AS district_position
@@ -913,6 +915,100 @@ function lookup_wdb_examiner_by_nic(mysqli $conn_wdb, string $nicInput): ?array
         'photo_path' => $photoPath,
         'photo_url' => $photoUrl,
     ];
+}
+
+/**
+ * Resync an internal badge examiner from kalutar1_wdb (by wdb_leader_id or NIC) and return the refreshed row.
+ *
+ * @param array<string,mixed> $examiner
+ * @return array<string,mixed>
+ */
+function sync_internal_examiner_from_wdb(mysqli $conn, mysqli $conn_wdb, array $examiner): array
+{
+    $id = (int) ($examiner['id'] ?? 0);
+    if ($id <= 0 || examiner_is_external($examiner)) {
+        return $examiner;
+    }
+    $leaderId = (int) ($examiner['wdb_leader_id'] ?? 0);
+    $nic = examiner_normalize_nic((string) ($examiner['nic'] ?? ''));
+
+    // If we have wdb_leader_id but no NIC yet, fetch NIC from WDB people via leaders.
+    if ($nic === '' && $leaderId > 0) {
+        $st = @$conn_wdb->prepare('SELECT COALESCE(p.nic, \'\') AS nic FROM leaders l JOIN people p ON p.id = l.person_id WHERE l.id = ? LIMIT 1');
+        if ($st) {
+            $st->bind_param('i', $leaderId);
+            if ($st->execute()) {
+                $r = $st->get_result()->fetch_assoc();
+                if ($r) {
+                    $nic = examiner_normalize_nic((string) ($r['nic'] ?? ''));
+                }
+            }
+            $st->close();
+        }
+    }
+    if ($nic === '') {
+        return $examiner;
+    }
+
+    $wdb = lookup_wdb_examiner_by_nic($conn_wdb, $nic);
+    if (!$wdb) {
+        return $examiner;
+    }
+
+    $sets = ['nic=?'];
+    $types = 's';
+    $vals = [$nic];
+    $updated = $examiner;
+    $updated['nic'] = $nic;
+
+    $map = [
+        'full_name' => ['val' => strtoupper(trim((string) ($wdb['full_name'] ?? ''))), 'max' => 200],
+        'position_name' => ['val' => trim((string) ($wdb['position_name'] ?? '')), 'max' => 120],
+        'warrant_no' => ['val' => trim((string) ($wdb['warrant_no'] ?? '')), 'max' => 80],
+        'group_name' => ['val' => trim((string) ($wdb['group_name'] ?? '')), 'max' => 200],
+        'school_name' => ['val' => trim((string) ($wdb['school_name'] ?? '')), 'max' => 200],
+        'address' => ['val' => strtoupper(trim((string) ($wdb['address'] ?? ''))), 'max' => 255],
+        'contact_number' => ['val' => trim((string) ($wdb['contact_number'] ?? '')), 'max' => 30],
+        'email_address' => ['val' => trim((string) ($wdb['email_address'] ?? '')), 'max' => 150],
+        'photo_path' => ['val' => trim((string) ($wdb['photo_path'] ?? '')), 'max' => 200],
+    ];
+    foreach ($map as $col => $cfg) {
+        if ($cfg['val'] !== '') {
+            $v = substr($cfg['val'], 0, $cfg['max']);
+            $sets[] = "`{$col}`=?";
+            $types .= 's';
+            $vals[] = $v;
+            $updated[$col] = $v;
+        }
+    }
+
+    $wdbLeaderId = (int) ($wdb['leader_id'] ?? 0);
+    if ($wdbLeaderId > 0 && $leaderId <= 0) {
+        $dup = $conn->prepare('SELECT id FROM badge_examiner WHERE wdb_leader_id = ? AND id <> ? LIMIT 1');
+        $taken = false;
+        if ($dup) {
+            $dup->bind_param('ii', $wdbLeaderId, $id);
+            $dup->execute();
+            $taken = (bool) $dup->get_result()->fetch_assoc();
+            $dup->close();
+        }
+        if (!$taken) {
+            $sets[] = 'wdb_leader_id=?';
+            $types .= 'i';
+            $vals[] = $wdbLeaderId;
+            $updated['wdb_leader_id'] = $wdbLeaderId;
+        }
+    }
+
+    $types .= 'i';
+    $vals[] = $id;
+    $upd = $conn->prepare('UPDATE badge_examiner SET ' . implode(', ', $sets) . ' WHERE id=?');
+    if ($upd) {
+        $upd->bind_param($types, ...$vals);
+        $upd->execute();
+        $upd->close();
+    }
+    return $updated;
 }
 
 /**
@@ -998,13 +1094,16 @@ function register_badge_examiner(mysqli $conn, array $candidate, string $by): ar
         $photo = 'wdb:' . ltrim(str_replace('\\', '/', $photo), '/');
     }
     $photo = substr($photo, 0, 200);
+    $nicNorm = examiner_normalize_nic((string) ($candidate['nic'] ?? ''));
+    $nicVal = $nicNorm !== '' ? $nicNorm : null;
 
     $stmt = $conn->prepare('INSERT INTO badge_examiner
-        (wdb_leader_id, warrant_no, full_name, position_name, group_name, school_name, address, contact_number, email_address, photo_path, is_active, registered_by)
-        VALUES (?,?,?,?,?,?,?,?,?,?,1,?)
+        (wdb_leader_id, warrant_no, full_name, nic, position_name, group_name, school_name, address, contact_number, email_address, photo_path, is_active, registered_by)
+        VALUES (?,?,?,?,?,?,?,?,?,?,?,1,?)
         ON DUPLICATE KEY UPDATE
           warrant_no = VALUES(warrant_no),
           full_name = VALUES(full_name),
+          nic = COALESCE(VALUES(nic), nic),
           position_name = VALUES(position_name),
           group_name = VALUES(group_name),
           school_name = VALUES(school_name),
@@ -1017,7 +1116,7 @@ function register_badge_examiner(mysqli $conn, array $candidate, string $by): ar
     if (!$stmt) {
         return ['ok' => false, 'error' => 'Could not prepare examiner registration.'];
     }
-    $stmt->bind_param('issssssssss', $leaderId, $warrant, $name, $pos, $group, $school, $address, $phone, $email, $photo, $by);
+    $stmt->bind_param('isssssssssss', $leaderId, $warrant, $name, $nicVal, $pos, $group, $school, $address, $phone, $email, $photo, $by);
     $ok = $stmt->execute();
     $stmt->close();
     if (!$ok) {

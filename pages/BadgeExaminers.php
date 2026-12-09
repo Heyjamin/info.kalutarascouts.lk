@@ -181,6 +181,18 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
     if (isset($_POST['save_examiner_profile'])) {
         $eid = request_int('examiner_id', 0);
+        $exRow = null;
+        foreach (fetch_registered_examiners($conn, false) as $row) {
+            if ((int) $row['id'] === $eid) {
+                $exRow = $row;
+                break;
+            }
+        }
+        if ($exRow && !examiner_is_external($exRow)) {
+            flash_set('warning', 'Internal examiner personal details are synced from the Warrant registry and cannot be edited here.');
+            header('Location: BadgeExaminers.php?edit=' . $eid);
+            exit();
+        }
         $payload = [
             'examiner_type' => request_enum('examiner_type', ['internal', 'external'], 'internal'),
             'full_name' => request_string('full_name', 200),
@@ -298,6 +310,9 @@ foreach (fetch_registered_examiners($conn, false) as $row) {
         $editExaminer = $row;
         break;
     }
+}
+if ($editExaminer && !examiner_is_external($editExaminer)) {
+    $editExaminer = sync_internal_examiner_from_wdb($conn, $conn_wdb, $editExaminer);
 }
 $editAwardIds = $editExaminer ? fetch_examiner_award_ids($conn, (int) $editExaminer['id']) : [];
 $editProfIds = $editExaminer ? fetch_examiner_proficiency_ids($conn, (int) $editExaminer['id']) : [];
@@ -549,6 +564,68 @@ $externalProfIds = $externalFailed ? request_id_list('proficiency_ids') : [];
                 <?php endif; ?>
             </p>
 
+            <?php if (!$editIsExternal): ?>
+                <div class="row g-3" style="margin-bottom:1.25rem;">
+                    <div class="col-12">
+                        <h4 class="examiner-subhead">Examiner details</h4>
+                        <p class="hint mb-0">Synced from the Warrant registry by NIC. Personal details are read-only here; edit awards and proficiency badges below.</p>
+                    </div>
+                    <div class="col-md-3">
+                        <label class="form-label">Passport photo</label>
+                        <div class="examiner-photo-box">
+                            <?php if ($editPhotoUrl !== ''): ?>
+                                <img class="portrait-bust" src="<?php echo h($editPhotoUrl); ?>" alt="">
+                            <?php else: ?>
+                                <span class="portrait-missing">No photo</span>
+                            <?php endif; ?>
+                        </div>
+                    </div>
+                    <div class="col-md-9">
+                        <div class="row g-3">
+                            <div class="col-md-4">
+                                <label class="form-label">Examiner type</label>
+                                <input class="form-control" readonly value="Internal">
+                            </div>
+                            <div class="col-md-5">
+                                <label class="form-label">Full name</label>
+                                <input class="form-control ks-upper" readonly value="<?php echo h_upper($editExaminer['full_name'] ?? ''); ?>">
+                            </div>
+                            <div class="col-md-3">
+                                <label class="form-label">NIC</label>
+                                <input class="form-control ks-upper" readonly value="<?php echo h_upper($editExaminer['nic'] ?? ''); ?>">
+                            </div>
+                            <div class="col-md-6">
+                                <label class="form-label">Position name</label>
+                                <input class="form-control" readonly value="<?php echo h($editExaminer['position_name'] ?? ''); ?>">
+                            </div>
+                            <div class="col-md-6">
+                                <label class="form-label">Warrant no</label>
+                                <input class="form-control" readonly value="<?php echo h($editExaminer['warrant_no'] ?? ''); ?>">
+                            </div>
+                            <div class="col-md-6">
+                                <label class="form-label">Group name</label>
+                                <input class="form-control" readonly value="<?php echo h($editExaminer['group_name'] ?? ''); ?>">
+                            </div>
+                            <div class="col-md-6">
+                                <label class="form-label">School / institute</label>
+                                <input class="form-control" readonly value="<?php echo h($editExaminer['school_name'] ?? ''); ?>">
+                            </div>
+                            <div class="col-12">
+                                <label class="form-label">Address</label>
+                                <textarea class="form-control ks-upper" rows="2" readonly><?php echo h_upper($editExaminer['address'] ?? ''); ?></textarea>
+                            </div>
+                            <div class="col-md-6">
+                                <label class="form-label">Contact number</label>
+                                <input class="form-control" readonly value="<?php echo h($editExaminer['contact_number'] ?? ''); ?>">
+                            </div>
+                            <div class="col-md-6">
+                                <label class="form-label">Email address</label>
+                                <input class="form-control" readonly value="<?php echo h($editExaminer['email_address'] ?? ''); ?>">
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            <?php else: ?>
             <form method="post" data-examiner-form class="row g-3" style="margin-bottom:1.25rem;" <?php echo $editCanUpload ? 'enctype="multipart/form-data"' : ''; ?>>
                 <?php echo csrf_field(); ?>
                 <input type="hidden" name="examiner_id" value="<?php echo (int) $editExaminer['id']; ?>">
@@ -703,7 +780,10 @@ $externalProfIds = $externalFailed ? request_id_list('proficiency_ids') : [];
                 var el = form ? form.querySelector('select[name="' + name + '"]') : null;
                 if (!el) return;
                 var mirrorId = 'wdb_mirror_' + name;
+                var displayId = 'wdb_display_' + name;
                 var mirror = document.getElementById(mirrorId);
+                var display = document.getElementById(displayId);
+                var wrapper = (el.tomselect && el.tomselect.wrapper) ? el.tomselect.wrapper : el;
                 if (val !== null && val !== '') {
                   var matched = false;
                   for (var i = 0; i < el.options.length; i++) {
@@ -730,6 +810,17 @@ $externalProfIds = $externalFailed ? request_id_list('proficiency_ids') : [];
                 if (lock) {
                   el.disabled = true;
                   if (el.tomselect) el.tomselect.disable();
+                  wrapper.style.display = 'none';
+                  if (!display) {
+                    display = document.createElement('input');
+                    display.type = 'text';
+                    display.id = displayId;
+                    display.className = 'form-control';
+                    display.readOnly = true;
+                    wrapper.parentNode.insertBefore(display, wrapper.nextSibling);
+                  }
+                  var selOpt = el.options[el.selectedIndex];
+                  display.value = (selOpt && selOpt.textContent) ? selOpt.textContent.trim() : el.value;
                   if (!mirror) {
                     mirror = document.createElement('input');
                     mirror.type = 'hidden';
@@ -741,6 +832,8 @@ $externalProfIds = $externalFailed ? request_id_list('proficiency_ids') : [];
                 } else {
                   el.disabled = false;
                   if (el.tomselect) el.tomselect.enable();
+                  wrapper.style.display = '';
+                  if (display) display.remove();
                   if (mirror) mirror.remove();
                 }
               }
@@ -842,6 +935,7 @@ $externalProfIds = $externalFailed ? request_id_list('proficiency_ids') : [];
               syncType();
             })();
             </script>
+            <?php endif; ?>
 
             <?php if (!$editIsExternal): ?>
             <form method="post" id="examiner-awards" data-examiner-form class="row g-3" style="margin-bottom:1.25rem;">
