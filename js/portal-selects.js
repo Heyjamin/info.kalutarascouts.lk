@@ -32,10 +32,33 @@
       },
       onInitialize: function () {
         this.wrapper.classList.add('ks-tomselect');
+      },
+      onDropdownOpen: function () {
+        openInstances.add(this);
+        this.positionDropdown();
+      },
+      onDropdownClose: function () {
+        openInstances.delete(this);
       }
     });
     return ts;
   }
+
+  var openInstances = new Set();
+  var rafId = 0;
+  function repositionOpen(e) {
+    if (!openInstances.size) return;
+    if (e && e.target && e.target.closest && e.target.closest('.ts-dropdown')) return;
+    if (rafId) return;
+    rafId = window.requestAnimationFrame(function () {
+      rafId = 0;
+      openInstances.forEach(function (ts) {
+        if (ts.isOpen) ts.positionDropdown();
+      });
+    });
+  }
+  window.addEventListener('scroll', repositionOpen, { passive: true, capture: true });
+  window.addEventListener('resize', repositionOpen, { passive: true });
 
   function initAll(root) {
     var scope = root && root.querySelectorAll ? root : document;

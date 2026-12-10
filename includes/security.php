@@ -346,7 +346,7 @@ function validate_date_field(string $value, string $label, ?string &$error = nul
 /**
  * Embed a managed Turnstile widget. $action must match the server expectedAction.
  */
-function turnstile_widget(string $action = 'login', string $theme = 'light'): string
+function turnstile_widget(string $action = 'login', string $theme = 'auto'): string
 {
     if (!turnstile_widget_ready()) {
         return '<div class="alert alert-danger">Human verification is not configured. Set TURNSTILE_SITE_KEY.</div>';
@@ -359,7 +359,7 @@ function turnstile_widget(string $action = 'login', string $theme = 'light'): st
         $action = 'login';
     }
     $site = htmlspecialchars(turnstile_site_key(), ENT_QUOTES, 'UTF-8');
-    $theme = $theme === 'dark' ? 'dark' : 'light';
+    $theme = in_array($theme, ['dark', 'light', 'auto'], true) ? $theme : 'auto';
     $actionAttr = htmlspecialchars($action, ENT_QUOTES, 'UTF-8');
     return '<div class="cf-turnstile" data-sitekey="' . $site . '" data-theme="' . $theme . '" data-action="' . $actionAttr . '"></div>';
 }

@@ -2790,3 +2790,402 @@ function finance_report_summary(mysqli $conn, string $fyLabel): array
         'balances' => finance_balances($conn),
     ];
 }
+
+/**
+ * Cumulative balance of a ledger account as at a date.
+ * When $openingForDate is true, includes all entries strictly before $date
+ * plus any 'opening' entries dated on $date itself.
+ */
+function finance_account_balance_as_at(mysqli $conn, string $accountCode, string $date, bool $openingForDate = false): float
+{
+    $sql = $openingForDate
+        ? "SELECT COALESCE(SUM(CASE WHEN direction='in' THEN amount ELSE -amount END), 0)
+           FROM finance_ledger_entry
+           WHERE account_code = ? AND (entry_date < ? OR (entry_date = ? AND entry_type = 'opening'))"
+        : "SELECT COALESCE(SUM(CASE WHEN direction='in' THEN amount ELSE -amount END), 0)
+           FROM finance_ledger_entry
+           WHERE account_code = ? AND entry_date <= ?";
+    $stmt = $conn->prepare($sql);
+    if (!$stmt) {
+        return 0.0;
+    }
+    if ($openingForDate) {
+        $stmt->bind_param('sss', $accountCode, $date, $date);
+    } else {
+        $stmt->bind_param('ss', $accountCode, $date);
+    }
+    $amt = 0.0;
+    if ($stmt->execute()) {
+        $stmt->bind_result($amt);
+        $stmt->fetch();
+    }
+    $stmt->close();
+    return round((float) $amt, 2);
+}
+
+/** Human-readable Chartered Accountant label for a ledger entry_type. */
+function finance_entry_type_label(string $entryType): string
+{
+    $map = [
+        'opening' => 'Opening Balance',
+        'invoice_receipt' => 'Receipt (Invoice)',
+        'bank_deposit' => 'Cash Deposit to Bank (Contra)',
+        'cash_draw' => 'Cash Drawn from Bank (Contra)',
+        'cash_payment' => 'Cash Payment Voucher',
+        'bank_withdrawal' => 'Bank Payment Voucher',
+        'nhq_payment' => 'NHQ Census Remittance',
+        'staff_credit' => 'Staff Cash Advance (Credit Note)',
+        'staff_credit_settle' => 'Staff Credit Settlement',
+        'bank_charge' => 'Bank Charges',
+        'bank_interest' => 'Bank Interest Received',
+        'reversal' => 'Reversal / Void',
+        'adjustment' => 'Ledger Adjustment',
+    ];
+    return $map[$entryType] ?? ucwords(str_replace('_', ' ', $entryType));
+}
+
+/**
+ * Resolve source document numbers (KS-INV-..., KS-PV-..., KS-CN-...) for ledger rows.
+ *
+ * @param list<array<string,mixed>> $rows
+ * @return array<string,string> keyed by "{ref_type}:{ref_id}"
+ */
+function finance_ledger_doc_refs(mysqli $conn, array $rows): array
+{
+    $byType = ['invoice' => [], 'withdrawal' => [], 'credit_note' => []];
+    foreach ($rows as $r) {
+        $rt = (string) ($r['ref_type'] ?? '');
+        $rid = (int) ($r['ref_id'] ?? 0);
+        if ($rid > 0 && isset($byType[$rt])) {
+            $byType[$rt][$rid] = $rid;
+        }
+    }
+    $refs = [];
+    if ($byType['invoice']) {
+        $in = implode(',', array_map('intval', $byType['invoice']));
+        $res = @$conn->query("SELECT id, invoice_no FROM finance_invoice WHERE id IN ({$in})");
+        while ($res && ($row = $res->fetch_assoc())) {
+            $refs['invoice:' . (int) $row['id']] = (string) $row['invoice_no'];
+        }
+        if ($res) $res->free();
+    }
+    if ($byType['withdrawal']) {
+        $in = implode(',', array_map('intval', $byType['withdrawal']));
+        $res = @$conn->query("SELECT withdrawal_id, voucher_no FROM finance_payment_voucher WHERE withdrawal_id IN ({$in})");
+        while ($res && ($row = $res->fetch_assoc())) {
+            $refs['withdrawal:' . (int) $row['withdrawal_id']] = (string) $row['voucher_no'];
+        }
+        if ($res) $res->free();
+    }
+    if ($byType['credit_note']) {
+        $in = implode(',', array_map('intval', $byType['credit_note']));
+        $res = @$conn->query("SELECT id, note_no FROM finance_credit_note WHERE id IN ({$in})");
+        while ($res && ($row = $res->fetch_assoc())) {
+            $refs['credit_note:' . (int) $row['id']] = (string) $row['note_no'];
+        }
+        if ($res) $res->free();
+    }
+    return $refs;
+}
+
+/**
+ * Chartered Accountant Standard Annual Balance Sheet (Statement of Financial Position)
+ * as at the end of a financial year, with comparative opening balances.
+ */
+function finance_balance_sheet(mysqli $conn, string $fyLabel): array
+{
+    finance_ensure_fy($conn, $fyLabel);
+    $dates = finance_fy_dates($conn, $fyLabel);
+    $start = $dates['start'];
+    $end = $dates['end'];
+
+    $openCash = finance_account_balance_as_at($conn, 'cash_on_hand', $start, true);
+    $openBank = finance_account_balance_as_at($conn, 'bank', $start, true);
+    $openNhq = finance_account_balance_as_at($conn, 'due_to_nhq', $start, true);
+    $openCred = finance_account_balance_as_at($conn, 'due_to_creditors', $start, true);
+
+    $closeCash = finance_account_balance_as_at($conn, 'cash_on_hand', $end, false);
+    $closeBank = finance_account_balance_as_at($conn, 'bank', $end, false);
+    $closeNhq = finance_account_balance_as_at($conn, 'due_to_nhq', $end, false);
+    $closeCred = finance_account_balance_as_at($conn, 'due_to_creditors', $end, false);
+
+    $openTotalAssets = round($openCash + $openBank, 2);
+    $openTotalLiab = round($openNhq + $openCred, 2);
+    $openFund = round($openTotalAssets - $openTotalLiab, 2);
+
+    $closeTotalAssets = round($closeCash + $closeBank, 2);
+    $closeTotalLiab = round($closeNhq + $closeCred, 2);
+    $closeFund = round($closeTotalAssets - $closeTotalLiab, 2);
+    $netSurplus = round($closeFund - $openFund, 2);
+
+    // Income & expenditure movement notes for the FY (unrestricted receipts & expenses)
+    $summary = finance_report_summary($conn, $fyLabel);
+    $unrestrictedReceipts = round(
+        (float) ($summary['income']['donation'] ?? 0) + (float) ($summary['income']['other'] ?? 0),
+        2
+    );
+    $censusReceipts = round(
+        (float) ($summary['income']['census_scout'] ?? 0) + (float) ($summary['income']['census_leader'] ?? 0),
+        2
+    );
+    $bankInterest = round((float) ($summary['bank_interest'] ?? 0), 2);
+    $bankCharges = round((float) ($summary['bank_charges'] ?? 0), 2);
+
+    $operatingPayments = 0.0;
+    $stmt = $conn->prepare(
+        "SELECT COALESCE(SUM(amount), 0)
+         FROM finance_payment_voucher
+         WHERE status = 'issued'
+           AND purpose_type IN ('general', 'other_payment')
+           AND voucher_date BETWEEN ? AND ?"
+    );
+    if ($stmt) {
+        $stmt->bind_param('ss', $start, $end);
+        if ($stmt->execute()) {
+            $stmt->bind_result($operatingPayments);
+            $stmt->fetch();
+        }
+        $stmt->close();
+    }
+    $operatingPayments = round((float) $operatingPayments, 2);
+
+    return [
+        'fy' => $fyLabel,
+        'start' => $start,
+        'end' => $end,
+        'opening' => [
+            'cash_on_hand' => $openCash,
+            'bank' => $openBank,
+            'total_assets' => $openTotalAssets,
+            'due_to_nhq' => $openNhq,
+            'due_to_creditors' => $openCred,
+            'total_liabilities' => $openTotalLiab,
+            'accumulated_fund' => $openFund,
+            'total_funds_and_liabilities' => round($openFund + $openTotalLiab, 2),
+        ],
+        'closing' => [
+            'cash_on_hand' => $closeCash,
+            'bank' => $closeBank,
+            'total_assets' => $closeTotalAssets,
+            'due_to_nhq' => $closeNhq,
+            'due_to_creditors' => $closeCred,
+            'total_liabilities' => $closeTotalLiab,
+            'opening_fund' => $openFund,
+            'net_surplus' => $netSurplus,
+            'accumulated_fund' => $closeFund,
+            'total_funds_and_liabilities' => round($closeFund + $closeTotalLiab, 2),
+        ],
+        'notes' => [
+            'unrestricted_receipts' => $unrestrictedReceipts,
+            'census_receipts' => $censusReceipts,
+            'bank_interest' => $bankInterest,
+            'operating_payments' => $operatingPayments,
+            'bank_charges' => $bankCharges,
+            'nhq_remitted' => round((float) ($summary['nhq'] ?? 0), 2),
+        ],
+        'balanced' => abs($closeTotalAssets - round($closeFund + $closeTotalLiab, 2)) < 0.005,
+    ];
+}
+
+/**
+ * Chartered Accountant Standard Two-Column Cash Book (Cash & Bank) for a date range.
+ */
+function finance_cash_book(mysqli $conn, string $fromDate, string $toDate): array
+{
+    $openCash = finance_account_balance_as_at($conn, 'cash_on_hand', $fromDate, true);
+    $openBank = finance_account_balance_as_at($conn, 'bank', $fromDate, true);
+
+    $rawRows = [];
+    $stmt = $conn->prepare(
+        "SELECT id, entry_no, entry_date, account_code, direction, amount, entry_type, ref_type, ref_id, description, recorded_by
+         FROM finance_ledger_entry
+         WHERE account_code IN ('cash_on_hand', 'bank')
+           AND entry_date BETWEEN ? AND ?
+           AND NOT (entry_date = ? AND entry_type = 'opening')
+         ORDER BY entry_date ASC, id ASC"
+    );
+    if ($stmt) {
+        $stmt->bind_param('sss', $fromDate, $toDate, $fromDate);
+        if ($stmt->execute()) {
+            $res = $stmt->get_result();
+            while ($res && ($r = $res->fetch_assoc())) {
+                $rawRows[] = $r;
+            }
+        }
+        $stmt->close();
+    }
+
+    $docRefs = finance_ledger_doc_refs($conn, $rawRows);
+
+    $runCash = $openCash;
+    $runBank = $openBank;
+    $totCashDr = 0.0;
+    $totCashCr = 0.0;
+    $totBankDr = 0.0;
+    $totBankCr = 0.0;
+    $entries = [];
+
+    foreach ($rawRows as $r) {
+        $acct = (string) $r['account_code'];
+        $dir = (string) $r['direction'];
+        $amt = round((float) $r['amount'], 2);
+        $etype = (string) $r['entry_type'];
+        $isContra = in_array($etype, ['bank_deposit', 'cash_draw'], true);
+
+        $cashDr = 0.0;
+        $cashCr = 0.0;
+        $bankDr = 0.0;
+        $bankCr = 0.0;
+
+        if ($acct === 'cash_on_hand') {
+            if ($dir === 'in') {
+                $cashDr = $amt;
+                $totCashDr += $amt;
+                $runCash = round($runCash + $amt, 2);
+            } else {
+                $cashCr = $amt;
+                $totCashCr += $amt;
+                $runCash = round($runCash - $amt, 2);
+            }
+        } else {
+            if ($dir === 'in') {
+                $bankDr = $amt;
+                $totBankDr += $amt;
+                $runBank = round($runBank + $amt, 2);
+            } else {
+                $bankCr = $amt;
+                $totBankCr += $amt;
+                $runBank = round($runBank - $amt, 2);
+            }
+        }
+
+        $refKey = (string) ($r['ref_type'] ?? '') . ':' . (int) ($r['ref_id'] ?? 0);
+        $docRef = $docRefs[$refKey] ?? (string) $r['entry_no'];
+
+        $entries[] = [
+            'id' => (int) $r['id'],
+            'entry_date' => (string) $r['entry_date'],
+            'entry_no' => (string) $r['entry_no'],
+            'doc_ref' => $docRef,
+            'description' => (string) ($r['description'] ?? ''),
+            'entry_type' => $etype,
+            'type_label' => finance_entry_type_label($etype),
+            'contra' => $isContra ? 'C' : '',
+            'cash_dr' => $cashDr,
+            'cash_cr' => $cashCr,
+            'cash_bal' => $runCash,
+            'bank_dr' => $bankDr,
+            'bank_cr' => $bankCr,
+            'bank_bal' => $runBank,
+            'recorded_by' => (string) ($r['recorded_by'] ?? ''),
+        ];
+    }
+
+    return [
+        'from' => $fromDate,
+        'to' => $toDate,
+        'opening_cash' => $openCash,
+        'opening_bank' => $openBank,
+        'totals' => [
+            'cash_dr' => round($totCashDr, 2),
+            'cash_cr' => round($totCashCr, 2),
+            'bank_dr' => round($totBankDr, 2),
+            'bank_cr' => round($totBankCr, 2),
+        ],
+        'closing_cash' => $runCash,
+        'closing_bank' => $runBank,
+        'entries' => $entries,
+    ];
+}
+
+/**
+ * Chartered Accountant Standard Bank Transactions Report (Bank Ledger Statement) for a date range.
+ */
+function finance_bank_transactions_report(mysqli $conn, string $fromDate, string $toDate): array
+{
+    $openBank = finance_account_balance_as_at($conn, 'bank', $fromDate, true);
+
+    $rawRows = [];
+    $stmt = $conn->prepare(
+        "SELECT id, entry_no, entry_date, direction, amount, entry_type, ref_type, ref_id, description, recorded_by
+         FROM finance_ledger_entry
+         WHERE account_code = 'bank'
+           AND entry_date BETWEEN ? AND ?
+           AND NOT (entry_date = ? AND entry_type = 'opening')
+         ORDER BY entry_date ASC, id ASC"
+    );
+    if ($stmt) {
+        $stmt->bind_param('sss', $fromDate, $toDate, $fromDate);
+        if ($stmt->execute()) {
+            $res = $stmt->get_result();
+            while ($res && ($r = $res->fetch_assoc())) {
+                $rawRows[] = $r;
+            }
+        }
+        $stmt->close();
+    }
+
+    $docRefs = finance_ledger_doc_refs($conn, $rawRows);
+
+    $run = $openBank;
+    $totIn = 0.0;
+    $totOut = 0.0;
+    $byCategory = [];
+    $entries = [];
+
+    foreach ($rawRows as $r) {
+        $dir = (string) $r['direction'];
+        $amt = round((float) $r['amount'], 2);
+        $etype = (string) $r['entry_type'];
+        $label = finance_entry_type_label($etype);
+        $inAmt = 0.0;
+        $outAmt = 0.0;
+        if ($dir === 'in') {
+            $inAmt = $amt;
+            $totIn += $amt;
+            $run = round($run + $amt, 2);
+        } else {
+            $outAmt = $amt;
+            $totOut += $amt;
+            $run = round($run - $amt, 2);
+        }
+        if (!isset($byCategory[$label])) {
+            $byCategory[$label] = ['in' => 0.0, 'out' => 0.0, 'count' => 0];
+        }
+        $byCategory[$label]['in'] = round($byCategory[$label]['in'] + $inAmt, 2);
+        $byCategory[$label]['out'] = round($byCategory[$label]['out'] + $outAmt, 2);
+        $byCategory[$label]['count']++;
+
+        $refKey = (string) ($r['ref_type'] ?? '') . ':' . (int) ($r['ref_id'] ?? 0);
+        $docRef = $docRefs[$refKey] ?? (string) $r['entry_no'];
+
+        $entries[] = [
+            'id' => (int) $r['id'],
+            'entry_date' => (string) $r['entry_date'],
+            'entry_no' => (string) $r['entry_no'],
+            'doc_ref' => $docRef,
+            'entry_type' => $etype,
+            'category' => $label,
+            'description' => (string) ($r['description'] ?? ''),
+            'debit_in' => $inAmt,
+            'credit_out' => $outAmt,
+            'balance' => $run,
+            'recorded_by' => (string) ($r['recorded_by'] ?? ''),
+        ];
+    }
+
+    $dueToNhq = finance_account_balance_as_at($conn, 'due_to_nhq', $toDate, false);
+
+    return [
+        'from' => $fromDate,
+        'to' => $toDate,
+        'opening_bank' => $openBank,
+        'total_in' => round($totIn, 2),
+        'total_out' => round($totOut, 2),
+        'closing_bank' => $run,
+        'due_to_nhq_as_at' => $dueToNhq,
+        'unrestricted_headroom' => max(0.0, round($run - $dueToNhq, 2)),
+        'by_category' => $byCategory,
+        'entries' => $entries,
+    ];
+}

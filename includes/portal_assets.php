@@ -62,6 +62,7 @@ function portal_styles($base = '../', array $extraCss = [])
     $portal = portal_url('css/portal.css') . '?v=' . rawurlencode(portal_asset_version('/css/portal.css'));
     brand_favicon_tags();
     ?>
+<script>(function(){try{var t=localStorage.getItem('ks_theme');if(t==='dark'){document.documentElement.setAttribute('data-theme','dark');}}catch(e){}})();</script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,400;0,9..40,500;0,9..40,600;0,9..40,700;1,9..40,400&family=Fraunces:opsz,wght@9..144,600;9..144,700&display=swap">
@@ -96,6 +97,34 @@ function portal_scripts($base = '../')
 {
     ?>
 <script src="https://code.jquery.com/jquery-3.7.1.min.js"></script>
+<script>
+(function(){
+  function applyTheme(t){
+    if(t==='dark'){ document.documentElement.setAttribute('data-theme','dark'); }
+    else { document.documentElement.removeAttribute('data-theme'); }
+    document.querySelectorAll('[data-theme-toggle]').forEach(function(btn){
+      var isDark = t==='dark';
+      btn.setAttribute('aria-pressed', isDark ? 'true' : 'false');
+      btn.setAttribute('title', isDark ? 'Switch to light mode' : 'Switch to dark mode');
+      btn.setAttribute('aria-label', isDark ? 'Switch to light mode' : 'Switch to dark mode');
+    });
+    document.querySelectorAll('.cf-turnstile').forEach(function(el){
+      el.setAttribute('data-theme', t === 'dark' ? 'dark' : 'light');
+    });
+  }
+  document.addEventListener('DOMContentLoaded', function(){
+    var cur = document.documentElement.getAttribute('data-theme') === 'dark' ? 'dark' : 'light';
+    applyTheme(cur);
+    document.querySelectorAll('[data-theme-toggle]').forEach(function(btn){
+      btn.addEventListener('click', function(){
+        var next = document.documentElement.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
+        try { localStorage.setItem('ks_theme', next); } catch(e){}
+        applyTheme(next);
+      });
+    });
+  });
+})();
+</script>
 <script>
 (function () {
   var navBtn = document.querySelector('[data-nav-toggle]');

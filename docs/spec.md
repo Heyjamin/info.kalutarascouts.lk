@@ -10,7 +10,7 @@
 This portal **manages Scout (student) profiles and programme records**.  
 Leader registration, warrants, and Scout Group master data are owned by the Warrant DB app (`adm.kalutarascouts.lk`) on the same server. This portal **reads** that schema (see `sql/Leaders_schema.sql`) for staff auth, group pickers, and badge-examiner import.
 
-**Doc version:** 1.11 · **Updated:** 9 December 2026  
+**Doc version:** 1.12 · **Updated:** 10 December 2026  
 
 **Operator guide:** [`docs/USER_GUIDE.md`](USER_GUIDE.md) (all modules). **Requirements:** [`docs/SRS.md`](SRS.md). **Finance design:** [`docs/census-finance-module-plan.md`](census-finance-module-plan.md).
 
@@ -647,6 +647,8 @@ The Scout Data Portal is the **youth scout membership system**:
 
 | Version | Date | Changes |
 |---------|------|---------|
+| 1.13 | 11 December 2026 | **Finance Hub** (`pages/Finance.php?tab=overview\|collect\|followup\|reports\|admin`, `components/HeaderNav.php`, `css/admin.css`); **Financial Integrity** (`pages/FinanceIntegrity.php`, `finance_integrity_run()`); portal-wide **Light / Dark mode** (`includes/portal_assets.php`, `components/HeaderNav.php`, `css/admin.css`, `css/portal.css`, `index.php` Chart.js live theme sync); TomSelect scroll repositioning (`js/portal-selects.js`); Turnstile removed from `pages/Scout.php` and `pages/Integrity.php` (CSRF retained); `sql/reset_finance_transactions.sql` |
+| 1.12 | 10 December 2026 | Chartered Accountant–standard Finance reports (`FinanceReportBalanceSheet.php`, `FinanceReportCashBook.php`, `FinanceReportBankTransactions.php`); Admin-only transaction manager (`FinanceAdminTransactions.php`, `includes/finance_admin.php`) with required remarks, `finance_recalculate_all_accounts()`, and audit log; `census_nhq_opening()` included in `census_nhq_outstanding()` |
 | 1.11 | 9 December 2026 | Bulk register: Enable Register number rule toggle; Badge examiners: internal auto-resync by NIC & read-only profile, external→internal WDB NIC auto-sync (`lookup_wdb_examiner_by_nic`, `sync_internal_examiner_from_wdb`); sidebar Leaders & warrants → `/sign-in` |
 | 1.10 | 9 December 2026 | Bulk scout CSV register (`BulkRegisterScouts.php`, `scout_bulk.php`): Membership Badge + examiner, age on badge passed date, short under/over age messages, batch history/`result_json`; assign award age on passed date |
 | 1.0 | Initial | Dual-DB portal, staff auth against WDB, scout records, awards, proficiencies, report, PIN access |

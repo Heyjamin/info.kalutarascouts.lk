@@ -8,9 +8,8 @@ $isAdmin = role_is_admin($role);
 $scopeNote = access_sees_all_scouts() ? '' : access_scope_description();
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['archive_scout_id']) && $canEdit) {
-    $guardError = null;
-    if (!form_guard('archive-scout', $guardError)) {
-        flash_set('danger', $guardError ?? 'Security check failed.');
+    if (!csrf_verify()) {
+        flash_set('danger', 'Your session expired. Please refresh and try again.');
     } else {
         $sid = request_int('archive_scout_id', 0);
         if ($sid <= 0) {
@@ -234,13 +233,6 @@ if ($stmt) {
         </div>
     </form>
 
-    <?php if ($canEdit): ?>
-        <div class="ks-sheet form-security" id="archiveHumanCheck">
-            <p class="hint" style="margin-top:0;">Complete human verification once, then use Archive on a scout row.</p>
-            <?php echo turnstile_widget('archive-scout'); ?>
-        </div>
-    <?php endif; ?>
-
     <div class="table-responsive ks-sheet p-0 ks-table-card">
         <table class="table table-striped mb-0" data-ks-table data-export-title="Scout records" data-page-length="10" data-order-col="2" data-order-dir="asc">
             <thead>
@@ -287,23 +279,8 @@ if ($stmt) {
 <?php portal_scripts('../'); ?>
 <?php portal_datatable_scripts(); ?>
 <script>
-window.ksArchiveSubmit = function (form) {
-  if (!confirm('Archive this scout? History is kept.')) return false;
-  var host = document.getElementById('archiveHumanCheck');
-  var token = host ? host.querySelector('[name="cf-turnstile-response"]') : null;
-  if (!token || !token.value) {
-    alert('Complete the human verification check above before archiving.');
-    return false;
-  }
-  var existing = form.querySelector('input[name="cf-turnstile-response"]');
-  if (!existing) {
-    existing = document.createElement('input');
-    existing.type = 'hidden';
-    existing.name = 'cf-turnstile-response';
-    form.appendChild(existing);
-  }
-  existing.value = token.value;
-  return true;
+window.ksArchiveSubmit = function () {
+  return confirm('Archive this scout? History is kept.');
 };
 </script>
 </body>

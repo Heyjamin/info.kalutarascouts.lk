@@ -7,24 +7,24 @@ $displayName = ($_SESSION['full_name'] ?? '') !== ''
     ? h_upper($_SESSION['full_name'])
     : h($_SESSION['username'] ?? 'Staff');
 $role = app_role();
-$canWrite = access_can_manage();
-$seesAll = access_sees_all_scouts();
-// Badge Secretary works from the scout records; the dashboard is for district officials and leaders.
-if (access_is_badge_secretary()) {
-    header('Location: pages/Scout.php');
-    exit();
-}
-if (!access_can_view_dashboard()) {
-    if (access_can_view_scouts()) {
-        header('Location: pages/Scout.php');
-        exit();
-    }
-    access_deny();
-}
-// Leaders see their own scout group only (all sections of the group). District level sees everything.
-$sc = access_scout_scope_sql('', false);
-$scIn = $seesAll ? '1=1' : "sc_RegNo IN (SELECT sc_RegNo FROM scout WHERE {$sc})";
-$scInA = $seesAll ? '1=1' : "a.sc_RegNo IN (SELECT sc_RegNo FROM scout WHERE {$sc})";
+$canWrite = access_can_manage();
+$seesAll = access_sees_all_scouts();
+// Badge Secretary works from the scout records; the dashboard is for district officials and leaders.
+if (access_is_badge_secretary()) {
+    header('Location: pages/Scout.php');
+    exit();
+}
+if (!access_can_view_dashboard()) {
+    if (access_can_view_scouts()) {
+        header('Location: pages/Scout.php');
+        exit();
+    }
+    access_deny();
+}
+// Leaders see their own scout group only (all sections of the group). District level sees everything.
+$sc = access_scout_scope_sql('', false);
+$scIn = $seesAll ? '1=1' : "sc_RegNo IN (SELECT sc_RegNo FROM scout WHERE {$sc})";
+$scInA = $seesAll ? '1=1' : "a.sc_RegNo IN (SELECT sc_RegNo FROM scout WHERE {$sc})";
 $scopeLabel = access_scope_description();
 $year = (int) date('Y');
 
@@ -785,10 +785,35 @@ $nowLabel = date('l, d M Y · H:i');
       rover: '#8b1e3f'
     };
 
+    var isDark = document.documentElement.getAttribute('data-theme') === 'dark';
     Chart.defaults.font.family = 'DM Sans, Segoe UI, sans-serif';
-    Chart.defaults.color = muted;
+    Chart.defaults.color = isDark ? '#cbd5e1' : muted;
+    Chart.defaults.borderColor = isDark ? 'rgba(148, 163, 184, 0.16)' : 'rgba(26, 18, 36, 0.08)';
     Chart.defaults.plugins.legend.labels.boxWidth = 12;
     Chart.defaults.plugins.legend.labels.usePointStyle = true;
+    document.querySelectorAll('[data-theme-toggle]').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        setTimeout(function () {
+          var darkNow = document.documentElement.getAttribute('data-theme') === 'dark';
+          var txtColor = darkNow ? '#cbd5e1' : muted;
+          var gridColor = darkNow ? 'rgba(148, 163, 184, 0.16)' : 'rgba(26, 18, 36, 0.08)';
+          Chart.defaults.color = txtColor;
+          Chart.defaults.borderColor = gridColor;
+          Object.values(Chart.instances || {}).forEach(function (ch) {
+            if (ch.options && ch.options.scales) {
+              Object.values(ch.options.scales).forEach(function (sc) {
+                if (sc.ticks) sc.ticks.color = txtColor;
+                if (sc.grid) sc.grid.color = gridColor;
+              });
+            }
+            if (ch.options && ch.options.plugins && ch.options.plugins.legend && ch.options.plugins.legend.labels) {
+              ch.options.plugins.legend.labels.color = txtColor;
+            }
+            ch.update('none');
+          });
+        }, 30);
+      });
+    });
 
     function el(id) {
       return document.getElementById(id);

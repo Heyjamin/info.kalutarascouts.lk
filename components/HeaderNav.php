@@ -81,7 +81,7 @@ $pageTitles = [
     '/pages/ProgressLog.php' => 'Progress log',
     '/pages/StaffAccess.php' => 'Staff access',
     '/pages/Integrity.php' => 'System integrity',
-    '/pages/Finance.php' => 'Finance',
+    '/pages/Finance.php' => 'Finance Hub',
     '/pages/FinanceSettings.php' => 'Finance settings',
     '/pages/FinanceBankAccount.php' => 'Bank account & officers',
     '/pages/CensusFees.php' => 'Census fees',
@@ -96,12 +96,22 @@ $pageTitles = [
     '/pages/FinanceBankRecon.php' => 'Bank reconciliation',
     '/pages/FinanceReportStatus.php' => 'Finance status',
     '/pages/FinanceReportAnnual.php' => 'Annual finance report',
+    '/pages/FinanceReportBalanceSheet.php' => 'Annual Balance Sheet',
+    '/pages/FinanceReportCashBook.php' => 'Cash Book Report',
+    '/pages/FinanceReportBankTransactions.php' => 'Bank Transactions Report',
+    '/pages/FinanceAdminTransactions.php' => 'Manage Finance Transactions',
+    '/pages/FinanceIntegrity.php' => 'Financial Integrity',
     '/pages/InvoiceView.php' => 'Invoice',
     '/pages/PaymentVoucherView.php' => 'Payment voucher',
     '/pages/MyProfile.php' => 'My profile',
     '/pages/MyDetails.php' => 'My details',
 ];
 $mastPageTitle = $pageTitles[$path] ?? brand_product_name();
+$isFinanceRoute = str_starts_with($path, '/pages/Finance')
+    || str_starts_with($path, '/pages/Census')
+    || str_starts_with($path, '/pages/Invoice')
+    || str_starts_with($path, '/pages/CreditNote')
+    || str_starts_with($path, '/pages/PaymentVoucher');
 
 /** Lightweight notifications for mast (youth data only) */
 $mastNotices = [];
@@ -150,6 +160,7 @@ if ($isStaff && isset($conn) && $conn instanceof mysqli && $accessLevel !== 'non
 }
 $noticeCount = count($mastNotices);
 ?>
+<?php if (!empty($isFinanceRoute)): ?><script>document.body.classList.add('is-finance');</script><?php endif; ?>
 <?php if ($isStaff): ?>
 <div class="shell">
     <aside class="sidebar" aria-label="Main navigation">
@@ -218,8 +229,8 @@ $noticeCount = count($mastNotices);
             }
             ?>
             <?php if ($showFinance): ?>
-                <div class="sidebar-label">Finance</div>
-                <a class="<?php echo $active('/pages/Finance.php') || str_starts_with($path, '/pages/Finance') || str_starts_with($path, '/pages/Census') || str_starts_with($path, '/pages/Invoice') || str_starts_with($path, '/pages/Payment') ? 'is-active' : ''; ?>" href="/pages/Finance.php"><?php echo $navIco('finance'); ?> Finance</a>
+                <div class="sidebar-label">Finance Hub</div>
+                <a class="<?php echo $active('/pages/Finance.php') || str_starts_with($path, '/pages/Finance') || str_starts_with($path, '/pages/Census') || str_starts_with($path, '/pages/Invoice') || str_starts_with($path, '/pages/CreditNote') || str_starts_with($path, '/pages/Payment') ? 'is-active' : ''; ?>" href="/pages/Finance.php"><?php echo $navIco('finance'); ?> Finance Hub</a>
                 <?php if (!role_is_admin($role)): ?>
                     <a class="<?php echo $active('/pages/CensusUnpaid.php') ? 'is-active' : ''; ?>" href="/pages/CensusUnpaid.php"><?php echo $navIco('scouts'); ?> Census unpaid</a>
                 <?php endif; ?>
@@ -245,6 +256,10 @@ $noticeCount = count($mastNotices);
             </div>
         </div>
         <div class="mast-actions">
+            <button type="button" class="mast-icon-btn ks-theme-toggle" data-theme-toggle aria-pressed="false" aria-label="Switch to dark mode" title="Switch to dark mode">
+                <svg class="ks-ico-moon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg>
+                <svg class="ks-ico-sun" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/></svg>
+            </button>
             <div class="mast-menu" data-menu>
                 <button type="button" class="mast-icon-btn" data-menu-toggle aria-expanded="false" aria-label="Notifications" title="Notifications">
                     <?php echo ks_nav_icon('bell'); ?>
@@ -302,6 +317,10 @@ $noticeCount = count($mastNotices);
             </a>
         </div>
         <div class="mast-actions">
+            <button type="button" class="mast-icon-btn ks-theme-toggle" data-theme-toggle aria-pressed="false" aria-label="Switch to dark mode" title="Switch to dark mode">
+                <svg class="ks-ico-moon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg>
+                <svg class="ks-ico-sun" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/></svg>
+            </button>
             <div class="mast-menu" data-menu>
                 <button type="button" class="mast-profile-btn" data-menu-toggle aria-expanded="false">
                     <span class="mast-avatar">S</span>

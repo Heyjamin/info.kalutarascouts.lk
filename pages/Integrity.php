@@ -11,9 +11,8 @@ if (!empty($_SESSION['integrity_report']) && is_array($_SESSION['integrity_repor
 }
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['run_integrity'])) {
-    $guardError = null;
-    if (!form_guard('system-integrity', $guardError)) {
-        flash_set('danger', $guardError ?? 'Security check failed.');
+    if (!csrf_verify()) {
+        flash_set('danger', 'Your session expired. Please refresh and try again.');
     } else {
         $report = run_system_integrity($conn, $conn_wdb instanceof mysqli ? $conn_wdb : null);
         $_SESSION['integrity_report'] = $report;
@@ -53,7 +52,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['run_integrity'])) {
         <?php echo csrf_field(); ?>
         <input type="hidden" name="run_integrity" value="1">
         <p>Phone numbers that are empty become <strong>000000000</strong>. Addresses that are empty become <strong>TO BE CONFIRMED</strong>. Registration numbers that do not match <strong>District/Group/Serial/Year/Section/Gender</strong> are replaced with a new number in that format; the previous number is kept in <strong>OLD_Reg_No</strong>. Correct patterned numbers are not changed. New serials are assigned in seniority order (join date, then date of birth, then name). An active Supipi, Singithi, Cub or Scout who has passed 18, and an active Rover who has passed 26, is set to <strong>Aged out</strong> and taken off the active roll. A filled value is otherwise left as entered. An administrator can archive or restore any scout from the scout profile at any time.</p>
-        <div class="form-security"><?php echo turnstile_widget('system-integrity'); ?></div>
         <button class="btn btn-primary" type="submit"><?php echo ks_icon('shield-check', 'ks-icon', 16); ?> Run integrity</button>
     </form>
 

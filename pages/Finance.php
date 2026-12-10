@@ -90,9 +90,11 @@ $kpis = [
 
 $workspace = [];
 if ($canCollect) {
-    $workspace[] = [
+    $workspace['collect'] = [
+        'key' => 'collect',
         'label' => 'Collect',
-        'hint' => 'Record money received',
+        'icon' => 'invoice',
+        'hint' => 'Record money received, deposits, draws & staff advances',
         'items' => [
             ['href' => 'InvoiceCreate.php', 'title' => 'New invoice', 'desc' => 'Collect census, donation or other cash', 'tone' => 'primary', 'icon' => 'invoice'],
             ['href' => 'CensusBulkCollect.php', 'title' => 'Bulk census CSV', 'desc' => 'Download template, fill, upload many payments', 'tone' => '', 'icon' => 'csv'],
@@ -101,18 +103,13 @@ if ($canCollect) {
         ],
     ];
 }
-$workspace[] = [
-    'label' => 'Follow up',
-    'hint' => 'Who still owes · payouts · bank match',
-    'items' => [
-        ['href' => 'CensusUnpaid.php', 'title' => 'Unpaid census', 'desc' => 'Who still owes for ' . $year, 'tone' => '', 'icon' => 'unpaid'],
-        ['href' => 'FinanceWithdrawals.php', 'title' => 'Payment vouchers', 'desc' => 'Pay from cash or bank · Pay NHQ · Settle credits', 'tone' => count($pending) ? 'warn' : '', 'icon' => 'withdraw'],
-        ['href' => 'FinanceBankRecon.php', 'title' => 'Bank reconciliation', 'desc' => 'Monthly statement match', 'tone' => '', 'icon' => 'recon'],
-    ],
+$followUpItems = [
+    ['href' => 'CensusUnpaid.php', 'title' => 'Unpaid census', 'desc' => 'Who still owes for ' . $year, 'tone' => '', 'icon' => 'unpaid'],
+    ['href' => 'FinanceWithdrawals.php', 'title' => 'Payment vouchers', 'desc' => 'Pay from cash or bank · Pay NHQ · Settle credits', 'tone' => count($pending) ? 'warn' : '', 'icon' => 'withdraw'],
+    ['href' => 'FinanceBankRecon.php', 'title' => 'Bank reconciliation', 'desc' => 'Monthly statement match', 'tone' => '', 'icon' => 'recon'],
 ];
 if (!$canCollect && $dueCreditors > 0.009) {
-    // Non-collectors still see open credits under follow-up.
-    $workspace[0]['items'][] = [
+    $followUpItems[] = [
         'href' => 'FinanceCreditNotes.php',
         'title' => 'Staff credit notes',
         'desc' => 'Outstanding personal advances',
@@ -120,43 +117,63 @@ if (!$canCollect && $dueCreditors > 0.009) {
         'icon' => 'credit',
     ];
 }
-$workspace[] = [
+$workspace['followup'] = [
+    'key' => 'followup',
+    'label' => 'Follow up',
+    'icon' => 'withdraw',
+    'hint' => 'Unpaid census · payment vouchers · bank reconciliation',
+    'items' => $followUpItems,
+];
+$workspace['reports'] = [
+    'key' => 'reports',
     'label' => 'Reports',
-    'hint' => 'Print or export snapshots',
+    'icon' => 'annual',
+    'hint' => 'Chartered Accountant–standard financial statements · print/PDF or CSV',
     'items' => [
         ['href' => 'FinanceReportStatus.php', 'title' => 'Current status', 'desc' => 'As-at snapshot · print or CSV', 'tone' => '', 'icon' => 'status'],
-        ['href' => 'FinanceReportAnnual.php?fy=' . rawurlencode($fy), 'title' => 'Annual report', 'desc' => 'Financial year ' . $fy, 'tone' => '', 'icon' => 'annual'],
+        ['href' => 'FinanceReportAnnual.php?fy=' . rawurlencode($fy), 'title' => 'Annual report', 'desc' => 'Financial year ' . $fy . ' summary', 'tone' => '', 'icon' => 'annual'],
+        ['href' => 'FinanceReportBalanceSheet.php?fy=' . rawurlencode($fy), 'title' => 'Annual Balance Sheet', 'desc' => 'Statement of Financial Position (FY ' . $fy . ')', 'tone' => '', 'icon' => 'scale'],
+        ['href' => 'FinanceReportCashBook.php?fy=' . rawurlencode($fy), 'title' => 'Cash Book', 'desc' => 'Two-column Cash & Bank ledger with contra', 'tone' => '', 'icon' => 'book-open'],
+        ['href' => 'FinanceReportBankTransactions.php?fy=' . rawurlencode($fy), 'title' => 'Bank Transactions', 'desc' => 'Bank ledger statement & headroom recon', 'tone' => '', 'icon' => 'bank'],
     ],
 ];
 $canEditBank = finance_can_edit_bank_account($conn_wdb instanceof mysqli ? $conn_wdb : null);
 if ($isAdmin) {
-    $adminItems = [
-        ['href' => 'CensusFees.php', 'title' => 'Census fees', 'desc' => 'Scout and leader fee schedule', 'tone' => '', 'icon' => 'fees'],
-        ['href' => 'CensusCollection.php', 'title' => 'Collection status', 'desc' => 'Open or finish census year', 'tone' => '', 'icon' => 'collection'],
-        ['href' => 'FinanceBankAccount.php', 'title' => 'Bank & officers', 'desc' => 'Account, branch, officers · bank edit is ADC Admin only', 'tone' => 'primary', 'icon' => 'officers'],
-        ['href' => 'FinanceSettings.php', 'title' => 'FY settings', 'desc' => 'Year end, opening balances, NHQ payee', 'tone' => '', 'icon' => 'settings'],
-    ];
-    $workspace[] = [
+    $workspace['admin'] = [
+        'key' => 'admin',
         'label' => 'Administration',
-        'hint' => 'Fees, collection year, bank & officers',
-        'items' => $adminItems,
+        'icon' => 'settings',
+        'hint' => 'Fees, collection year, bank & officers, transaction edits & integrity',
+        'items' => [
+            ['href' => 'CensusFees.php', 'title' => 'Census fees', 'desc' => 'Scout and leader fee schedule', 'tone' => '', 'icon' => 'fees'],
+            ['href' => 'CensusCollection.php', 'title' => 'Collection status', 'desc' => 'Open or finish census year', 'tone' => '', 'icon' => 'collection'],
+            ['href' => 'FinanceBankAccount.php', 'title' => 'Bank & officers', 'desc' => 'Account, branch, officers · bank edit is ADC Admin only', 'tone' => 'primary', 'icon' => 'officers'],
+            ['href' => 'FinanceSettings.php', 'title' => 'FY settings', 'desc' => 'Year end, opening balances, NHQ payee', 'tone' => '', 'icon' => 'settings'],
+            ['href' => 'FinanceAdminTransactions.php', 'title' => 'Manage transactions', 'desc' => 'Admin edit / remove invoices, credits, vouchers & bank entries', 'tone' => 'warn', 'icon' => 'shield-alert'],
+            ['href' => 'FinanceIntegrity.php', 'title' => 'Financial integrity', 'desc' => 'Scan & repair missing / partial ledger posts & recalculate balances', 'tone' => '', 'icon' => 'shield-check'],
+        ],
     ];
 } elseif ($canEditBank) {
-    $workspace[] = [
+    $workspace['admin'] = [
+        'key' => 'admin',
         'label' => 'Bank account',
+        'icon' => 'officers',
         'hint' => 'ADC Admin — update district bank details',
         'items' => [
             ['href' => 'FinanceBankAccount.php', 'title' => 'Bank account', 'desc' => 'Edit district bank details (password required)', 'tone' => 'primary', 'icon' => 'officers'],
         ],
     ];
 }
+
+$allowedTabs = array_merge(['overview'], array_keys($workspace));
+$activeTab = request_enum('tab', $allowedTabs, 'overview', 'GET');
 ?>
 <!DOCTYPE html>
 <html lang="en">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Finance</title>
+    <title>Finance Hub</title>
     <?php portal_styles('../'); ?>
     <?php portal_datatable_styles(); ?>
 </head>
@@ -166,7 +183,7 @@ if ($isAdmin) {
     <header class="finance-hero">
         <div class="finance-hero-copy">
             <p class="finance-eyebrow">District treasury</p>
-            <h1><?php echo ks_icon('wallet', 'ks-icon', 26); ?> Finance</h1>
+            <h1><?php echo ks_icon('wallet', 'ks-icon', 26); ?> Finance Hub</h1>
             <p class="lede">Cash on hand and bank are separate. Collect or staff credit → cash; deposit or draw with the bank; pay by voucher from cash (or from bank when selected).</p>
         </div>
         <div class="finance-hero-meta">
@@ -187,177 +204,250 @@ if ($isAdmin) {
         </div>
     </header>
 
+    <nav class="fin-hub-tabs" aria-label="Finance Hub categories">
+        <a class="fin-hub-tab <?php echo $activeTab === 'overview' ? 'is-active' : ''; ?>" href="Finance.php?tab=overview">
+            <?php echo ks_icon('layout-dashboard', 'ks-icon', 16); ?> Overview
+        </a>
+        <?php foreach ($workspace as $tabKey => $grp): ?>
+            <a class="fin-hub-tab <?php echo $activeTab === $tabKey ? 'is-active' : ''; ?>" href="Finance.php?tab=<?php echo rawurlencode($tabKey); ?>">
+                <?php echo $finIcon($grp['icon']); ?> <?php echo h($grp['label']); ?>
+                <span class="fin-hub-count"><?php echo count($grp['items']); ?></span>
+            </a>
+        <?php endforeach; ?>
+    </nav>
+
     <?php render_flash($flash); ?>
 
-    <?php if ($undep['warning']): ?>
-        <div class="finance-banner is-warn" role="status">
-            <div class="finance-banner-icon"><?php echo $finIcon('warn'); ?></div>
-            <div class="finance-banner-copy">
-                <strong>Undeposited cash</strong>
-                <p><?php echo h(finance_lkr($undep['cash'])); ?> has been on hand for about <?php echo (int) $undep['days']; ?> days. Deposit to the district bank promptly.</p>
-            </div>
-            <?php if ($canCollect): ?>
-                <a class="btn btn-primary" href="FinanceCashBank.php"><?php echo ks_icon('arrow-down-to-line', 'ks-icon', 16); ?> Deposit now</a>
-            <?php endif; ?>
-        </div>
-    <?php endif; ?>
-
-    <section class="dash-zone finance-zone" aria-label="Balances">
-        <div class="dash-zone-head">
-            <h2><?php echo ks_icon('scale', 'ks-icon', 18); ?> Balances</h2>
-            <p>Live positions across cash, bank and custodial liability</p>
-        </div>
-        <div class="dash-kpi-row finance-kpi-row">
-            <?php foreach ($kpis as $kpi): ?>
-                <article class="dash-kpi finance-kpi <?php echo h($kpi['tone']); ?>">
-                    <div class="finance-kpi-top">
-                        <span class="finance-kpi-icon" aria-hidden="true"><?php echo $finIcon($kpi['icon']); ?></span>
-                        <span class="dash-kpi-label"><?php echo h($kpi['label']); ?></span>
-                    </div>
-                    <strong class="dash-kpi-value finance-amount"><?php echo h(finance_lkr($kpi['value'])); ?></strong>
-                    <span class="dash-kpi-meta"><?php echo h($kpi['meta']); ?></span>
-                </article>
-            <?php endforeach; ?>
-        </div>
-    </section>
-
-    <section class="dash-zone finance-zone" aria-label="Census remittance">
-        <div class="dash-zone-head">
-            <h2><?php echo ks_icon('building-2', 'ks-icon', 18); ?> Census <?php echo (int) $year; ?></h2>
-            <p>Collected for NHQ · remitted · still outstanding</p>
-        </div>
-        <div class="ks-sheet finance-census-panel">
-            <div class="finance-census-stats">
-                <div>
-                    <span class="finance-meta-label">Collected</span>
-                    <strong class="finance-amount"><?php echo h(finance_lkr($collected)); ?></strong>
+    <?php if ($activeTab === 'overview'): ?>
+        <?php if ($undep['warning']): ?>
+            <div class="finance-banner is-warn" role="status">
+                <div class="finance-banner-icon"><?php echo $finIcon('warn'); ?></div>
+                <div class="finance-banner-copy">
+                    <strong>Undeposited cash</strong>
+                    <p><?php echo h(finance_lkr($undep['cash'])); ?> has been on hand for about <?php echo (int) $undep['days']; ?> days. Deposit to the district bank promptly.</p>
                 </div>
-                <div>
-                    <span class="finance-meta-label">Remitted</span>
-                    <strong class="finance-amount"><?php echo h(finance_lkr($remitted)); ?></strong>
-                </div>
-                <div>
-                    <span class="finance-meta-label">Outstanding</span>
-                    <strong class="finance-amount"><?php echo h(finance_lkr($outstanding)); ?></strong>
-                </div>
-                <div>
-                    <span class="finance-meta-label">Remitted share</span>
-                    <strong><?php echo $remitPct; ?>%</strong>
-                </div>
-            </div>
-            <div class="finance-progress" aria-hidden="true">
-                <span style="width:<?php echo $remitPct; ?>%;"></span>
-            </div>
-            <p class="finance-census-note">
-                <?php if ($collectionOpen): ?>
-                    Collection is <strong>open</strong>. You may deposit census cash to the district bank; NHQ remittance unlocks when an administrator finishes the year.
-                <?php else: ?>
-                    Collection is <strong>finished</strong>. Request Pay NHQ from Withdrawals when ready (authorise, then DC approve).
+                <?php if ($canCollect): ?>
+                    <a class="btn btn-primary" href="FinanceCashBank.php"><?php echo ks_icon('arrow-down-to-line', 'ks-icon', 16); ?> Deposit now</a>
                 <?php endif; ?>
-            </p>
-        </div>
-    </section>
+            </div>
+        <?php endif; ?>
 
-    <section class="dash-zone finance-zone" aria-label="Finance workspace">
-        <div class="dash-zone-head">
-            <h2><?php echo ks_icon('layout-grid', 'ks-icon', 18); ?> Workspace</h2>
-            <p>Choose a task — grouped by what you need to do next</p>
-        </div>
-        <div class="finance-workspace">
-            <?php foreach ($workspace as $group): ?>
-                <div class="finance-work-group">
-                    <div class="finance-work-group-head">
-                        <h3><?php echo h($group['label']); ?></h3>
-                        <p><?php echo h($group['hint']); ?></p>
+        <section class="dash-zone finance-zone" aria-label="Balances">
+            <div class="dash-zone-head">
+                <h2><?php echo ks_icon('scale', 'ks-icon', 18); ?> Balances</h2>
+                <p>Live positions across cash, bank and custodial liability</p>
+            </div>
+            <div class="dash-kpi-row finance-kpi-row">
+                <?php foreach ($kpis as $kpi): ?>
+                    <article class="dash-kpi finance-kpi <?php echo h($kpi['tone']); ?>">
+                        <div class="finance-kpi-top">
+                            <span class="finance-kpi-icon" aria-hidden="true"><?php echo $finIcon($kpi['icon']); ?></span>
+                            <span class="dash-kpi-label"><?php echo h($kpi['label']); ?></span>
+                        </div>
+                        <strong class="dash-kpi-value finance-amount"><?php echo h(finance_lkr($kpi['value'])); ?></strong>
+                        <span class="dash-kpi-meta"><?php echo h($kpi['meta']); ?></span>
+                    </article>
+                <?php endforeach; ?>
+            </div>
+        </section>
+
+        <section class="dash-zone finance-zone" aria-label="Census remittance">
+            <div class="dash-zone-head">
+                <h2><?php echo ks_icon('building-2', 'ks-icon', 18); ?> Census <?php echo (int) $year; ?></h2>
+                <p>Collected for NHQ · remitted · still outstanding</p>
+            </div>
+            <div class="ks-sheet finance-census-panel">
+                <div class="finance-census-stats">
+                    <div>
+                        <span class="finance-meta-label">Collected</span>
+                        <strong class="finance-amount"><?php echo h(finance_lkr($collected)); ?></strong>
                     </div>
-                    <div class="finance-action-grid">
-                        <?php foreach ($group['items'] as $a): ?>
-                            <a class="finance-action <?php echo h($a['tone']); ?>" href="<?php echo h($a['href']); ?>">
-                                <span class="finance-action-icon" aria-hidden="true"><?php echo $finIcon($a['icon']); ?></span>
-                                <span class="finance-action-copy">
-                                    <strong><?php echo h($a['title']); ?></strong>
-                                    <span><?php echo h($a['desc']); ?></span>
-                                </span>
-                                <span class="finance-action-chevron" aria-hidden="true"><?php echo ks_icon('chevron-right', 'ks-icon', 16); ?></span>
-                            </a>
-                        <?php endforeach; ?>
+                    <div>
+                        <span class="finance-meta-label">Remitted</span>
+                        <strong class="finance-amount"><?php echo h(finance_lkr($remitted)); ?></strong>
+                    </div>
+                    <div>
+                        <span class="finance-meta-label">Outstanding</span>
+                        <strong class="finance-amount"><?php echo h(finance_lkr($outstanding)); ?></strong>
+                    </div>
+                    <div>
+                        <span class="finance-meta-label">Remitted share</span>
+                        <strong><?php echo $remitPct; ?>%</strong>
                     </div>
                 </div>
-            <?php endforeach; ?>
-        </div>
-    </section>
-
-    <section class="dash-zone finance-zone" aria-label="Activity">
-        <div class="dash-zone-head">
-            <h2><?php echo ks_icon('activity', 'ks-icon', 18); ?> Recent activity</h2>
-            <p>Latest invoices and payouts waiting for approval</p>
-        </div>
-        <div class="dash-grid">
-            <section class="ks-sheet dash-panel dash-span-6">
-                <div class="dash-panel-head">
-                    <div>
-                        <h3>Recent invoices</h3>
-                        <p>Latest receipts</p>
-                    </div>
-                    <?php if ($canCollect): ?>
-                        <a class="btn btn-sm btn-primary" href="InvoiceCreate.php"><?php echo ks_icon('plus', 'ks-icon', 14); ?> New</a>
+                <div class="finance-progress" aria-hidden="true">
+                    <span style="width:<?php echo $remitPct; ?>%;"></span>
+                </div>
+                <p class="finance-census-note">
+                    <?php if ($collectionOpen): ?>
+                        Collection is <strong>open</strong>. You may deposit census cash to the district bank; NHQ remittance unlocks when an administrator finishes the year.
+                    <?php else: ?>
+                        Collection is <strong>finished</strong>. Request Pay NHQ from Withdrawals when ready (authorise, then DC approve).
                     <?php endif; ?>
-                </div>
-                <div class="table-responsive finance-table-wrap">
-                    <table class="table table-sm finance-table mb-0" data-ks-table data-ks-search="1"
-                           data-export-title="Recent invoices" data-page-length="10" data-order-col="1" data-order-dir="desc">
-                        <thead>
-                            <tr><th>Invoice</th><th>Date</th><th>Payer</th><th class="text-end finance-amount">Amount (LKR)</th></tr>
-                        </thead>
-                        <tbody>
-                        <?php foreach ($recentInv as $inv): ?>
-                            <tr>
-                                <td><a href="InvoiceView.php?id=<?php echo (int) $inv['id']; ?>"><?php echo h($inv['invoice_no']); ?></a>
-                                    <?php if ($inv['status'] === 'void'): ?><span class="finance-tag is-void">Void</span><?php endif; ?>
-                                </td>
-                                <td data-order="<?php echo h($inv['invoice_date']); ?>"><?php echo h($inv['invoice_date']); ?></td>
-                                <td><?php echo h($inv['payer_name'] ?: '—'); ?>
-                                    <?php if (!empty($inv['payer_type'])): ?>
-                                        <span class="hint" style="display:block"><?php echo h(finance_payer_type_label((string) $inv['payer_type'])); ?></span>
-                                    <?php endif; ?>
-                                </td>
-                                <td class="text-end finance-amount" data-order="<?php echo h((string) $inv['total']); ?>"><?php echo h(finance_lkr($inv['total'])); ?></td>
-                            </tr>
-                        <?php endforeach; ?>
-                        </tbody>
-                    </table>
-                </div>
-            </section>
+                </p>
+            </div>
+        </section>
 
-            <section class="ks-sheet dash-panel dash-span-6">
-                <div class="dash-panel-head">
-                    <div>
-                        <h3>Pending approvals</h3>
-                        <p><?php echo count($pending); ?> open request<?php echo count($pending) === 1 ? '' : 's'; ?></p>
+        <section class="dash-zone finance-zone" aria-label="Activity">
+            <div class="dash-zone-head">
+                <h2><?php echo ks_icon('activity', 'ks-icon', 18); ?> Recent activity</h2>
+                <p>Latest invoices and payouts waiting for approval</p>
+            </div>
+            <div class="dash-grid">
+                <section class="ks-sheet dash-panel dash-span-6">
+                    <div class="dash-panel-head">
+                        <div>
+                            <h3>Recent invoices</h3>
+                            <p>Latest receipts</p>
+                        </div>
+                        <?php if ($canCollect): ?>
+                            <a class="btn btn-sm btn-primary" href="InvoiceCreate.php"><?php echo ks_icon('plus', 'ks-icon', 14); ?> New</a>
+                        <?php endif; ?>
                     </div>
-                    <a class="btn btn-sm btn-secondary" href="FinanceWithdrawals.php">Open queue</a>
-                </div>
-                <div class="table-responsive finance-table-wrap">
-                    <table class="table table-sm finance-table mb-0" data-ks-table data-ks-search="1"
-                           data-export-title="Pending withdrawals" data-page-length="10" data-order-col="0" data-order-dir="desc">
-                        <thead>
-                            <tr><th>#</th><th class="text-end finance-amount">Amount (LKR)</th><th>Status</th><th>Purpose</th></tr>
-                        </thead>
-                        <tbody>
-                        <?php foreach ($pending as $w): ?>
-                            <tr>
-                                <td data-order="<?php echo (int) $w['id']; ?>"><a href="FinanceWithdrawals.php">#<?php echo (int) $w['id']; ?></a></td>
-                                <td class="text-end finance-amount" data-order="<?php echo h((string) $w['amount']); ?>"><?php echo h(finance_lkr($w['amount'])); ?></td>
-                                <td><span class="finance-tag"><?php echo h($statusLabel((string) $w['status'])); ?></span></td>
-                                <td><?php echo h($w['description']); ?></td>
-                            </tr>
-                        <?php endforeach; ?>
-                        </tbody>
-                    </table>
-                </div>
+                    <div class="table-responsive finance-table-wrap">
+                        <table class="table table-sm finance-table mb-0" data-ks-table data-ks-search="1"
+                               data-export-title="Recent invoices" data-page-length="10" data-order-col="1" data-order-dir="desc">
+                            <thead>
+                                <tr><th>Invoice</th><th>Date</th><th>Payer</th><th class="text-end finance-amount">Amount (LKR)</th></tr>
+                            </thead>
+                            <tbody>
+                            <?php foreach ($recentInv as $inv): ?>
+                                <tr>
+                                    <td><a href="InvoiceView.php?id=<?php echo (int) $inv['id']; ?>"><?php echo h($inv['invoice_no']); ?></a>
+                                        <?php if ($inv['status'] === 'void'): ?><span class="finance-tag is-void">Void</span><?php endif; ?>
+                                    </td>
+                                    <td data-order="<?php echo h($inv['invoice_date']); ?>"><?php echo h($inv['invoice_date']); ?></td>
+                                    <td><?php echo h($inv['payer_name'] ?: '—'); ?>
+                                        <?php if (!empty($inv['payer_type'])): ?>
+                                            <span class="hint" style="display:block"><?php echo h(finance_payer_type_label((string) $inv['payer_type'])); ?></span>
+                                        <?php endif; ?>
+                                    </td>
+                                    <td class="text-end finance-amount" data-order="<?php echo h((string) $inv['total']); ?>"><?php echo h(finance_lkr($inv['total'])); ?></td>
+                                </tr>
+                            <?php endforeach; ?>
+                            </tbody>
+                        </table>
+                    </div>
+                </section>
+
+                <section class="ks-sheet dash-panel dash-span-6">
+                    <div class="dash-panel-head">
+                        <div>
+                            <h3>Pending approvals</h3>
+                            <p><?php echo count($pending); ?> open request<?php echo count($pending) === 1 ? '' : 's'; ?></p>
+                        </div>
+                        <a class="btn btn-sm btn-secondary" href="FinanceWithdrawals.php">Open queue</a>
+                    </div>
+                    <div class="table-responsive finance-table-wrap">
+                        <table class="table table-sm finance-table mb-0" data-ks-table data-ks-search="1"
+                               data-export-title="Pending withdrawals" data-page-length="10" data-order-col="0" data-order-dir="desc">
+                            <thead>
+                                <tr><th>#</th><th class="text-end finance-amount">Amount (LKR)</th><th>Status</th><th>Purpose</th></tr>
+                            </thead>
+                            <tbody>
+                            <?php foreach ($pending as $w): ?>
+                                <tr>
+                                    <td data-order="<?php echo (int) $w['id']; ?>"><a href="FinanceWithdrawals.php">#<?php echo (int) $w['id']; ?></a></td>
+                                    <td class="text-end finance-amount" data-order="<?php echo h((string) $w['amount']); ?>"><?php echo h(finance_lkr($w['amount'])); ?></td>
+                                    <td><span class="finance-tag"><?php echo h($statusLabel((string) $w['status'])); ?></span></td>
+                                    <td><?php echo h($w['description']); ?></td>
+                                </tr>
+                            <?php endforeach; ?>
+                            </tbody>
+                        </table>
+                    </div>
+                </section>
+            </div>
+        </section>
+    <?php else: ?>
+        <?php $group = $workspace[$activeTab]; ?>
+        <section class="dash-zone finance-zone" aria-label="<?php echo h($group['label']); ?>">
+            <div class="dash-zone-head">
+                <h2><?php echo $finIcon($group['icon']); ?> <?php echo h($group['label']); ?></h2>
+                <p><?php echo h($group['hint']); ?></p>
+            </div>
+            <div class="finance-action-grid">
+                <?php foreach ($group['items'] as $a): ?>
+                    <a class="finance-action <?php echo h($a['tone']); ?>" href="<?php echo h($a['href']); ?>">
+                        <span class="finance-action-icon" aria-hidden="true"><?php echo $finIcon($a['icon']); ?></span>
+                        <span class="finance-action-copy">
+                            <strong><?php echo h($a['title']); ?></strong>
+                            <span><?php echo h($a['desc']); ?></span>
+                        </span>
+                        <span class="finance-action-chevron" aria-hidden="true"><?php echo ks_icon('chevron-right', 'ks-icon', 16); ?></span>
+                    </a>
+                <?php endforeach; ?>
+            </div>
+        </section>
+
+        <?php if ($activeTab === 'collect'): ?>
+            <section class="dash-zone finance-zone" aria-label="Recent invoices">
+                <section class="ks-sheet dash-panel">
+                    <div class="dash-panel-head">
+                        <div>
+                            <h3>Recent invoices</h3>
+                            <p>Latest receipts</p>
+                        </div>
+                        <a class="btn btn-sm btn-primary" href="InvoiceCreate.php"><?php echo ks_icon('plus', 'ks-icon', 14); ?> New invoice</a>
+                    </div>
+                    <div class="table-responsive finance-table-wrap">
+                        <table class="table table-sm finance-table mb-0" data-ks-table data-ks-search="1"
+                               data-export-title="Recent invoices" data-page-length="10" data-order-col="1" data-order-dir="desc">
+                            <thead>
+                                <tr><th>Invoice</th><th>Date</th><th>Payer</th><th class="text-end finance-amount">Amount (LKR)</th></tr>
+                            </thead>
+                            <tbody>
+                            <?php foreach ($recentInv as $inv): ?>
+                                <tr>
+                                    <td><a href="InvoiceView.php?id=<?php echo (int) $inv['id']; ?>"><?php echo h($inv['invoice_no']); ?></a>
+                                        <?php if ($inv['status'] === 'void'): ?><span class="finance-tag is-void">Void</span><?php endif; ?>
+                                    </td>
+                                    <td data-order="<?php echo h($inv['invoice_date']); ?>"><?php echo h($inv['invoice_date']); ?></td>
+                                    <td><?php echo h($inv['payer_name'] ?: '—'); ?>
+                                        <?php if (!empty($inv['payer_type'])): ?>
+                                            <span class="hint" style="display:block"><?php echo h(finance_payer_type_label((string) $inv['payer_type'])); ?></span>
+                                        <?php endif; ?>
+                                    </td>
+                                    <td class="text-end finance-amount" data-order="<?php echo h((string) $inv['total']); ?>"><?php echo h(finance_lkr($inv['total'])); ?></td>
+                                </tr>
+                            <?php endforeach; ?>
+                            </tbody>
+                        </table>
+                    </div>
+                </section>
             </section>
-        </div>
-    </section>
+        <?php elseif ($activeTab === 'followup'): ?>
+            <section class="dash-zone finance-zone" aria-label="Pending approvals">
+                <section class="ks-sheet dash-panel">
+                    <div class="dash-panel-head">
+                        <div>
+                            <h3>Pending approvals</h3>
+                            <p><?php echo count($pending); ?> open request<?php echo count($pending) === 1 ? '' : 's'; ?></p>
+                        </div>
+                        <a class="btn btn-sm btn-secondary" href="FinanceWithdrawals.php">Open queue</a>
+                    </div>
+                    <div class="table-responsive finance-table-wrap">
+                        <table class="table table-sm finance-table mb-0" data-ks-table data-ks-search="1"
+                               data-export-title="Pending withdrawals" data-page-length="10" data-order-col="0" data-order-dir="desc">
+                            <thead>
+                                <tr><th>#</th><th class="text-end finance-amount">Amount (LKR)</th><th>Status</th><th>Purpose</th></tr>
+                            </thead>
+                            <tbody>
+                            <?php foreach ($pending as $w): ?>
+                                <tr>
+                                    <td data-order="<?php echo (int) $w['id']; ?>"><a href="FinanceWithdrawals.php">#<?php echo (int) $w['id']; ?></a></td>
+                                    <td class="text-end finance-amount" data-order="<?php echo h((string) $w['amount']); ?>"><?php echo h(finance_lkr($w['amount'])); ?></td>
+                                    <td><span class="finance-tag"><?php echo h($statusLabel((string) $w['status'])); ?></span></td>
+                                    <td><?php echo h($w['description']); ?></td>
+                                </tr>
+                            <?php endforeach; ?>
+                            </tbody>
+                        </table>
+                    </div>
+                </section>
+            </section>
+        <?php endif; ?>
+    <?php endif; ?>
 </div>
 <?php include '../components/Footer.php'; ?>
 <?php portal_scripts('../'); ?>

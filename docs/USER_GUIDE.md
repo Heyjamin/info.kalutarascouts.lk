@@ -408,6 +408,10 @@ View and print branded vouchers (number, amount in figures and words, purpose, p
 | --- | --- | --- |
 | Current financial status | `/pages/FinanceReportStatus.php` | Snapshot of balances and census remittance; print/CSV |
 | Annual finance report | `/pages/FinanceReportAnnual.php` | FY receipts, bank deposits/draws/charges/interest, NHQ, vouchers; print/CSV |
+| Annual Balance Sheet | `/pages/FinanceReportBalanceSheet.php` | Statement of Financial Position (SL SoRP, Opening vs Closing, Notes 1–5, sign-off block); print/PDF & CSV |
+| Cash Book Report | `/pages/FinanceReportCashBook.php` | Two-column Cash & Bank Book with Contra (`C`) markers and running balances; print/PDF & CSV |
+| Bank Transactions Report | `/pages/FinanceReportBankTransactions.php` | Bank ledger statement, category summary, and headroom reconciliation; print/PDF & CSV |
+| Manage transactions (Admin) | `/pages/FinanceAdminTransactions.php` | Admin-only edit/remove for Invoices, Credit Notes, Voucher Payments & Bank Transactions (remarks required; recalculates all accounts & logs to audit) |
 
 Print layouts use district letterhead. Status footer: *Internal Use Only · Generated for district finance oversight*.
 
@@ -508,8 +512,8 @@ Across Finance forms:
 | Invoice / bulk | `/pages/InvoiceCreate.php` · `CensusBulkCollect.php` |
 | Cash & bank / Credit notes / Payments | `/pages/FinanceCashBank.php` · `FinanceCreditNotes.php` · `FinanceWithdrawals.php` (cash or bank) |
 | Invoice / credit / voucher print | `/pages/InvoiceView.php` · `CreditNoteView.php` · `PaymentVoucherView.php` (+ Print siblings) |
-| Bank recon / reports | `/pages/FinanceBankRecon.php` · `FinanceReportStatus.php` · `FinanceReportAnnual.php` |
-| Bank & officers / Settings | `/pages/FinanceBankAccount.php` · `FinanceSettings.php` |
+| Bank recon / reports | `/pages/FinanceBankRecon.php` · `FinanceReportStatus.php` · `FinanceReportAnnual.php` · `FinanceReportBalanceSheet.php` · `FinanceReportCashBook.php` · `FinanceReportBankTransactions.php` |
+| Bank & officers / Settings / Admin tx | `/pages/FinanceBankAccount.php` · `FinanceSettings.php` · `FinanceAdminTransactions.php` |
 
 ---
 
@@ -529,6 +533,8 @@ Across Finance forms:
 
 | Version | Date | Changes |
 | --- | --- | --- |
+| 1.6 | 11 December 2026 | **Finance Hub** reorganized into dedicated category sub-pages (`Overview`, `Collect`, `Follow up`, `Reports`, `Administration`) with a clean enterprise theme; portal-wide **Light / Dark mode theme switch** in the top bar (persisted in `localStorage`, print-safe light fallback); TomSelect dropdowns stay anchored on scroll; Cloudflare Turnstile removed from Scout Records archive and System Integrity (CSRF retained) |
+| 1.5 | 10 December 2026 | Chartered Accountant–standard Finance reports (Annual Balance Sheet, Two-Column Cash Book, Bank Transactions Report); Admin-only Finance Transaction Management with required remarks, balance recalculation & audit log; `census_nhq_outstanding()` includes FY opening Due to NHQ |
 | 1.4 | 9 December 2026 | Bulk register: optional Enable Register number rule toggle; Badge examiners: internal auto-resync by NIC & read-only personal details, external→internal NIC auto-sync from Warrant DB; sidebar Leaders & warrants link to `/sign-in` |
 | 1.3 | 9 December 2026 | Bulk register: Membership Badge + examiner, age on `date_passed_membership_badge`, short under/over age messages, result table + upload history with view/CSV download; assign award age on passed date |
 | 1.2 | 6 December 2026 | Full current app: voucher `pay_from` cash (default) or bank; bank charges/interest; Other deposits + Is Staff?; dual control authoriser ≠ DC; section KPI logos; credit-note print amounts |
