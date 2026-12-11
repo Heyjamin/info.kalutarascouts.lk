@@ -369,6 +369,7 @@ function turnstile_script_tag(): void
     if (!turnstile_widget_ready()) {
         return;
     }
+    echo '<script>(function(){try{var t=localStorage.getItem("ks_theme")==="dark"?"dark":"light";document.querySelectorAll(".cf-turnstile").forEach(function(el){el.setAttribute("data-theme",t);});}catch(e){}})();</script>' . "\n";
     echo '<script src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script>' . "\n";
     echo '<script>(function(){document.addEventListener("DOMContentLoaded",function(){document.querySelectorAll("form").forEach(function(form){form.addEventListener("submit",function(){form.dataset.turnstileSubmitted="1";});});});})();</script>';
 }

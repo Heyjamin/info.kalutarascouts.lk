@@ -100,7 +100,7 @@ function finance_admin_update_invoice(mysqli $conn, int $id, array $data, string
         $ls->close();
     }
 
-    $oldAmt = round((float) $inv['total_amount'], 2);
+    $oldAmt = round((float) $inv['total'], 2);
     $newAmt = $oldAmt;
     $canChangeAmt = !$hasCensus && $lineCount <= 1;
     if ($canChangeAmt && isset($data['total_amount']) && trim((string) $data['total_amount']) !== '') {
@@ -113,8 +113,8 @@ function finance_admin_update_invoice(mysqli $conn, int $id, array $data, string
 
     $conn->begin_transaction();
     try {
-        $u = $conn->prepare('UPDATE finance_invoice SET invoice_date=?, fy_label=?, payer_name=?, total_amount=?, notes=? WHERE id=?');
-        $u->bind_param('sssdsi', $newDate, $newFy, $newPayer, $newAmt, $newNotes, $id);
+        $u = $conn->prepare('UPDATE finance_invoice SET invoice_date=?, fy_label=?, payer_name=?, subtotal=?, total=?, notes=? WHERE id=?');
+        $u->bind_param('sssddsi', $newDate, $newFy, $newPayer, $newAmt, $newAmt, $newNotes, $id);
         $u->execute();
         $u->close();
 
@@ -212,7 +212,7 @@ function finance_admin_delete_invoice(mysqli $conn, int $id, string $remarks): a
                 'invoice_no' => $inv['invoice_no'],
                 'invoice_date' => $inv['invoice_date'],
                 'payer_name' => $inv['payer_name'],
-                'total_amount' => (float) $inv['total_amount'],
+                'total_amount' => (float) $inv['total'],
                 'status' => $inv['status'],
             ],
         ]);
@@ -246,7 +246,7 @@ function finance_admin_update_credit_note(mysqli $conn, int $id, array $data, st
         return ['ok' => false, 'error' => 'Credit note not found.'];
     }
 
-    $newDate = trim((string) ($data['note_date'] ?? $cn['note_date']));
+    $newDate = trim((string) ($data['note_date'] ?? $cn['credit_date']));
     if (!valid_date($newDate)) {
         return ['ok' => false, 'error' => 'Invalid credit note date.'];
     }
@@ -259,7 +259,7 @@ function finance_admin_update_credit_note(mysqli $conn, int $id, array $data, st
     if ($newAmt <= 0) {
         return ['ok' => false, 'error' => 'Amount must be greater than zero.'];
     }
-    $settled = round((float) ($cn['settled_amount'] ?? 0), 2);
+    $settled = round(max(0.0, (float) $cn['amount'] - (float) ($cn['amount_outstanding'] ?? 0)), 2);
     if ($newAmt + 0.005 < $settled) {
         return ['ok' => false, 'error' => 'Amount cannot be less than already settled amount (' . finance_lkr($settled) . '). Edit or remove the settlement voucher first.'];
     }
@@ -272,14 +272,15 @@ function finance_admin_update_credit_note(mysqli $conn, int $id, array $data, st
 
     $conn->begin_transaction();
     try {
-        $u = $conn->prepare('UPDATE finance_credit_note SET note_date=?, fy_label=?, creditor_name=?, amount=?, purpose=?, status=? WHERE id=?');
-        $u->bind_param('sssdssi', $newDate, $newFy, $newCreditor, $newAmt, $newPurpose, $newStatus, $id);
+        $newOut = round(max(0.0, $newAmt - $settled), 2);
+        $u = $conn->prepare('UPDATE finance_credit_note SET credit_date=?, fy_label=?, creditor_name=?, amount=?, amount_outstanding=?, purpose=?, status=? WHERE id=?');
+        $u->bind_param('sssddssi', $newDate, $newFy, $newCreditor, $newAmt, $newOut, $newPurpose, $newStatus, $id);
         $u->execute();
         $u->close();
 
         if ($newStatus !== 'void') {
-            $descCash = 'Staff credit ' . $cn['note_no'] . ' (' . $newCreditor . ')';
-            $descCred = 'Due to ' . $newCreditor . ' ' . $cn['note_no'];
+            $descCash = 'Staff credit ' . $cn['credit_no'] . ' (' . $newCreditor . ')';
+            $descCred = 'Due to ' . $newCreditor . ' ' . $cn['credit_no'];
             $u1 = $conn->prepare("UPDATE finance_ledger_entry SET entry_date=?, fy_label=?, amount=?, description=? WHERE ref_type='credit_note' AND ref_id=? AND account_code='cash_on_hand' AND entry_type='staff_credit'");
             if ($u1) { $u1->bind_param('ssdsi', $newDate, $newFy, $newAmt, $descCash, $id); $u1->execute(); $u1->close(); }
             $u2 = $conn->prepare("UPDATE finance_ledger_entry SET entry_date=?, fy_label=?, amount=?, description=? WHERE ref_type='credit_note' AND ref_id=? AND account_code='due_to_creditors' AND entry_type='staff_credit'");
@@ -288,10 +289,10 @@ function finance_admin_update_credit_note(mysqli $conn, int $id, array $data, st
 
         finance_recalculate_all_accounts($conn);
         finance_audit($conn, 'admin.credit_note_edit', 'credit_note', $id, [
-            'note_no' => $cn['note_no'],
+            'note_no' => $cn['credit_no'],
             'remarks' => $remarks,
             'before' => [
-                'note_date' => $cn['note_date'],
+                'note_date' => $cn['credit_date'],
                 'creditor_name' => $cn['creditor_name'],
                 'amount' => (float) $cn['amount'],
                 'purpose' => $cn['purpose'],
@@ -332,7 +333,7 @@ function finance_admin_delete_credit_note(mysqli $conn, int $id, string $remarks
     if (!$cn) {
         return ['ok' => false, 'error' => 'Credit note not found.'];
     }
-    if ((float) ($cn['settled_amount'] ?? 0) > 0.005) {
+    if (((float) $cn['amount'] - (float) ($cn['amount_outstanding'] ?? 0)) > 0.005) {
         return ['ok' => false, 'error' => 'This credit note has settlements recorded. Remove the linked settlement voucher first.'];
     }
 
@@ -349,8 +350,8 @@ function finance_admin_delete_credit_note(mysqli $conn, int $id, string $remarks
         finance_audit($conn, 'admin.credit_note_delete', 'credit_note', $id, [
             'remarks' => $remarks,
             'deleted' => [
-                'note_no' => $cn['note_no'],
-                'note_date' => $cn['note_date'],
+                'note_no' => $cn['credit_no'],
+                'note_date' => $cn['credit_date'],
                 'creditor_name' => $cn['creditor_name'],
                 'amount' => (float) $cn['amount'],
                 'purpose' => $cn['purpose'],
@@ -413,7 +414,7 @@ function finance_admin_update_withdrawal(mysqli $conn, int $id, array $data, str
         // Adjust linked credit note if this is an approved staff_credit_settle voucher
         if ((string) $w['status'] === 'approved' && (string) $w['purpose_type'] === 'staff_credit_settle' && (int) ($w['credit_note_id'] ?? 0) > 0) {
             $cnId = (int) $w['credit_note_id'];
-            $cs = $conn->prepare('SELECT amount, settled_amount FROM finance_credit_note WHERE id = ? LIMIT 1');
+            $cs = $conn->prepare('SELECT amount, amount_outstanding FROM finance_credit_note WHERE id = ? LIMIT 1');
             $cs->bind_param('i', $cnId);
             $cs->execute();
             $cnRow = $cs->get_result()->fetch_assoc();
@@ -531,7 +532,7 @@ function finance_admin_delete_withdrawal(mysqli $conn, int $id, string $remarks)
         if ((string) $w['status'] === 'approved' && (string) $w['purpose_type'] === 'staff_credit_settle' && (int) ($w['credit_note_id'] ?? 0) > 0) {
             $cnId = (int) $w['credit_note_id'];
             $amt = round((float) $w['amount'], 2);
-            $u = $conn->prepare("UPDATE finance_credit_note SET settled_amount = GREATEST(0, settled_amount - ?), status = 'open' WHERE id = ?");
+            $u = $conn->prepare("UPDATE finance_credit_note SET amount_outstanding = LEAST(amount, amount_outstanding + ?), status = 'open' WHERE id = ?");
             if ($u) { $u->bind_param('di', $amt, $cnId); $u->execute(); $u->close(); }
         }
 
@@ -726,12 +727,12 @@ function finance_integrity_run(mysqli $conn, bool $apply = false): array
 
     try {
         // 1. Issued invoices: must have cash_on_hand IN, and due_to_nhq IN if census lines > 0
-        $res = @$conn->query("SELECT id, invoice_no, invoice_date, total_amount FROM finance_invoice WHERE status = 'issued' ORDER BY id ASC");
+        $res = @$conn->query("SELECT id, invoice_no, invoice_date, total FROM finance_invoice WHERE status = 'issued' ORDER BY id ASC");
         while ($res && ($inv = $res->fetch_assoc())) {
             $id = (int) $inv['id'];
             $no = (string) $inv['invoice_no'];
             $date = (string) $inv['invoice_date'];
-            $amt = round((float) $inv['total_amount'], 2);
+            $amt = round((float) $inv['total'], 2);
             if ($amt > 0 && !$hasLedger($conn, 'invoice', $id, 'cash_on_hand')) {
                 $fixed = false;
                 if ($apply) {
@@ -761,12 +762,12 @@ function finance_integrity_run(mysqli $conn, bool $apply = false): array
         }
         if ($res) $res->free();
 
-        // 2. Staff credit notes (non-void): must have cash_on_hand IN + due_to_creditors IN + accurate settled_amount
-        $res = @$conn->query("SELECT id, note_no, note_date, creditor_name, amount, settled_amount, status FROM finance_credit_note WHERE status <> 'void' ORDER BY id ASC");
+        // 2. Staff credit notes (non-void): must have cash_on_hand IN + due_to_creditors IN + accurate amount_outstanding
+        $res = @$conn->query("SELECT id, credit_no, credit_date, creditor_name, amount, amount_outstanding, status FROM finance_credit_note WHERE status <> 'void' ORDER BY id ASC");
         while ($res && ($cn = $res->fetch_assoc())) {
             $id = (int) $cn['id'];
-            $no = (string) $cn['note_no'];
-            $date = (string) $cn['note_date'];
+            $no = (string) $cn['credit_no'];
+            $date = (string) $cn['credit_date'];
             $amt = round((float) $cn['amount'], 2);
             $cred = (string) $cn['creditor_name'];
             if ($amt > 0 && !$hasLedger($conn, 'credit_note', $id, 'cash_on_hand')) {

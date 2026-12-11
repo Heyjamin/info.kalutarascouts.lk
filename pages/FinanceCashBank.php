@@ -89,49 +89,78 @@ $fieldVal = static function (string $action, string $current, string $postedActi
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Cash &amp; bank</title>
+    <title>Bank Account</title>
     <?php portal_styles('../'); ?>
     <?php portal_datatable_styles(); ?>
 </head>
 <body class="is-staff">
 <?php include '../components/HeaderNav.php'; ?>
-<div class="container my-4">
-    <div class="ks-page-head">
-        <div>
-            <h2><?php echo ks_icon('landmark', 'ks-icon', 20); ?> Cash &amp; bank</h2>
+<div class="container my-4 finance-hub">
+    <?php
+    $cbFy = finance_fy_label_for_date($conn, date('Y-m-d'));
+    $cbYear = census_current_year($conn);
+    $cbOpen = census_collection_status($conn, $cbYear) === 'open';
+    ?>
+    <header class="finance-hero">
+        <div class="finance-hero-copy">
+            <p class="finance-eyebrow">District treasury</p>
+            <h1><?php echo ks_icon('landmark', 'ks-icon', 26); ?> Bank Account</h1>
             <p class="lede">Deposit or draw cash, and record bank statement charges or interest so the district bank balance stays matched.</p>
         </div>
-        <a class="btn btn-secondary" href="Finance.php"><?php echo ks_icon('wallet', 'ks-icon', 16); ?> Finance</a>
-    </div>
+        <div class="finance-hero-meta">
+            <div>
+                <span class="finance-meta-label">Financial year</span>
+                <strong><?php echo h($cbFy); ?></strong>
+            </div>
+            <div>
+                <span class="finance-meta-label">Census year</span>
+                <strong><?php echo (int) $cbYear; ?></strong>
+            </div>
+            <div>
+                <span class="finance-meta-label">Collection</span>
+                <strong class="finance-pill <?php echo $cbOpen ? 'is-open' : 'is-done'; ?>">
+                    <?php echo $cbOpen ? 'Open' : 'Finished'; ?>
+                </strong>
+            </div>
+        </div>
+    </header>
+    <?php include '../components/FinanceNav.php'; ?>
     <?php render_flash($flash); ?>
     <?php render_finance_error($error); ?>
 
-    <div class="row g-3 mb-3 finance-balance-row">
-        <div class="col-md-3">
-            <div class="ks-sheet finance-balance-card">
-                <div class="hint">Cash on hand</div>
-                <strong class="finance-amount"><?php echo h(finance_lkr($balances['cash_on_hand'])); ?></strong>
+    <div class="dash-kpi-row finance-kpi-row" style="margin-bottom:1.35rem;">
+        <article class="dash-kpi finance-kpi is-primary">
+            <div class="finance-kpi-top">
+                <span class="finance-kpi-icon" aria-hidden="true"><?php echo ks_icon('wallet', 'ks-icon', 18); ?></span>
+                <span class="dash-kpi-label">Cash on hand</span>
             </div>
-        </div>
-        <div class="col-md-3">
-            <div class="ks-sheet finance-balance-card">
-                <div class="hint">Bank</div>
-                <strong class="finance-amount"><?php echo h(finance_lkr($balances['bank'])); ?></strong>
+            <strong class="dash-kpi-value finance-amount"><?php echo h(finance_lkr($balances['cash_on_hand'])); ?></strong>
+            <span class="dash-kpi-meta">District till balance</span>
+        </article>
+        <article class="dash-kpi finance-kpi is-ok">
+            <div class="finance-kpi-top">
+                <span class="finance-kpi-icon" aria-hidden="true"><?php echo ks_icon('landmark', 'ks-icon', 18); ?></span>
+                <span class="dash-kpi-label">Bank balance</span>
             </div>
-        </div>
-        <div class="col-md-3">
-            <div class="ks-sheet finance-balance-card">
-                <div class="hint">Due to NHQ</div>
-                <strong class="finance-amount"><?php echo h(finance_lkr($balances['due_to_nhq'])); ?></strong>
+            <strong class="dash-kpi-value finance-amount"><?php echo h(finance_lkr($balances['bank'])); ?></strong>
+            <span class="dash-kpi-meta">District bank ledger</span>
+        </article>
+        <article class="dash-kpi finance-kpi <?php echo $balances['due_to_nhq'] > 0.009 ? 'is-warn' : ''; ?>">
+            <div class="finance-kpi-top">
+                <span class="finance-kpi-icon" aria-hidden="true"><?php echo ks_icon('building-2', 'ks-icon', 18); ?></span>
+                <span class="dash-kpi-label">Due to NHQ</span>
             </div>
-        </div>
-        <div class="col-md-3">
-            <div class="ks-sheet finance-balance-card">
-                <div class="hint">Bank draw headroom</div>
-                <strong class="finance-amount"><?php echo h(finance_lkr($headroom)); ?></strong>
-                <div class="hint finance-balance-meta">Bank less Due to NHQ</div>
+            <strong class="dash-kpi-value finance-amount"><?php echo h(finance_lkr($balances['due_to_nhq'])); ?></strong>
+            <span class="dash-kpi-meta">Custodial census liability</span>
+        </article>
+        <article class="dash-kpi finance-kpi is-ok">
+            <div class="finance-kpi-top">
+                <span class="finance-kpi-icon" aria-hidden="true"><?php echo ks_icon('shield-check', 'ks-icon', 18); ?></span>
+                <span class="dash-kpi-label">Bank draw headroom</span>
             </div>
-        </div>
+            <strong class="dash-kpi-value finance-amount"><?php echo h(finance_lkr($headroom)); ?></strong>
+            <span class="dash-kpi-meta">Bank less Due to NHQ</span>
+        </article>
     </div>
 
     <?php if (finance_can_collect($conn)): ?>
@@ -156,7 +185,10 @@ $fieldVal = static function (string $action, string $current, string $postedActi
                         <input class="form-control" id="deposit_description" name="description" required maxlength="200" placeholder="e.g. Banking of census collections" value="<?php echo h($fieldVal('deposit', '', $postedAction, $postedDesc)); ?>">
                     </div>
                 </div>
-                <button class="btn btn-primary finance-transfer-submit" type="submit">Record deposit</button>
+                <div class="d-flex gap-2 mt-3">
+                    <button class="btn btn-primary" type="submit">Record deposit</button>
+                    <button class="btn btn-outline-secondary" type="reset">Clear</button>
+                </div>
             </form>
         </div>
         <div class="col-md-6">
@@ -179,7 +211,10 @@ $fieldVal = static function (string $action, string $current, string $postedActi
                         <input class="form-control" id="draw_description" name="description" required maxlength="200" placeholder="e.g. Cash for camp supplies" value="<?php echo h($fieldVal('cash_draw', '', $postedAction, $postedDesc)); ?>">
                     </div>
                 </div>
-                <button class="btn btn-primary finance-transfer-submit" type="submit">Record cash draw</button>
+                <div class="d-flex gap-2 mt-3">
+                    <button class="btn btn-primary" type="submit">Record cash draw</button>
+                    <button class="btn btn-outline-secondary" type="reset">Clear</button>
+                </div>
             </form>
         </div>
         <div class="col-md-6">
@@ -202,7 +237,10 @@ $fieldVal = static function (string $action, string $current, string $postedActi
                         <input class="form-control" id="charge_description" name="description" required maxlength="200" placeholder="e.g. Monthly account maintenance fee" value="<?php echo h($fieldVal('bank_charge', '', $postedAction, $postedDesc)); ?>">
                     </div>
                 </div>
-                <button class="btn btn-primary finance-transfer-submit" type="submit">Record bank charge</button>
+                <div class="d-flex gap-2 mt-3">
+                    <button class="btn btn-primary" type="submit">Record bank charge</button>
+                    <button class="btn btn-outline-secondary" type="reset">Clear</button>
+                </div>
             </form>
         </div>
         <div class="col-md-6">
@@ -225,7 +263,10 @@ $fieldVal = static function (string $action, string $current, string $postedActi
                         <input class="form-control" id="interest_description" name="description" required maxlength="200" placeholder="e.g. Quarterly savings interest" value="<?php echo h($fieldVal('bank_interest', '', $postedAction, $postedDesc)); ?>">
                     </div>
                 </div>
-                <button class="btn btn-primary finance-transfer-submit" type="submit">Record bank interest</button>
+                <div class="d-flex gap-2 mt-3">
+                    <button class="btn btn-primary" type="submit">Record bank interest</button>
+                    <button class="btn btn-outline-secondary" type="reset">Clear</button>
+                </div>
             </form>
         </div>
     </div>

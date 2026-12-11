@@ -10,9 +10,8 @@ $error = '';
 $result = null;
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
-    $guardError = null;
-    if (!form_guard('finance-integrity', $guardError)) {
-        $error = $guardError ?? 'Security check failed.';
+    if (!csrf_verify()) {
+        $error = 'Your session expired. Please refresh and try again.';
     } else {
         $mode = request_enum('mode', ['scan', 'repair'], 'scan');
         $result = finance_integrity_run($conn, $mode === 'repair');
@@ -59,11 +58,11 @@ $issues = is_array($result['issues'] ?? null) ? $result['issues'] : [];
     <?php render_flash($flash); ?>
     <?php if ($error !== ''): ?><div class="alert alert-danger"><?php echo h($error); ?></div><?php endif; ?>
 
-    <div class="row g-3 mb-4">
-        <div class="col-md-3"><div class="fin-kpi-card is-cash"><div class="fin-kpi-label">Cash on hand</div><div class="fin-kpi-val finance-amount"><?php echo h(finance_lkr($balances['cash_on_hand'])); ?></div></div></div>
-        <div class="col-md-3"><div class="fin-kpi-card is-bank"><div class="fin-kpi-label">Bank balance</div><div class="fin-kpi-val finance-amount"><?php echo h(finance_lkr($balances['bank'])); ?></div></div></div>
-        <div class="col-md-3"><div class="fin-kpi-card is-nhq"><div class="fin-kpi-label">Due to NHQ</div><div class="fin-kpi-val finance-amount"><?php echo h(finance_lkr($balances['due_to_nhq'])); ?></div></div></div>
-        <div class="col-md-3"><div class="fin-kpi-card is-cred"><div class="fin-kpi-label">Due to creditors</div><div class="fin-kpi-val finance-amount"><?php echo h(finance_lkr($balances['due_to_creditors'])); ?></div></div></div>
+    <div class="fin-kpi-grid">
+        <div class="fin-kpi-card is-cash"><div class="lbl">Cash on hand</div><div class="val finance-amount"><?php echo h(finance_lkr($balances['cash_on_hand'])); ?></div><div class="sub">District till balance</div></div>
+        <div class="fin-kpi-card is-bank"><div class="lbl">Bank balance</div><div class="val finance-amount"><?php echo h(finance_lkr($balances['bank'])); ?></div><div class="sub">District bank ledger</div></div>
+        <div class="fin-kpi-card is-nhq"><div class="lbl">Due to NHQ</div><div class="val finance-amount"><?php echo h(finance_lkr($balances['due_to_nhq'])); ?></div><div class="sub">Custodial census liability</div></div>
+        <div class="fin-kpi-card is-cred"><div class="lbl">Due to creditors</div><div class="val finance-amount"><?php echo h(finance_lkr($balances['due_to_creditors'])); ?></div><div class="sub">Open staff credit notes</div></div>
     </div>
 
     <div class="ks-sheet mb-4">

@@ -241,11 +241,11 @@ if ($print) {
         </div>
     <?php endif; ?>
 
-    <div class="row g-3 mb-3">
-        <div class="col-md-3"><div class="fin-kpi-card is-bank"><div class="fin-kpi-label">Opening Bank B/F</div><div class="fin-kpi-val finance-amount">LKR <?php echo h($fmtBal($rep['opening_bank'])); ?></div></div></div>
-        <div class="col-md-3"><div class="fin-kpi-card is-in"><div class="fin-kpi-label">Total Inflows (Dr)</div><div class="fin-kpi-val finance-amount">LKR <?php echo h($fmtBal($rep['total_in'])); ?></div></div></div>
-        <div class="col-md-3"><div class="fin-kpi-card is-out"><div class="fin-kpi-label">Total Outflows (Cr)</div><div class="fin-kpi-val finance-amount">LKR <?php echo h($fmtBal($rep['total_out'])); ?></div></div></div>
-        <div class="col-md-3"><div class="fin-kpi-card is-bank"><div class="fin-kpi-label">Closing Bank C/F</div><div class="fin-kpi-val finance-amount">LKR <?php echo h($fmtBal($rep['closing_bank'])); ?></div></div></div>
+    <div class="fin-kpi-grid">
+        <div class="fin-kpi-card is-bank"><div class="lbl">Opening Bank B/F</div><div class="val finance-amount">LKR <?php echo h($fmtBal($rep['opening_bank'])); ?></div></div>
+        <div class="fin-kpi-card is-in"><div class="lbl">Total Inflows (Dr)</div><div class="val finance-amount">LKR <?php echo h($fmtBal($rep['total_in'])); ?></div></div>
+        <div class="fin-kpi-card is-out"><div class="lbl">Total Outflows (Cr)</div><div class="val finance-amount">LKR <?php echo h($fmtBal($rep['total_out'])); ?></div></div>
+        <div class="fin-kpi-card is-bank"><div class="lbl">Closing Bank C/F</div><div class="val finance-amount">LKR <?php echo h($fmtBal($rep['closing_bank'])); ?></div></div>
     </div>
 
     <div class="ks-sheet p-0 ks-table-card mb-4">

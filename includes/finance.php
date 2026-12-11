@@ -2879,9 +2879,9 @@ function finance_ledger_doc_refs(mysqli $conn, array $rows): array
     }
     if ($byType['credit_note']) {
         $in = implode(',', array_map('intval', $byType['credit_note']));
-        $res = @$conn->query("SELECT id, note_no FROM finance_credit_note WHERE id IN ({$in})");
+        $res = @$conn->query("SELECT id, credit_no FROM finance_credit_note WHERE id IN ({$in})");
         while ($res && ($row = $res->fetch_assoc())) {
-            $refs['credit_note:' . (int) $row['id']] = (string) $row['note_no'];
+            $refs['credit_note:' . (int) $row['id']] = (string) $row['credit_no'];
         }
         if ($res) $res->free();
     }
@@ -3101,6 +3101,26 @@ function finance_cash_book(mysqli $conn, string $fromDate, string $toDate): arra
 /**
  * Chartered Accountant Standard Bank Transactions Report (Bank Ledger Statement) for a date range.
  */
+/**
+ * Return the configured district bank account details from info_settings, or null if not set.
+ */
+function finance_bank_account_get(mysqli $conn): ?array
+{
+    $name = trim(finance_setting($conn, 'finance_bank_name', ''));
+    $branch = trim(finance_setting($conn, 'finance_bank_branch', ''));
+    $accName = trim(finance_setting($conn, 'finance_bank_account_name', 'Kalutara District Scout Association'));
+    $accNo = trim(finance_setting($conn, 'finance_bank_account_no', ''));
+    if ($name === '' && $accNo === '') {
+        return null;
+    }
+    return [
+        'bank_name' => $name,
+        'branch_name' => $branch,
+        'account_name' => $accName,
+        'account_number' => $accNo,
+    ];
+}
+
 function finance_bank_transactions_report(mysqli $conn, string $fromDate, string $toDate): array
 {
     $openBank = finance_account_balance_as_at($conn, 'bank', $fromDate, true);

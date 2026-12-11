@@ -89,7 +89,7 @@ $pageTitles = [
     '/pages/CensusUnpaid.php' => 'Census unpaid',
     '/pages/InvoiceCreate.php' => 'New invoice',
     '/pages/CensusBulkCollect.php' => 'Bulk census collect',
-    '/pages/FinanceCashBank.php' => 'Cash & bank',
+    '/pages/FinanceCashBank.php' => 'Bank Account',
     '/pages/FinanceCreditNotes.php' => 'Staff credit notes',
     '/pages/CreditNoteView.php' => 'Credit note',
     '/pages/FinanceWithdrawals.php' => 'Payments',
@@ -304,6 +304,38 @@ $noticeCount = count($mastNotices);
 
     <main class="content">
         <div class="page-wrap">
+        <?php if (!empty($isFinanceRoute) && $path !== '/pages/Finance.php' && $path !== '/pages/FinanceCashBank.php' && !isset($_GET['print'])): ?>
+            <?php
+            $fhFy = (isset($conn) && $conn instanceof mysqli && function_exists('finance_fy_label_for_date')) ? finance_fy_label_for_date($conn, date('Y-m-d')) : date('Y');
+            $fhYear = (isset($conn) && $conn instanceof mysqli && function_exists('census_current_year')) ? census_current_year($conn) : (int) date('Y');
+            $fhOpen = (isset($conn) && $conn instanceof mysqli && function_exists('census_collection_status')) ? (census_collection_status($conn, $fhYear) === 'open') : true;
+            ?>
+            <div class="container mt-4 mb-0 finance-hub no-print">
+                <header class="finance-hero">
+                    <div class="finance-hero-copy">
+                        <p class="finance-eyebrow">District treasury</p>
+                        <h1><?php echo ks_icon('wallet', 'ks-icon', 26); ?> <?php echo htmlspecialchars($mastPageTitle, ENT_QUOTES, 'UTF-8'); ?></h1>
+                    </div>
+                    <div class="finance-hero-meta">
+                        <div>
+                            <span class="finance-meta-label">Financial year</span>
+                            <strong><?php echo htmlspecialchars($fhFy, ENT_QUOTES, 'UTF-8'); ?></strong>
+                        </div>
+                        <div>
+                            <span class="finance-meta-label">Census year</span>
+                            <strong><?php echo (int) $fhYear; ?></strong>
+                        </div>
+                        <div>
+                            <span class="finance-meta-label">Collection</span>
+                            <strong class="finance-pill <?php echo $fhOpen ? 'is-open' : 'is-done'; ?>">
+                                <?php echo $fhOpen ? 'Open' : 'Finished'; ?>
+                            </strong>
+                        </div>
+                    </div>
+                </header>
+                <?php include __DIR__ . '/FinanceNav.php'; ?>
+            </div>
+        <?php endif; ?>
 <?php elseif (($_SESSION['auth_type'] ?? '') === 'scout'): ?>
 <div class="shell is-scout-shell">
     <header class="mast">

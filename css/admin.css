@@ -2956,6 +2956,21 @@ body.is-finance .ks-page-head {
   margin-bottom: 1.25rem;
   border-bottom: 1px solid #dbe2ec;
 }
+body.is-finance .page-wrap > .finance-hub + .container.my-4 {
+  margin-top: 0 !important;
+}
+body.is-finance .page-wrap > .finance-hub + .container > .ks-page-head {
+  padding-bottom: 0.75rem;
+  margin-bottom: 1rem;
+  border-bottom: 1px solid var(--line);
+  align-items: center;
+}
+body.is-finance .page-wrap > .finance-hub + .container > .ks-page-head h2 {
+  display: none;
+}
+body.is-finance .page-wrap > .finance-hub + .container > .ks-page-head a[href="Finance.php"] {
+  display: none;
+}
 body.is-finance .ks-page-head h2 {
   font-weight: 700;
   letter-spacing: -0.015em;

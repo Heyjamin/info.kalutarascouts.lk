@@ -98,7 +98,6 @@ if ($canCollect) {
         'items' => [
             ['href' => 'InvoiceCreate.php', 'title' => 'New invoice', 'desc' => 'Collect census, donation or other cash', 'tone' => 'primary', 'icon' => 'invoice'],
             ['href' => 'CensusBulkCollect.php', 'title' => 'Bulk census CSV', 'desc' => 'Download template, fill, upload many payments', 'tone' => '', 'icon' => 'csv'],
-            ['href' => 'FinanceCashBank.php', 'title' => 'Cash & bank', 'desc' => 'Deposit, draw, bank charges, interest', 'tone' => '', 'icon' => 'deposit'],
             ['href' => 'FinanceCreditNotes.php', 'title' => 'Staff credit notes', 'desc' => 'Personal cash advances into the till', 'tone' => $dueCreditors > 0.009 ? 'warn' : '', 'icon' => 'credit'],
         ],
     ];
@@ -167,13 +166,22 @@ if ($isAdmin) {
 
 $allowedTabs = array_merge(['overview'], array_keys($workspace));
 $activeTab = request_enum('tab', $allowedTabs, 'overview', 'GET');
+
+$heroTitle = 'Finance Hub';
+$heroIcon = ks_icon('wallet', 'ks-icon', 26);
+$heroDesc = 'Cash on hand and bank are separate. Collect or staff credit → cash; deposit or draw with the bank; pay by voucher from cash (or from bank when selected).';
+if ($activeTab !== 'overview' && isset($workspace[$activeTab])) {
+    $heroTitle = (string) $workspace[$activeTab]['label'];
+    $heroIcon = $finIcon($workspace[$activeTab]['icon']);
+    $heroDesc = (string) $workspace[$activeTab]['hint'];
+}
 ?>
 <!DOCTYPE html>
 <html lang="en">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Finance Hub</title>
+    <title><?php echo h($heroTitle); ?> · Finance Hub</title>
     <?php portal_styles('../'); ?>
     <?php portal_datatable_styles(); ?>
 </head>
@@ -183,8 +191,8 @@ $activeTab = request_enum('tab', $allowedTabs, 'overview', 'GET');
     <header class="finance-hero">
         <div class="finance-hero-copy">
             <p class="finance-eyebrow">District treasury</p>
-            <h1><?php echo ks_icon('wallet', 'ks-icon', 26); ?> Finance Hub</h1>
-            <p class="lede">Cash on hand and bank are separate. Collect or staff credit → cash; deposit or draw with the bank; pay by voucher from cash (or from bank when selected).</p>
+            <h1><?php echo $heroIcon; ?> <?php echo h($heroTitle); ?></h1>
+            <p class="lede"><?php echo h($heroDesc); ?></p>
         </div>
         <div class="finance-hero-meta">
             <div>
@@ -208,6 +216,11 @@ $activeTab = request_enum('tab', $allowedTabs, 'overview', 'GET');
         <a class="fin-hub-tab <?php echo $activeTab === 'overview' ? 'is-active' : ''; ?>" href="Finance.php?tab=overview">
             <?php echo ks_icon('layout-dashboard', 'ks-icon', 16); ?> Overview
         </a>
+        <?php if ($canCollect): ?>
+            <a class="fin-hub-tab" href="FinanceCashBank.php">
+                <?php echo $finIcon('bank'); ?> Bank Account
+            </a>
+        <?php endif; ?>
         <?php foreach ($workspace as $tabKey => $grp): ?>
             <a class="fin-hub-tab <?php echo $activeTab === $tabKey ? 'is-active' : ''; ?>" href="Finance.php?tab=<?php echo rawurlencode($tabKey); ?>">
                 <?php echo $finIcon($grp['icon']); ?> <?php echo h($grp['label']); ?>
@@ -362,10 +375,6 @@ $activeTab = request_enum('tab', $allowedTabs, 'overview', 'GET');
     <?php else: ?>
         <?php $group = $workspace[$activeTab]; ?>
         <section class="dash-zone finance-zone" aria-label="<?php echo h($group['label']); ?>">
-            <div class="dash-zone-head">
-                <h2><?php echo $finIcon($group['icon']); ?> <?php echo h($group['label']); ?></h2>
-                <p><?php echo h($group['hint']); ?></p>
-            </div>
             <div class="finance-action-grid">
                 <?php foreach ($group['items'] as $a): ?>
                     <a class="finance-action <?php echo h($a['tone']); ?>" href="<?php echo h($a['href']); ?>">

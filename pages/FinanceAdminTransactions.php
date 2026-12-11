@@ -78,8 +78,8 @@ $selectedLineCount = 0;
 
 if ($actType !== '' && $actMode !== '' && $actId > 0) {
     $tableMap = [
-        'invoice' => 'SELECT * FROM finance_invoice WHERE id = ? LIMIT 1',
-        'credit_note' => 'SELECT * FROM finance_credit_note WHERE id = ? LIMIT 1',
+        'invoice' => 'SELECT *, total AS total_amount FROM finance_invoice WHERE id = ? LIMIT 1',
+        'credit_note' => 'SELECT *, credit_no AS note_no, credit_date AS note_date, (amount - amount_outstanding) AS settled_amount FROM finance_credit_note WHERE id = ? LIMIT 1',
         'withdrawal' => 'SELECT w.*, pv.voucher_no FROM finance_withdrawal w LEFT JOIN finance_payment_voucher pv ON pv.withdrawal_id = w.id WHERE w.id = ? LIMIT 1',
         'bank_transfer' => 'SELECT * FROM finance_bank_transfer WHERE id = ? LIMIT 1',
     ];
@@ -111,12 +111,12 @@ $balances = finance_balances($conn);
 
 // Load all 4 lists (DataTables handles pagination & search)
 $invoices = [];
-$r = @$conn->query('SELECT id, invoice_no, invoice_date, payer_type, payer_name, total_amount, status, issued_by FROM finance_invoice ORDER BY id DESC');
+$r = @$conn->query('SELECT id, invoice_no, invoice_date, payer_type, payer_name, total AS total_amount, status, issued_by FROM finance_invoice ORDER BY id DESC');
 while ($r && ($row = $r->fetch_assoc())) { $invoices[] = $row; }
 if ($r) $r->free();
 
 $creditNotes = [];
-$r = @$conn->query('SELECT id, note_no, note_date, creditor_name, amount, settled_amount, status, purpose, recorded_by FROM finance_credit_note ORDER BY id DESC');
+$r = @$conn->query('SELECT id, credit_no AS note_no, credit_date AS note_date, creditor_name, amount, (amount - amount_outstanding) AS settled_amount, status, purpose, recorded_by FROM finance_credit_note ORDER BY id DESC');
 while ($r && ($row = $r->fetch_assoc())) { $creditNotes[] = $row; }
 if ($r) $r->free();
 
@@ -171,11 +171,11 @@ $kindLabels = [
     <?php render_flash($flash); ?>
     <?php if ($error !== ''): ?><div class="alert alert-danger"><?php echo h($error); ?></div><?php endif; ?>
 
-    <div class="row g-3 mb-4">
-        <div class="col-md-3"><div class="fin-kpi-card is-cash"><div class="fin-kpi-label">Cash on hand</div><div class="fin-kpi-val finance-amount"><?php echo h(finance_lkr($balances['cash_on_hand'])); ?></div></div></div>
-        <div class="col-md-3"><div class="fin-kpi-card is-bank"><div class="fin-kpi-label">Bank balance</div><div class="fin-kpi-val finance-amount"><?php echo h(finance_lkr($balances['bank'])); ?></div></div></div>
-        <div class="col-md-3"><div class="fin-kpi-card is-nhq"><div class="fin-kpi-label">Due to NHQ</div><div class="fin-kpi-val finance-amount"><?php echo h(finance_lkr($balances['due_to_nhq'])); ?></div></div></div>
-        <div class="col-md-3"><div class="fin-kpi-card is-cred"><div class="fin-kpi-label">Due to creditors</div><div class="fin-kpi-val finance-amount"><?php echo h(finance_lkr($balances['due_to_creditors'])); ?></div></div></div>
+    <div class="fin-kpi-grid">
+        <div class="fin-kpi-card is-cash"><div class="lbl">Cash on hand</div><div class="val finance-amount"><?php echo h(finance_lkr($balances['cash_on_hand'])); ?></div><div class="sub">District till balance</div></div>
+        <div class="fin-kpi-card is-bank"><div class="lbl">Bank balance</div><div class="val finance-amount"><?php echo h(finance_lkr($balances['bank'])); ?></div><div class="sub">District bank ledger</div></div>
+        <div class="fin-kpi-card is-nhq"><div class="lbl">Due to NHQ</div><div class="val finance-amount"><?php echo h(finance_lkr($balances['due_to_nhq'])); ?></div><div class="sub">Custodial census liability</div></div>
+        <div class="fin-kpi-card is-cred"><div class="lbl">Due to creditors</div><div class="val finance-amount"><?php echo h(finance_lkr($balances['due_to_creditors'])); ?></div><div class="sub">Open staff credit notes</div></div>
     </div>
 
     <?php if ($selectedRow): ?>
