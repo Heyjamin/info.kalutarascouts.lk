@@ -480,9 +480,10 @@ Mark a census year **finished** (allows NHQ remittance) or **reopen** with a man
 ### 13.17 Chart of Accounts, journals & cutover
 
 **Paths:** `/pages/FinanceCoa.php` · `FinanceJournal.php` · `FinanceTrialBalance.php`  
+**Nav:** Accounting sub-tabs (Chart of Accounts · Journals · Trial balance).  
 **Full list with descriptions:** [`CHART_OF_ACCOUNTS.md`](CHART_OF_ACCOUNTS.md)
 
-Administrators set **Cutover flags** on Chart of Accounts:
+Administrators set **Cutover flags** on Chart of Accounts (hero cutover pills are admin-only):
 
 | Flag | Meaning |
 | --- | --- |
