@@ -1,11 +1,11 @@
 # Chart of Accounts (GAAP)
 
 **Product:** Kalutara Scouts Data Portal — District Finance  
-**Live UI:** `/pages/FinanceCoa.php`  
+**Live UI:** `/pages/FinanceCoa.php` (Finance Hub → **Accounting** → Chart of Accounts; sub-tabs also open Journals and Trial balance)  
 **Seeded by:** `ensure_finance_coa_schema()` → `finance_coa_seed_chart()` in `includes/finance_coa.php`  
 **Updated:** 12 December 2026
 
-This is the district’s multi-level GAAP chart. **Header** accounts (not postable) organise the tree; **postable** accounts receive journal lines. Existing day-book activity continues on the four operational accounts (`cash_on_hand`, `bank`, `due_to_nhq`, `due_to_creditors`) and is dual-written into COA journals until cutover.
+This is the district’s multi-level GAAP chart. **Header** accounts (not postable) organise the tree; **postable** accounts receive journal lines. Existing day-book activity continues on the four operational accounts (`cash_on_hand`, `bank`, `due_to_nhq`, `due_to_creditors`) and is dual-written into COA journals until cutover. Cutover flag pills and controls are shown to **administrators**; other staff use the COA as a read/browse chart.
 
 ---
 
