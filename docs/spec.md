@@ -10,7 +10,7 @@
 This portal **manages Scout (student) profiles and programme records**.  
 Leader registration, warrants, and Scout Group master data are owned by the Warrant DB app (`adm.kalutarascouts.lk`) on the same server. This portal **reads** that schema (see `sql/Leaders_schema.sql`) for staff auth, group pickers, and badge-examiner import.
 
-**Doc version:** 1.12 · **Updated:** 10 December 2026  
+**Doc version:** 1.15 · **Updated:** 12 December 2026  
 
 **Operator guide:** [`docs/USER_GUIDE.md`](USER_GUIDE.md) (all modules). **Chart of Accounts:** [`docs/CHART_OF_ACCOUNTS.md`](CHART_OF_ACCOUNTS.md). **Requirements:** [`docs/SRS.md`](SRS.md). **Finance design:** [`docs/census-finance-module-plan.md`](census-finance-module-plan.md).
 
@@ -296,7 +296,9 @@ Code: `includes/access.php`. The level is computed at sign-in from `kalutar1_wdb
 
 Resolution order: administrator → `district`; else the override in `portal_staff_access`; else the warrant lookup (`access_lookup_leader`, classified by `access_classify_leader_rows`). Overrides live in `kalutar1_info.portal_staff_access` and are edited on `pages/StaffAccess.php` (administrators only).
 
-District Official **module ops** are stored in `portal_district_ops.ops_json` (`district_ops_*` in `includes/access.php`). Finance facility ticks are separate keys — `finance_suppliers`, `finance_po`, `finance_grn`, `finance_stock`, `finance_shop_cashier`, `finance_shop_supervisor` — and sync into `finance_staff_capability` (procurement / shop flags). A legacy `finance_procurement` tick expands to all four procurement/stock ops on normalize. Page gates use `finance_can_suppliers()`, `finance_can_po()`, `finance_can_grn()`, `finance_can_stock()`, and shop helpers.
+District Official **module ops** are stored in `portal_district_ops.ops_json` (`district_ops_*` in `includes/access.php`). Finance facility ticks are separate keys — `finance_suppliers`, `finance_po`, `finance_grn`, `finance_stock`, `finance_shop_cashier`, `finance_shop_supervisor` — and sync into `finance_staff_capability` (procurement / shop flags). A legacy `finance_procurement` tick expands to all four procurement/stock ops on normalize. Page gates use `finance_can_suppliers()`, `finance_can_po()`, `finance_can_grn()`, `finance_can_stock()`, and shop helpers. **`finance_can_stock()` does not fall back to Collect.** Scout Shop catalog manage requires `finance_can_shop_supervisor()` (or Admin), not Collect. `district_ops_save` / `district_ops_clear` keep capability in sync; Bank & officers save/clear updates finance role ops in both stores (facilities preserved on role save). Inventory item create/update and direct stock txns (`in`/`out`/`adjust`) re-check Stock capability inside helpers.
+
+Finance Hub UI: `components/FinanceNav.php` category tabs; module sub-navs `AccountingSubNav.php`, `CashBankSubNav.php`, `ProcurementSubNav.php`, `AssetsSubNav.php`, `ShopSubNav.php`. Procurement hub entry is `FinanceSuppliers.php`. PO view (`FinancePoView.php`) renders a Draft→Issued→GIT→GRN→Invoiced stepper. Shared UX: `js/portal-selects.js` (body-parented Tom Select pinned with `position:fixed` on scroll), `js/portal-confirm.js` (`data-ks-confirm`), `js/finance-forms.js` (money validation + submit lock). View-only facility pages call `render_finance_capability_notice()`.
 
 Scope for SQL is built by `access_scout_scope_sql($alias, $withSection)`:
 - district / badge secretary: `1=1`
@@ -640,9 +642,10 @@ The Scout Data Portal is the **youth scout membership system**:
 4. **Stores youth + local examiner data in** `kalutar1_info` (run `sql/kalutar1_info.sql` to update).  
 5. **Lets each scout sign in** with registration number + admin-issued PIN.  
 6. **Programme features:** awards/proficiencies with required examiners, award pathways with step and service-period checks, events/attendance, guardians/consent/lifecycle, audit logs, analytics dashboard + membership calendar.
-7. **District finance:** census collection, cash/bank ledger, credit notes, dual-control vouchers (cash default or bank when selected), reconciliation and reports under Administration/Finance.
+7. **District finance:** census collection, cash/bank ledger, credit notes, dual-control vouchers (cash default or bank when selected), reconciliation and reports under Administration/Finance; ERP extensions (COA, cheques, bank import, inventory/assets, procurement, Scout Shop) under facility grants.
 8. **Maintenance:** System integrity fills blanks from existing data for administrators; names and addresses display in uppercase.
 9. **Images:** portraits, profile pictures, and group logos are read from the warrant site folders on this server (§4.1).
+10. **UX shell:** light/dark theme, collapsible sidebar, Finance Hub category + sub-tabs, in-app confirms, Tom Select scroll pin, finance form submit lock.
 
 ---
 

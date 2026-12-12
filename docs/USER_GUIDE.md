@@ -513,15 +513,17 @@ Upload CSV, OFX, QIF, or simple MT940-style text. Map date / amount / descriptio
 
 ### 13.20 Inventory (consumables)
 
-**Path:** `/pages/FinanceInventory.php`
+**Path:** `/pages/FinanceInventory.php`  
+**Access:** Staff Access → **Stock** (or Admin). Collect alone does not grant stock edits.
 
 Maintain SKU, name, unit, qty on hand, reorder, **unit cost** (staff-only), **sell price**, promo %, barcode(s), and shop flag. Post stock in / out / adjust. Barcode scanners (keyboard wedge) work on this page, GRN, and POS — see §13.26.
 
 ### 13.21 Fixed assets, depreciation & revaluation
 
-**Paths:** `/pages/FinanceAssets.php` · `FinanceAssetView.php` · `FinanceAssetDepreciation.php` · `FinanceAssetRevaluation.php`
+**Paths:** `/pages/FinanceAssets.php` · `FinanceAssetView.php` · `FinanceAssetDepreciation.php` · `FinanceAssetRevaluation.php`  
+**Access:** **Stock** facility (or Admin). Assets sub-tabs: Register · Depreciation · Revaluation.
 
-Register property & equipment (cost, residual, useful life, straight-line or reducing balance). Run **depreciation** for a period (Dr 5300 / Cr 1590). For assets on the **revaluation model**, post fair-value changes with mandatory remarks (surplus to 3200). Dispose with journal and audit.
+Register property & equipment (cost, residual, useful life, straight-line or reducing balance). Run **depreciation** for a period (Dr 5300 / Cr 1590). For assets on the **revaluation model**, post fair-value changes with mandatory remarks (surplus to 3200). Dispose with journal and audit (in-app confirm).
 
 ### 13.22 Procurement (suppliers → PO → GIT → GRN → invoice)
 
@@ -634,8 +636,10 @@ Across Finance forms:
 - Money boxes are **right-aligned**, currency labelled **LKR**.  
 - Letters and invalid symbols are blocked; at most **two decimal places**.  
 - Required fields and ranges are checked in the browser; the server checks again.  
-- Errors appear in a red **alert** at the top and under invalid fields.  
-- After a failed save, many forms keep what you typed so you can fix and resubmit.  
+- Errors appear in a red **alert** at the top and under invalid fields. Flash messages may be success (green), warning (amber), info (blue), or danger (red).  
+- After a valid submit, buttons show **Saving…** and lock to avoid double-clicks (CSRF tokens are single-use). If you still see a token error, try once more without double-clicking.  
+- Searchable dropdowns (Tom Select) stay under their field while the page panel scrolls.  
+- Destructive actions open an **in-app Confirm** dialog with a short explanation of ledger side-effects.  
 - CSRF protects signed-in forms. Human verification (Turnstile) is only on critical actions: sign-in, PIN issue, Staff access, System integrity, bank-account unlock/edit, and archive scout.
 
 ---
@@ -645,7 +649,12 @@ Across Finance forms:
 | Problem | What to try |
 | --- | --- |
 | Cannot open Finance | Need Finance view/collect (or Admin). District Officials: tick ops on Staff access; also bank officer flags if collecting |
+| Procurement opens but Create is missing | Blue **View only** banner — tick **Suppliers & supplier invoices** (or the matching facility) on Staff access |
+| Cannot create PO (no suppliers) | Register a supplier under Procurement → Suppliers first |
+| Catalog Add missing on Scout Shop | Needs **Shop supervisor** (or Admin), not Collect alone |
+| Inventory / depreciation blocked | Needs **Stock** facility — Collect no longer implies stock |
 | Save blocked with no message | Check the red alert; choose required dropdowns (e.g. census officer); fix highlighted fields |
+| “Form already submitted / expired” | Do not double-click Save; wait for Saving… then retry once if needed |
 | Opening balances look like `0.00` after save | Confirm FY label (defaults to current year); reopen Finance settings — saved openings should reload |
 | Cannot approve own payment | By design (segregation of duties). Another authoriser/DC must act |
 | NHQ / payment refused | Finish census collection (NHQ); ensure enough **cash on hand** or **bank** (matching Deduct from); check Due to NHQ / headroom for remittances and bank pays |
@@ -715,6 +724,7 @@ Across Finance forms:
 
 | Version | Date | Changes |
 | --- | --- | --- |
+| 1.9 | 12 December 2026 | Procurement lands on **Suppliers** + sub-nav; PO **Draft→Issued→GIT→GRN→Invoiced** stepper; Accounting / Cash & Bank / Assets sub-navs; Stock & Shop catalog no longer implied by Collect; Bank officers sync Staff Access; View-only capability banners; in-app Confirm dialogs; submit lock / CSRF copy; Tom Select fixed dropdowns; hub tiles gated; Admin TX money helpers |
 | 1.8 | 12 December 2026 | Cutover flags explained (dual write vs system of record); Staff access **Facilities** split (suppliers / PO / GRN / stock / shop); desktop **sidebar collapse**; Finance Hub top tabs only (redundant Finance hub shortcuts removed); Shop report sub-tabs replace hub cards; dark-mode contrast for Staff access and bank officers |
 | 1.7 | 12 December 2026 | GAAP COA / journals / cutover; cheques; bank import; inventory & fixed assets (depreciation/revaluation); procurement + 3-way match/EDI; Scout Shop (cashiers, POS, drawer, delivery, reports/audit); barcode wedge; links [`CHART_OF_ACCOUNTS.md`](CHART_OF_ACCOUNTS.md) |
 | 1.6 | 11 December 2026 | **Finance Hub** reorganized into dedicated category sub-pages (`Overview`, `Collect`, `Follow up`, `Reports`, `Administration`) with a clean enterprise theme; portal-wide **Light / Dark mode theme switch** in the top bar (persisted in `localStorage`, print-safe light fallback); TomSelect dropdowns stay anchored on scroll; Cloudflare Turnstile removed from Scout Records archive and System Integrity (CSRF retained) |

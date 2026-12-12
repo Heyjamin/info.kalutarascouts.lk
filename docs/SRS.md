@@ -4,8 +4,8 @@
 **Host:** `info.kalutarascouts.lk`  
 **Organization:** Kalutara District Scout Association  
 **Document status:** Spec-ready (implementation current)  
-**Version:** 1.12  
-**Date:** 10 December 2026  
+**Version:** 1.15  
+**Date:** 12 December 2026  
 
 This document describes what the Scout Data Portal must do. The companion build contract is `docs/spec.md`. Day-to-day operator instructions are in `docs/USER_GUIDE.md`. Schema updates for youth data are applied manually with `sql/kalutar1_info.sql`. The Warrant DB shape used for read-only binds is documented in `sql/Leaders_schema.sql` (reference copy of `kalutar1_wdb`). The live Scout Leaders / Warrant application on `adm.kalutarascouts.lk` (`kalutar1_wdb`, files in `public_html/adm.kalutarascouts.lk`) is a **read-only bind** for this product. The only exception is the warrant photo write-back in FR-47, which needs an owner decision (see §5.11).
 
@@ -46,7 +46,8 @@ Leader warrants, adult training, Scout Group master data, and district staff acc
 - Activity / audit log for critical youth-data actions; portal login log for staff/scout sign-ins.
 - CSV roster import/export (including bulk scout register with Membership Badge) and an analytics dashboard (section KPIs with logos under `img/{Supipi|Singithi|Cub|Scout|Rover}/`, charts, membership calendar with Joins / Awards / Badges flags).
 - District **Finance** (FR-73–FR-79): census fees/collection/NHQ; invoices (incl. Other deposits); cash & bank (deposit, draw, charge, interest); staff credit notes; dual-control payment vouchers with `pay_from` cash (default) or bank; bank recon; FY reports. Schema via `ensure_finance_schema()`.
-- Appearance: Kalutara District purple/gold branding (`Fraunces` / `DM Sans`).
+- District **ERP finance extensions** (FR-80–FR-86): GAAP COA / journals / trial balance with dual-write cutover; cheques; bank file import; inventory & fixed assets; procurement (suppliers → PO → GIT → GRN → supplier invoice / 3-way match / EDI); Scout Shop (catalog, cashiers, POS, drawer, deliveries, reports). Facility grants per FR-57a.
+- Appearance: Kalutara District purple/gold branding (`Fraunces` / `DM Sans`); light/dark theme; collapsible desktop sidebar; Finance Hub category + module sub-tabs.
 - Youth SQL schema updates run manually against `kalutar1_info` only (`sql/kalutar1_info.sql`). Census/finance tables are created by the application. The application does not create or alter `kalutar1_wdb` schema. The single data write to `kalutar1_wdb` is the photo write-back in FR-47 (exception).
 
 ### Not in this version
@@ -57,7 +58,8 @@ Leader warrants, adult training, Scout Group master data, and district staff acc
 - Creating staff accounts in this portal (accounts are managed in WDB).
 - Parent / guardian login portal (guardians are contact records in v1).
 - Full medical / EHR storage.
-- Mobile native apps; online payment; editing the district WordPress site.
+- Mobile native apps; online card payment; editing the district WordPress site.
+- Production barcode modes beyond HID keyboard-wedge (Web Serial / camera remain stubs until implemented).
 - Cross-app SSO cookie (optional later; out of scope for v1).
 
 ## 3. People who use it
@@ -258,7 +260,8 @@ The Warrant site is at `public_html/adm.kalutarascouts.lk`, a sibling of this po
 - **FR-55.** Every signed-in staff member has one access level: `district`, `badge_secretary`, `leader`, or `none`. The level is worked out at sign-in and refreshed at least every 5 minutes.
 - **FR-56.** The level is read from `kalutar1_wdb` by matching the staff email to `people.email`: a WDB administrator is always `district`; a current district appointment, or an active warrant in a district post, makes `district`; a district or warrant post named “Badge Secretary” makes `badge_secretary`; any other active leader is `leader`, with the Scout group of the leader record and active warrants and the section of the leader record. A staff member with no leader record is `none`.
 - **FR-57.** An administrator can override the level per staff account (Staff access page, administrators only). For a leader the override names the Scout group and optionally the section. Overrides are stored in `kalutar1_info.portal_staff_access`, never in `kalutar1_wdb`. An override cannot lower an administrator.
-- **FR-57a.** For District Officials, an administrator assigns module operations on Staff access (`portal_district_ops`). **Facilities** are separate ticks: suppliers & supplier invoices, purchase orders, GRN/GIT, stock (inventory & fixed assets), Scout Shop cashier, and Scout Shop supervisor. Saving syncs matching `finance_staff_capability` flags. Each facility page and mutating helper enforces its own grant.
+- **FR-57a.** For District Officials, an administrator assigns module operations on Staff access (`portal_district_ops`). **Facilities** are separate ticks: suppliers & supplier invoices, purchase orders, GRN/GIT, stock (inventory & fixed assets), Scout Shop cashier, and Scout Shop supervisor. Saving syncs matching `finance_staff_capability` flags. **Collect does not imply Stock or Shop catalog.** Shop catalog mutations require Shop supervisor (or Admin). Inventory/asset mutators and facility pages enforce their own grant; when a user can view but not act, the UI shows a view-only notice naming the missing tick.
+- **FR-57b.** **Bank account & officers** grants Collect / Authorise / DC / Reconcile by updating both `portal_district_ops` finance role keys and `finance_staff_capability`. Clearing an officer clears both stores. Staff Access remains the editor for facility ticks.
 - **FR-58.** A scout leader sees only scouts in their own Scout group and section. A scout belongs to the group by `wdb_group_id`, or by group name when the id is blank. The section matches by section code (Junior Scout and Senior Scout both match the Scout section). A leader record with no group sees no scouts.
 - **FR-59.** The scope in FR-58 applies to the scout list and its group filter, the scout report, event attendance (picker, list, and every save), the dashboard, and the header notifications. A scout outside the scope is answered as “not found”.
 - **FR-60.** A scout leader is read-only except for event attendance (FR-27a). A leader cannot register, edit, archive, or issue a PIN to a scout, cannot assign or edit awards or proficiencies, and cannot open the catalogues, examiners, or integrity pages.
@@ -279,6 +282,16 @@ The Warrant site is at `public_html/adm.kalutarascouts.lk`, a sibling of this po
 - **FR-78.** Finance hub, unpaid census lists, current status, annual FY report, and Chartered Accountant–standard reports (**Annual Balance Sheet** / Statement of Financial Position, **Two-Column Cash Book** with Contra markers, and **Bank Transactions Report** with headroom reconciliation — all with Print/PDF sign-off blocks and CSV export) live under Administration/Finance — **not** on the common dashboard. `census_nhq_outstanding()` includes seeded `finance_fy.opening_due_to_nhq` alongside collected census invoices. The hub shows cash, bank, Due to NHQ, and Due to creditors. Payment lists show whether each request deducts cash or bank. Scout roster can filter census paid/unpaid; scouts see their own census status on My profile.
 - **FR-78a.** Administrators only can open **Manage Finance Transactions** (`FinanceAdminTransactions.php`) showing separate paginated tables for Invoices, Credit Notes, Voucher Payments, and Bank Transactions with Edit and Remove actions. Every edit or removal requires non-empty remarks, runs in a transaction, recalculates all `finance_ledger_entry.balance_after` and `finance_account.current_balance` values, and writes before/after details and remarks to `finance_audit_log`.
 - **FR-79.** System integrity syncs `scout.membership_year` from the latest paid census year in `scout_census_payment`, including for inactive/aged-out scouts; it does not invent the current census year without a payment.
+
+### 5.14a ERP finance extensions (COA, procurement, shop)
+
+- **FR-80.** The portal maintains a district **Chart of Accounts**, general journals, and trial balance. Administrators may toggle **dual-write** and **system of record** (ops ledger vs COA) cutover flags; non-admins see the COA without cutover operator jargon. Opening journals may be applied from ops balances with confirmation.
+- **FR-81.** Collectors may manage **cheque books** and clear / void / stop cheques; collectors may **import** bank statement files (CSV/OFX/QIF/MT940-style) for matching without deleting ledger history. Reconcilers prepare monthly bank reconciliation; the Cash & Bank hub tab is available to collectors and reconcilers.
+- **FR-82.** Users with the **Stock** facility (or Admin) maintain inventory SKUs and fixed assets, including depreciation and revaluation runs and disposal, with journals and audit. Stock rights are not granted by Collect alone.
+- **FR-83.** **Procurement** follows suppliers → purchase order → optional GIT → GRN → supplier invoice. Hub **Procurement** opens Suppliers. Purchase-order view shows progress **Draft → Issued → GIT → GRN → Invoiced** with deep links. Three-way match and EDI staging gate AP posting (override with remarks allowed for supervisors as configured).
+- **FR-84.** **Scout Shop** supports catalog (supervisor), registered cashiers, POS sell with open drawer, orders, deliveries, shop accounts, and shop reports/audit. Collect does not grant catalog manage.
+- **FR-85.** Finance Hub navigation uses category tabs plus module sub-tabs (Accounting, Cash & Bank, Procurement, Assets, Shop). Overview module tiles for Procurement and Shop are shown only when the user has the matching facility (or Admin). The main sidebar keeps Finance Hub active on Shop routes.
+- **FR-86.** Money forms use shared client validation (`js/finance-forms.js`), submit locking against double-post/CSRF reuse, searchable selects that remain anchored while content scrolls (`js/portal-selects.js`), and in-app confirm dialogs for destructive finance/shop actions (`js/portal-confirm.js`). Admin transaction corrections use the same money helpers and require remarks (FR-78a).
 
 ### 5.15 Sign-in screens on phones
 
@@ -402,12 +415,13 @@ Obsolete local tables (`users`, `sc_master`, `sc_grouplist`, leader qualificatio
 
 ## 12. Summary
 
-The Scout Data Portal is the district **youth membership and district finance** system: staff manage scout profiles, awards (with pathway checks), proficiency badges, and badge examiners in `kalutar1_info`; staff authenticate and pick Scout groups (and import eligible leaders as examiners) from the live Warrant database without modifying it, apart from the photo write-back in FR-47; each scout may view their own record with a registration number and admin-issued PIN; professional roster features (guardians, consent, lifecycle, events, audit, analytics dashboard) support safe, accountable district administration; the Finance area (FR-73–FR-79) keeps cash and bank separate, tracks Due to NHQ and Due to creditors, and issues dual-approved payment vouchers that deduct cash by default or bank when selected.
+The Scout Data Portal is the district **youth membership and district finance** system: staff manage scout profiles, awards (with pathway checks), proficiency badges, and badge examiners in `kalutar1_info`; staff authenticate and pick Scout groups (and import eligible leaders as examiners) from the live Warrant database without modifying it, apart from the photo write-back in FR-47; each scout may view their own record with a registration number and admin-issued PIN; professional roster features (guardians, consent, lifecycle, events, audit, analytics dashboard) support safe, accountable district administration; the Finance area (FR-73–FR-86) keeps cash and bank separate, tracks Due to NHQ and Due to creditors, issues dual-approved payment vouchers, and extends into COA/journals, cheques, bank import, inventory/assets, procurement, and Scout Shop under facility grants (FR-57a–FR-57b).
 
 ## 13. Revision history
 
 | Version | Date | Changes |
 | --- | --- | --- |
+| 1.15 | 12 December 2026 | FR-57a/57b capability sync & Stock/Shop not implied by Collect; FR-80–FR-86 ERP finance (COA, cheques, import, inventory/assets, procurement stepper, Scout Shop, hub sub-navs, form UX confirms/submit-lock/Tom Select); scope “In this version” lists ERP extensions |
 | 1.14 | 12 December 2026 | District Official facility grants split (FR-57a); COA cutover flags documented for operators; desktop sidebar collapse + Finance Hub navigation cleanup (redundant Finance hub shortcuts removed; Shop report sub-tabs) |
 | 1.13 | 11 December 2026 | **Finance Hub** category sub-pages (`?tab=overview\|collect\|followup\|reports\|admin`) and enterprise `body.is-finance` canvas; portal-wide **Light / Dark mode theme switch** (`.ks-theme-toggle`, `localStorage` persistence, dark-mode support across cards/tables/dropdowns/charts/calendar/reports, print-safe light mode); TomSelect scroll-tracking; Cloudflare Turnstile removed from `Scout.php` archive and `Integrity.php` (CSRF retained) |
 | 1.12 | 10 December 2026 | Chartered Accountant–standard Finance reports (Balance Sheet, Cash Book, Bank Transactions) (FR-78); Admin-only transaction correction/removal with required remarks & full balance recalculation (FR-78a); `census_nhq_outstanding()` includes FY opening Due to NHQ |
