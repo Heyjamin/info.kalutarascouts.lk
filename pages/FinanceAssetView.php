@@ -87,6 +87,7 @@ if ($rr) {
         </div>
     </header>
     <?php include '../components/FinanceNav.php'; ?>
+    <?php include '../components/AssetsSubNav.php'; ?>
     <?php render_flash($flash); ?>
     <?php render_finance_error($error); ?>
 

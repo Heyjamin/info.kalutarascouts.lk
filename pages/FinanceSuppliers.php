@@ -76,6 +76,7 @@ $suppliers = finance_supplier_list($conn, false);
     <?php include '../components/ProcurementSubNav.php'; ?>
     <?php render_flash($flash); ?>
     <?php render_finance_error($error); ?>
+    <?php render_finance_capability_notice($canAct, 'Suppliers & supplier invoices'); ?>
 
     <?php if ($canAct): ?>
     <form method="post" class="ks-sheet mb-3" data-finance-form data-finance-alert="finance-form-alert" novalidate>
@@ -109,6 +110,12 @@ $suppliers = finance_supplier_list($conn, false);
                 </tr>
             </thead>
             <tbody>
+            <?php if (count($suppliers) === 0): ?>
+                <?php render_finance_empty_row(
+                    $canAct ? 7 : 6,
+                    $canAct ? 'No suppliers yet — use New supplier above.' : 'No suppliers yet.'
+                ); ?>
+            <?php endif; ?>
             <?php foreach ($suppliers as $s): ?>
                 <tr>
                     <td><?php echo (int) $s['id']; ?></td>

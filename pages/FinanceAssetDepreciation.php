@@ -5,7 +5,7 @@ ensure_finance_inventory_schema($conn);
 
 $flash = flash_pull();
 $error = '';
-$canAct = finance_can_collect($conn) || (function_exists('role_is_admin') && role_is_admin(app_role()));
+$canAct = finance_can_stock($conn) || (function_exists('role_is_admin') && role_is_admin(app_role()));
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && $canAct) {
     $guardError = null;
@@ -63,8 +63,10 @@ $defaultPeriod = date('Y-m', strtotime('first day of last month'));
         </div>
     </header>
     <?php include '../components/FinanceNav.php'; ?>
+    <?php include '../components/AssetsSubNav.php'; ?>
     <?php render_flash($flash); ?>
     <?php render_finance_error($error); ?>
+    <?php render_finance_capability_notice($canAct, 'Stock (inventory & fixed assets)'); ?>
 
     <?php if ($canAct): ?>
     <form method="post" class="ks-sheet mb-3" data-finance-form data-finance-alert="finance-form-alert" novalidate>

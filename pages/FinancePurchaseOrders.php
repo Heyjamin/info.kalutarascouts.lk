@@ -102,12 +102,18 @@ if ($pr) {
     <?php include '../components/ProcurementSubNav.php'; ?>
     <?php render_flash($flash); ?>
     <?php render_finance_error($error); ?>
+    <?php render_finance_capability_notice($canAct, 'Purchase orders'); ?>
 
-    <?php if ($canAct): ?>
+    <?php if ($canAct && count($suppliers) === 0): ?>
+    <div class="alert alert-info" role="status">
+        No suppliers yet.
+        <a href="FinanceSuppliers.php">Register a supplier</a> before creating a purchase order.
+    </div>
+    <?php elseif ($canAct): ?>
     <form method="post" class="ks-sheet mb-3" data-finance-form data-finance-alert="finance-form-alert" novalidate>
         <?php echo csrf_field(); ?>
         <input type="hidden" name="do" value="create">
-        <h3 style="margin-top:0;">New purchase order</h3>
+        <h3 class="ks-sheet-title">New purchase order</h3>
         <div class="row g-3 mb-3">
             <div class="col-md-4">
                 <label class="form-label" for="supplier_id">Supplier</label>

@@ -89,6 +89,7 @@ if ($gr) {
     <?php include '../components/ProcurementSubNav.php'; ?>
     <?php render_flash($flash); ?>
     <?php render_finance_error($error); ?>
+    <?php render_finance_capability_notice($canAct, 'GRN / goods in transit'); ?>
 
     <?php if ($canAct): ?>
     <form method="post" class="ks-sheet mb-3" data-finance-form data-finance-alert="finance-form-alert" novalidate>

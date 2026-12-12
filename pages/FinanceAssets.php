@@ -70,13 +70,10 @@ foreach ($assets as $a) {
         </div>
     </header>
     <?php include '../components/FinanceNav.php'; ?>
+    <?php include '../components/AssetsSubNav.php'; ?>
     <?php render_flash($flash); ?>
     <?php render_finance_error($error); ?>
-
-    <div class="mb-2 d-flex flex-wrap gap-2">
-        <a class="btn btn-sm btn-secondary" href="FinanceAssetDepreciation.php">Depreciation</a>
-        <a class="btn btn-sm btn-secondary" href="FinanceAssetRevaluation.php">Revaluation</a>
-    </div>
+    <?php render_finance_capability_notice($canAct, 'Stock (inventory & fixed assets)'); ?>
 
     <?php if ($canAct): ?>
     <form method="post" class="ks-sheet mb-3" data-finance-form data-finance-alert="finance-form-alert" novalidate>

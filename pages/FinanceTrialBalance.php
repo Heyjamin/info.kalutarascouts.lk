@@ -64,6 +64,7 @@ if ($lr) {
         </div>
     </header>
     <?php include '../components/FinanceNav.php'; ?>
+    <?php include '../components/AccountingSubNav.php'; ?>
     <?php render_flash($flash); ?>
     <?php render_finance_error($error); ?>
 

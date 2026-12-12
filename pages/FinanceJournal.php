@@ -117,8 +117,10 @@ if ($viewId > 0) {
         </div>
     </header>
     <?php include '../components/FinanceNav.php'; ?>
+    <?php include '../components/AccountingSubNav.php'; ?>
     <?php render_flash($flash); ?>
     <?php render_finance_error($error); ?>
+    <?php render_finance_capability_notice($canPost, 'Collect', 'Journal posting is limited to collectors and administrators.'); ?>
 
     <?php if ($canPost): ?>
     <form method="post" class="ks-sheet mb-3" data-finance-form data-finance-alert="finance-form-alert" novalidate>

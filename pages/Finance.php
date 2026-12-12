@@ -14,6 +14,8 @@ $headroom = finance_unrestricted_headroom($conn);
 $fy = finance_fy_label_for_date($conn, date('Y-m-d'));
 $isAdmin = role_is_admin(app_role());
 $canCollect = finance_can_collect($conn);
+$canProcurement = finance_can_procurement($conn) || $isAdmin;
+$canShop = finance_can_shop_cashier($conn) || finance_can_shop_supervisor($conn) || $isAdmin;
 
 $remitPct = $collected > 0.009 ? (int) min(100, round(($remitted / $collected) * 100)) : 0;
 $collectionOpen = $collection === 'open';
@@ -135,9 +137,17 @@ $workspace['reports'] = [
         ['href' => 'FinanceReportCashBook.php?fy=' . rawurlencode($fy), 'title' => 'Cash Book', 'desc' => 'Two-column Cash & Bank ledger with contra', 'tone' => '', 'icon' => 'book-open'],
         ['href' => 'FinanceReportBankTransactions.php?fy=' . rawurlencode($fy), 'title' => 'Bank Transactions', 'desc' => 'Bank ledger statement & headroom recon', 'tone' => '', 'icon' => 'bank'],
         ['href' => 'FinanceTrialBalance.php', 'title' => 'Trial balance', 'desc' => 'GAAP COA trial balance as at date', 'tone' => '', 'icon' => 'scale'],
-        ['href' => 'ShopReports.php', 'title' => 'Scout Shop reports', 'desc' => 'Daily sales · P&L · stock · drawer · audit', 'tone' => '', 'icon' => 'annual'],
     ],
 ];
+if ($canShop) {
+    $workspace['reports']['items'][] = [
+        'href' => 'ShopReports.php',
+        'title' => 'Scout Shop reports',
+        'desc' => 'Daily sales · P&L · stock · drawer · audit',
+        'tone' => '',
+        'icon' => 'annual',
+    ];
+}
 $canEditBank = finance_can_edit_bank_account($conn_wdb instanceof mysqli ? $conn_wdb : null);
 if ($isAdmin) {
     $workspace['admin'] = [
@@ -265,6 +275,7 @@ if ($activeTab !== 'overview' && isset($workspace[$activeTab])) {
                     </span>
                     <span class="finance-action-chevron" aria-hidden="true"><?php echo ks_icon('chevron-right', 'ks-icon', 16); ?></span>
                 </a>
+                <?php if ($canProcurement): ?>
                 <a class="finance-action" href="FinanceSuppliers.php">
                     <span class="finance-action-icon" aria-hidden="true"><?php echo ks_icon('truck', 'ks-icon', 18); ?></span>
                     <span class="finance-action-copy">
@@ -273,14 +284,24 @@ if ($activeTab !== 'overview' && isset($workspace[$activeTab])) {
                     </span>
                     <span class="finance-action-chevron" aria-hidden="true"><?php echo ks_icon('chevron-right', 'ks-icon', 16); ?></span>
                 </a>
+                <?php endif; ?>
                 <a class="finance-action" href="FinanceAssets.php">
                     <span class="finance-action-icon" aria-hidden="true"><?php echo ks_icon('building', 'ks-icon', 18); ?></span>
                     <span class="finance-action-copy">
-                        <strong>Assets &amp; inventory</strong>
-                        <span>Fixed assets · depreciation · consumables</span>
+                        <strong>Fixed assets</strong>
+                        <span>Register · depreciation · revaluation</span>
                     </span>
                     <span class="finance-action-chevron" aria-hidden="true"><?php echo ks_icon('chevron-right', 'ks-icon', 16); ?></span>
                 </a>
+                <a class="finance-action" href="FinanceInventory.php">
+                    <span class="finance-action-icon" aria-hidden="true"><?php echo ks_icon('package', 'ks-icon', 18); ?></span>
+                    <span class="finance-action-copy">
+                        <strong>Inventory</strong>
+                        <span>SKU stock · cost · barcodes · adjustments</span>
+                    </span>
+                    <span class="finance-action-chevron" aria-hidden="true"><?php echo ks_icon('chevron-right', 'ks-icon', 16); ?></span>
+                </a>
+                <?php if ($canShop): ?>
                 <a class="finance-action primary" href="ScoutShop.php">
                     <span class="finance-action-icon" aria-hidden="true"><?php echo ks_icon('store', 'ks-icon', 18); ?></span>
                     <span class="finance-action-copy">
@@ -289,6 +310,7 @@ if ($activeTab !== 'overview' && isset($workspace[$activeTab])) {
                     </span>
                     <span class="finance-action-chevron" aria-hidden="true"><?php echo ks_icon('chevron-right', 'ks-icon', 16); ?></span>
                 </a>
+                <?php endif; ?>
                 <?php if ($canCollect): ?>
                 <a class="finance-action" href="FinanceCheques.php">
                     <span class="finance-action-icon" aria-hidden="true"><?php echo ks_icon('file-check', 'ks-icon', 18); ?></span>

@@ -101,6 +101,7 @@ foreach ($items as $it) {
     <?php include '../components/FinanceNav.php'; ?>
     <?php render_flash($flash); ?>
     <?php render_finance_error($error); ?>
+    <?php render_finance_capability_notice($canAct, 'Stock (inventory & fixed assets)'); ?>
 
     <?php if ($canAct): ?>
     <div class="row g-3 mb-3">

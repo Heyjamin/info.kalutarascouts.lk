@@ -40,6 +40,9 @@ yarn-error.log*
 .sass-cache/
 .phpunit.result.cache
 
+# Release archives (keep outside the working tree)
+*.zip
+
 # Uploads / user-generated (uncomment if you add these folders)
 # /uploads/
 # /tmp/

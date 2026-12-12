@@ -102,6 +102,7 @@ foreach ($lines as $ln) {
         </div>
     </header>
     <?php include '../components/FinanceNav.php'; ?>
+    <?php include '../components/CashBankSubNav.php'; ?>
     <?php render_flash($flash); ?>
     <?php render_finance_error($error); ?>
 

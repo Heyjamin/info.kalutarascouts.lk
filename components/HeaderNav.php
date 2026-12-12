@@ -387,6 +387,12 @@ $noticeCount = count($mastNotices);
         <?php if (!empty($injectFinanceHubChrome)): ?>
         <div class="container mt-4 mb-0 finance-hub-chrome no-print">
           <?php include __DIR__ . '/FinanceNav.php'; ?>
+          <?php
+          $injectBase = basename($path);
+          if (in_array($injectBase, ['FinanceBankRecon.php', 'FinanceCashBank.php', 'FinanceCheques.php', 'FinanceBankImport.php'], true)) {
+              include __DIR__ . '/CashBankSubNav.php';
+          }
+          ?>
         </div>
         <?php endif; ?>
 <?php elseif (($_SESSION['auth_type'] ?? '') === 'scout'): ?>

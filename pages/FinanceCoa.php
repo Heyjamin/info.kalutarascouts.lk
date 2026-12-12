@@ -74,13 +74,14 @@ foreach ($accounts as $a) {
         <div class="finance-hero-copy">
             <p class="finance-eyebrow">Accounting</p>
             <h1><?php echo ks_icon('book-open', 'ks-icon', 26); ?> Chart of Accounts</h1>
-            <p class="lede">District COA with account descriptions, dual-write cutover flags, and opening balances synced from operational ledgers. Full reference: <code>docs/CHART_OF_ACCOUNTS.md</code>.</p>
+            <p class="lede">District chart of accounts, opening balances, and (administrators) dual-write cutover controls for the GAAP ledger.</p>
         </div>
         <div class="finance-hero-meta">
             <div>
                 <span class="finance-meta-label">Accounts</span>
                 <strong><?php echo count($accounts); ?></strong>
             </div>
+            <?php if ($canAdmin): ?>
             <div>
                 <span class="finance-meta-label">Dual write</span>
                 <strong class="finance-pill <?php echo $dualOn ? 'is-open' : 'is-done'; ?>"><?php echo $dualOn ? 'On' : 'Off'; ?></strong>
@@ -89,9 +90,11 @@ foreach ($accounts as $a) {
                 <span class="finance-meta-label">System of record</span>
                 <strong class="finance-pill <?php echo $sorOn ? 'is-open' : 'is-done'; ?>"><?php echo $sorOn ? 'COA' : 'Ops'; ?></strong>
             </div>
+            <?php endif; ?>
         </div>
     </header>
     <?php include '../components/FinanceNav.php'; ?>
+    <?php include '../components/AccountingSubNav.php'; ?>
     <?php render_flash($flash); ?>
     <?php render_finance_error($error); ?>
 

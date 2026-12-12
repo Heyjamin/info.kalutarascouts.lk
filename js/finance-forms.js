@@ -249,7 +249,26 @@
       if (!validateForm(form)) {
         e.preventDefault();
         e.stopPropagation();
+        return;
       }
+      // Prevent double-submit (CSRF token rotates after first successful POST).
+      if (form.getAttribute('data-finance-submitting') === '1') {
+        e.preventDefault();
+        e.stopPropagation();
+        return;
+      }
+      form.setAttribute('data-finance-submitting', '1');
+      var buttons = form.querySelectorAll('button[type="submit"], input[type="submit"]');
+      buttons.forEach(function (btn) {
+        btn.disabled = true;
+        btn.setAttribute('aria-busy', 'true');
+        if (btn.tagName === 'BUTTON' && !btn.getAttribute('data-finance-busy-label')) {
+          btn.setAttribute('data-finance-busy-label', btn.textContent || '');
+          if ((btn.textContent || '').trim() !== '') {
+            btn.textContent = 'Saving…';
+          }
+        }
+      });
     });
   }
 

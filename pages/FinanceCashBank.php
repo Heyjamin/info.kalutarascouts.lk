@@ -125,8 +125,12 @@ $fieldVal = static function (string $action, string $current, string $postedActi
         </div>
     </header>
     <?php include '../components/FinanceNav.php'; ?>
+    <?php include '../components/CashBankSubNav.php'; ?>
     <?php render_flash($flash); ?>
     <?php render_finance_error($error); ?>
+    <?php render_finance_error('', 'finance-form-alert-draw'); ?>
+    <?php render_finance_error('', 'finance-form-alert-charge'); ?>
+    <?php render_finance_error('', 'finance-form-alert-interest'); ?>
 
     <div class="dash-kpi-row finance-kpi-row" style="margin-bottom:1.35rem;">
         <article class="dash-kpi finance-kpi is-primary">

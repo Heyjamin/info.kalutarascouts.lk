@@ -88,6 +88,7 @@ foreach ($items as $it) {
     <?php render_finance_error($error); ?>
 
     <?php include '../components/ShopSubNav.php'; ?>
+    <?php render_finance_capability_notice($canManage, 'Scout Shop supervisor', 'Cashiers can sell at POS; only supervisors manage the catalog.'); ?>
 
     <?php if ($canManage): ?>
     <form method="post" class="ks-sheet mb-3" data-finance-form data-finance-alert="finance-form-alert" novalidate>

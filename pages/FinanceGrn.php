@@ -111,6 +111,7 @@ if ($gr) {
     <?php include '../components/ProcurementSubNav.php'; ?>
     <?php render_flash($flash); ?>
     <?php render_finance_error($error); ?>
+    <?php render_finance_capability_notice($canAct, 'GRN / goods in transit'); ?>
 
     <form method="get" class="ks-sheet mb-3">
         <div class="row g-3 align-items-end">

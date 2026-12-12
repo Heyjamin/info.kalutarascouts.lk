@@ -489,7 +489,7 @@ function form_guard_requires_human(string $action): bool
 function form_guard(string $expectedAction, ?string &$error = null): bool
 {
     if (!csrf_verify()) {
-        $error = 'Invalid security token. Please reload the page and try again.';
+        $error = 'This form was already submitted or expired. Please try again (do not double-click Save).';
         return false;
     }
     if (form_guard_requires_human($expectedAction) && !turnstile_verify($expectedAction, $error)) {
