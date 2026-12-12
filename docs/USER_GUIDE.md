@@ -450,7 +450,7 @@ View and print branded vouchers (number, amount in figures and words, purpose, p
 | Bank Transactions Report | `/pages/FinanceReportBankTransactions.php` | Bank ledger statement, category summary, and headroom reconciliation; print/PDF & CSV |
 | Trial balance (COA) | `/pages/FinanceTrialBalance.php` | GAAP COA balances as at a date; logged in report generation log |
 | Scout Shop reports hub | `/pages/ShopReports.php` | Daily sales, P&L, stock, drawer, audit, generation logs |
-| Manage transactions (Admin) | `/pages/FinanceAdminTransactions.php` | Admin-only edit/remove for Invoices, Credit Notes, Voucher Payments & Bank Transactions (remarks required; recalculates all accounts & logs to audit) |
+| Manage transactions (Admin) | `/pages/FinanceAdminTransactions.php` | Admin-only edit/remove for Invoices, Credit Notes, Voucher Payments & Bank Transactions (LKR money helpers, remarks required, in-app confirm; recalculates accounts & logs to audit) |
 
 Print layouts use district letterhead. Status footer: *Internal Use Only · Generated for district finance oversight*.
 
@@ -460,7 +460,7 @@ Print layouts use district letterhead. Status footer: *Internal Use Only · Gene
 
 - **ADC Admin** unlocks bank details with Warrant DB password, then edits bank / branch / account name / number.  
 - **Portal Admin** assigns collector, authoriser, DC approver, reconciler to district officials with system accounts.  
-- Tick at least one responsibility when saving an officer.
+- Tick at least one responsibility when saving an officer. Save/Remove updates **Staff Access** finance role ticks as well as the capability table (facility ticks are kept on save; Remove clears finance access in both stores).
 
 ### 13.15 Finance settings
 
