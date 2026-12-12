@@ -83,7 +83,7 @@ $defaultPeriod = date('Y-m', strtotime('first day of last month'));
                 <p class="hint mb-0">Blank = period end date</p>
             </div>
             <div class="col-md-3">
-                <button class="btn btn-primary" type="submit" onclick="return confirm('Post depreciation for this period?');">Post depreciation</button>
+                <button class="btn btn-primary" type="submit" data-ks-confirm="Post depreciation for this period?" data-ks-confirm-detail="Depreciation journals will post for active assets in this period.">Post depreciation</button>
             </div>
         </div>
     </form>

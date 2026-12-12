@@ -168,7 +168,7 @@ $kindLabels = [
     </div>
 
     <?php render_flash($flash); ?>
-    <?php if ($error !== ''): ?><div class="alert alert-danger"><?php echo h($error); ?></div><?php endif; ?>
+    <?php render_finance_error($error); ?>
 
     <div class="fin-kpi-grid">
         <div class="fin-kpi-card is-cash"><div class="fin-kpi-label">Cash on hand</div><div class="fin-kpi-val finance-amount"><?php echo h(finance_lkr($balances['cash_on_hand'])); ?></div><div class="fin-kpi-sub">District till balance</div></div>
@@ -178,13 +178,19 @@ $kindLabels = [
     </div>
 
     <?php if ($selectedRow): ?>
-        <form method="post" class="ks-sheet mb-4" id="tx-action" style="border-left:4px solid <?php echo $actMode === 'delete' ? '#dc2626' : '#2563eb'; ?>;">
+        <form method="post" class="ks-sheet mb-4" id="tx-action" data-finance-form data-finance-alert="finance-form-alert"
+              data-ks-confirm="<?php echo $actMode === 'delete' ? 'Permanently remove this transaction?' : 'Save this correction?'; ?>"
+              data-ks-confirm-detail="<?php echo $actMode === 'delete'
+                  ? 'Ledger entries are removed and balances recalculate. Prefer void when available.'
+                  : 'Old ledger posts reverse and new posts are written. Remarks are audited.'; ?>"
+              data-ks-confirm-danger="<?php echo $actMode === 'delete' ? '1' : '0'; ?>"
+              style="border-left:4px solid <?php echo $actMode === 'delete' ? '#dc2626' : '#2563eb'; ?>;">
             <?php echo csrf_field(); ?>
             <input type="hidden" name="tx_type" value="<?php echo h($actType); ?>">
             <input type="hidden" name="tx_action" value="<?php echo h($actMode); ?>">
             <input type="hidden" name="tx_id" value="<?php echo (int) $actId; ?>">
 
-            <h3 style="margin-top:0;">
+            <h3 class="ks-sheet-title">
                 <?php echo $actMode === 'delete' ? 'Remove' : 'Correct / Edit'; ?>
                 <?php echo h(ucwords(str_replace('_', ' ', $actType))); ?> #<?php echo (int) $actId; ?>
             </h3>
@@ -193,95 +199,95 @@ $kindLabels = [
                 <div class="row g-3 mb-3">
                     <?php if ($actType === 'invoice'): ?>
                         <div class="col-md-3">
-                            <label class="form-label">Invoice no.</label>
-                            <input class="form-control" readonly value="<?php echo h((string) ($selectedRow['invoice_no'] ?? '')); ?>">
+                            <label class="form-label" for="tx_invoice_no">Invoice no.</label>
+                            <input class="form-control" id="tx_invoice_no" readonly value="<?php echo h((string) ($selectedRow['invoice_no'] ?? '')); ?>">
                         </div>
                         <div class="col-md-3">
-                            <label class="form-label">Invoice date *</label>
-                            <input type="date" class="form-control" name="invoice_date" required value="<?php echo h((string) ($selectedRow['invoice_date'] ?? '')); ?>">
+                            <label class="form-label" for="invoice_date">Invoice date *</label>
+                            <input type="date" class="form-control" id="invoice_date" name="invoice_date" required value="<?php echo h((string) ($selectedRow['invoice_date'] ?? '')); ?>">
                         </div>
                         <div class="col-md-4">
-                            <label class="form-label">Payer name *</label>
-                            <input class="form-control" name="payer_name" required maxlength="200" value="<?php echo h((string) ($selectedRow['payer_name'] ?? '')); ?>">
+                            <label class="form-label" for="payer_name">Payer name *</label>
+                            <input class="form-control" id="payer_name" name="payer_name" required maxlength="200" value="<?php echo h((string) ($selectedRow['payer_name'] ?? '')); ?>">
                         </div>
-                        <div class="col-md-2">
-                            <label class="form-label">Amount (LKR)</label>
+                        <div class="col-md-2 finance-money-field">
+                            <label class="form-label" for="total_amount">Amount (LKR)</label>
                             <?php if (!$selectedHasCensus && $selectedLineCount <= 1): ?>
-                                <input type="number" step="0.01" min="0.01" class="form-control" name="total_amount" required value="<?php echo h(number_format((float) $selectedRow['total_amount'], 2, '.', '')); ?>">
+                                <input class="form-control finance-money-input" id="total_amount" name="total_amount" data-finance-money data-money-positive="1" required value="<?php echo h(number_format((float) $selectedRow['total_amount'], 2, '.', '')); ?>">
                             <?php else: ?>
-                                <input class="form-control" readonly value="<?php echo h(number_format((float) $selectedRow['total_amount'], 2, '.', '')); ?>">
+                                <input class="form-control" id="total_amount" readonly value="<?php echo h(number_format((float) $selectedRow['total_amount'], 2, '.', '')); ?>">
                                 <div class="hint mt-1">Census / multi-line amount fixed; remove &amp; re-issue to change lines.</div>
                             <?php endif; ?>
                         </div>
                         <div class="col-12">
-                            <label class="form-label">Notes</label>
-                            <input class="form-control" name="notes" maxlength="255" value="<?php echo h((string) ($selectedRow['notes'] ?? '')); ?>">
+                            <label class="form-label" for="notes">Notes</label>
+                            <input class="form-control" id="notes" name="notes" maxlength="255" value="<?php echo h((string) ($selectedRow['notes'] ?? '')); ?>">
                         </div>
                     <?php elseif ($actType === 'credit_note'): ?>
                         <div class="col-md-3">
-                            <label class="form-label">Note no.</label>
-                            <input class="form-control" readonly value="<?php echo h((string) ($selectedRow['note_no'] ?? '')); ?>">
+                            <label class="form-label" for="tx_note_no">Note no.</label>
+                            <input class="form-control" id="tx_note_no" readonly value="<?php echo h((string) ($selectedRow['note_no'] ?? '')); ?>">
                         </div>
                         <div class="col-md-3">
-                            <label class="form-label">Date *</label>
-                            <input type="date" class="form-control" name="note_date" required value="<?php echo h((string) ($selectedRow['note_date'] ?? '')); ?>">
+                            <label class="form-label" for="note_date">Date *</label>
+                            <input type="date" class="form-control" id="note_date" name="note_date" required value="<?php echo h((string) ($selectedRow['note_date'] ?? '')); ?>">
                         </div>
                         <div class="col-md-4">
-                            <label class="form-label">Creditor name *</label>
-                            <input class="form-control" name="creditor_name" required maxlength="200" value="<?php echo h((string) ($selectedRow['creditor_name'] ?? '')); ?>">
+                            <label class="form-label" for="creditor_name">Creditor name *</label>
+                            <input class="form-control" id="creditor_name" name="creditor_name" required maxlength="200" value="<?php echo h((string) ($selectedRow['creditor_name'] ?? '')); ?>">
                         </div>
-                        <div class="col-md-2">
-                            <label class="form-label">Amount (LKR) *</label>
-                            <input type="number" step="0.01" min="0.01" class="form-control" name="amount" required value="<?php echo h(number_format((float) $selectedRow['amount'], 2, '.', '')); ?>">
+                        <div class="col-md-2 finance-money-field">
+                            <label class="form-label" for="amount">Amount (LKR) *</label>
+                            <input class="form-control finance-money-input" id="amount" name="amount" data-finance-money data-money-positive="1" required value="<?php echo h(number_format((float) $selectedRow['amount'], 2, '.', '')); ?>">
                         </div>
                         <div class="col-12">
-                            <label class="form-label">Purpose</label>
-                            <input class="form-control" name="purpose" maxlength="255" value="<?php echo h((string) ($selectedRow['purpose'] ?? '')); ?>">
+                            <label class="form-label" for="purpose">Purpose</label>
+                            <input class="form-control" id="purpose" name="purpose" maxlength="255" value="<?php echo h((string) ($selectedRow['purpose'] ?? '')); ?>">
                         </div>
                     <?php elseif ($actType === 'withdrawal'): ?>
                         <div class="col-md-3">
-                            <label class="form-label">Voucher / Ref</label>
-                            <input class="form-control" readonly value="<?php echo h((string) ($selectedRow['voucher_no'] ?? ('REQ #' . $actId))); ?>">
+                            <label class="form-label" for="tx_voucher_ref">Voucher / Ref</label>
+                            <input class="form-control" id="tx_voucher_ref" readonly value="<?php echo h((string) ($selectedRow['voucher_no'] ?? ('REQ #' . $actId))); ?>">
                         </div>
                         <div class="col-md-2">
-                            <label class="form-label">Date *</label>
-                            <input type="date" class="form-control" name="request_date" required value="<?php echo h((string) ($selectedRow['request_date'] ?? '')); ?>">
+                            <label class="form-label" for="request_date">Date *</label>
+                            <input type="date" class="form-control" id="request_date" name="request_date" required value="<?php echo h((string) ($selectedRow['request_date'] ?? '')); ?>">
                         </div>
                         <div class="col-md-3">
-                            <label class="form-label">Payee name *</label>
-                            <input class="form-control" name="payee_name" required maxlength="200" value="<?php echo h((string) ($selectedRow['payee_name'] ?? '')); ?>">
+                            <label class="form-label" for="payee_name">Payee name *</label>
+                            <input class="form-control" id="payee_name" name="payee_name" required maxlength="200" value="<?php echo h((string) ($selectedRow['payee_name'] ?? '')); ?>">
                         </div>
                         <div class="col-md-2">
-                            <label class="form-label">Pay from *</label>
-                            <select class="form-select" name="pay_from" data-no-search="1">
+                            <label class="form-label" for="pay_from">Pay from *</label>
+                            <select class="form-select" id="pay_from" name="pay_from" data-no-search="1">
                                 <option value="cash" <?php echo ($selectedRow['pay_from'] ?? 'cash') === 'cash' ? 'selected' : ''; ?>>Cash</option>
                                 <option value="bank" <?php echo ($selectedRow['pay_from'] ?? '') === 'bank' ? 'selected' : ''; ?>>Bank</option>
                             </select>
                         </div>
-                        <div class="col-md-2">
-                            <label class="form-label">Amount (LKR) *</label>
-                            <input type="number" step="0.01" min="0.01" class="form-control" name="amount" required value="<?php echo h(number_format((float) $selectedRow['amount'], 2, '.', '')); ?>">
+                        <div class="col-md-2 finance-money-field">
+                            <label class="form-label" for="amount">Amount (LKR) *</label>
+                            <input class="form-control finance-money-input" id="amount" name="amount" data-finance-money data-money-positive="1" required value="<?php echo h(number_format((float) $selectedRow['amount'], 2, '.', '')); ?>">
                         </div>
                         <div class="col-12">
-                            <label class="form-label">Description</label>
-                            <input class="form-control" name="description" maxlength="255" value="<?php echo h((string) ($selectedRow['description'] ?? '')); ?>">
+                            <label class="form-label" for="description">Description</label>
+                            <input class="form-control" id="description" name="description" maxlength="255" value="<?php echo h((string) ($selectedRow['description'] ?? '')); ?>">
                         </div>
                     <?php elseif ($actType === 'bank_transfer'): ?>
                         <div class="col-md-3">
-                            <label class="form-label">Type</label>
-                            <input class="form-control" readonly value="<?php echo h($kindLabels[$selectedRow['transfer_kind']] ?? (string) $selectedRow['transfer_kind']); ?>">
+                            <label class="form-label" for="tx_transfer_kind">Type</label>
+                            <input class="form-control" id="tx_transfer_kind" readonly value="<?php echo h($kindLabels[$selectedRow['transfer_kind']] ?? (string) $selectedRow['transfer_kind']); ?>">
                         </div>
                         <div class="col-md-3">
-                            <label class="form-label">Date *</label>
-                            <input type="date" class="form-control" name="transfer_date" required value="<?php echo h((string) ($selectedRow['transfer_date'] ?? '')); ?>">
+                            <label class="form-label" for="transfer_date">Date *</label>
+                            <input type="date" class="form-control" id="transfer_date" name="transfer_date" required value="<?php echo h((string) ($selectedRow['transfer_date'] ?? '')); ?>">
                         </div>
-                        <div class="col-md-2">
-                            <label class="form-label">Amount (LKR) *</label>
-                            <input type="number" step="0.01" min="0.01" class="form-control" name="amount" required value="<?php echo h(number_format((float) $selectedRow['amount'], 2, '.', '')); ?>">
+                        <div class="col-md-2 finance-money-field">
+                            <label class="form-label" for="amount">Amount (LKR) *</label>
+                            <input class="form-control finance-money-input" id="amount" name="amount" data-finance-money data-money-positive="1" required value="<?php echo h(number_format((float) $selectedRow['amount'], 2, '.', '')); ?>">
                         </div>
                         <div class="col-md-4">
-                            <label class="form-label">Description *</label>
-                            <input class="form-control" name="description" required maxlength="255" value="<?php echo h((string) ($selectedRow['description'] ?? '')); ?>">
+                            <label class="form-label" for="description">Description *</label>
+                            <input class="form-control" id="description" name="description" required maxlength="255" value="<?php echo h((string) ($selectedRow['description'] ?? '')); ?>">
                         </div>
                     <?php endif; ?>
                 </div>
@@ -296,7 +302,8 @@ $kindLabels = [
                 <textarea class="form-control" id="tx_remarks" name="remarks" rows="2" required maxlength="500" placeholder="Explain why this transaction is being corrected or removed (saved in audit log)…"></textarea>
             </div>
             <div class="d-flex gap-2">
-                <button class="btn <?php echo $actMode === 'delete' ? 'btn-danger' : 'btn-primary'; ?>" type="submit">
+                <button class="btn <?php echo $actMode === 'delete' ? 'btn-danger' : 'btn-primary'; ?>" type="submit"
+                        data-ks-confirm-ok="<?php echo $actMode === 'delete' ? 'Remove & recalculate' : 'Save & recalculate'; ?>">
                     <?php echo $actMode === 'delete' ? 'Confirm remove & recalculate' : 'Save correction & recalculate'; ?>
                 </button>
                 <a class="btn btn-secondary" href="FinanceAdminTransactions.php">Cancel</a>
@@ -498,6 +505,7 @@ $kindLabels = [
 </div>
 <?php include '../components/Footer.php'; ?>
 <?php portal_scripts('../'); ?>
+<?php portal_finance_scripts('../'); ?>
 <?php portal_datatable_scripts(); ?>
 </body>
 </html>

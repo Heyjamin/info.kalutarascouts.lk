@@ -217,7 +217,7 @@ if ($viewId > 0) {
                     <td class="text-nowrap">
                         <a class="btn btn-sm btn-secondary" href="FinanceJournal.php?id=<?php echo (int) $j['id']; ?>">Lines</a>
                         <?php if ($canPost && ($j['status'] ?? '') === 'posted'): ?>
-                        <form method="post" class="d-inline" onsubmit="return confirm('Reverse this journal?');">
+                        <form method="post" class="d-inline" data-ks-confirm="Reverse this journal?" data-ks-confirm-detail="A reversing journal will be posted against these lines." data-ks-confirm-danger="1">
                             <?php echo csrf_field(); ?>
                             <input type="hidden" name="do" value="reverse">
                             <input type="hidden" name="journal_id" value="<?php echo (int) $j['id']; ?>">

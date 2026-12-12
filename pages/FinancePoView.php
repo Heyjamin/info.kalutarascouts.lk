@@ -31,6 +31,91 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $canAct) {
     }
     $po = finance_po_get($conn, $id) ?: $po;
 }
+
+$qtyOrdered = 0.0;
+$qtyReceived = 0.0;
+$qtyTransit = 0.0;
+foreach ($lines as $ln) {
+    $qtyOrdered += (float) ($ln['qty_ordered'] ?? 0);
+    $qtyReceived += (float) ($ln['qty_received'] ?? 0);
+    $qtyTransit += (float) ($ln['qty_in_transit'] ?? 0);
+}
+
+$invoiceDoc = '';
+$invoiceId = 0;
+$si = @$conn->prepare(
+    "SELECT id, doc_no, status FROM finance_supplier_invoice
+     WHERE po_id = ? AND status IN ('posted','paid','draft')
+     ORDER BY FIELD(status,'posted','paid','draft'), id DESC LIMIT 1"
+);
+if ($si) {
+    $si->bind_param('i', $id);
+    $si->execute();
+    $siRow = $si->get_result()->fetch_assoc();
+    $si->close();
+    if ($siRow) {
+        $invoiceId = (int) $siRow['id'];
+        $invoiceDoc = (string) ($siRow['doc_no'] ?? '');
+    }
+}
+$invoicedPosted = $invoiceId > 0 && $invoiceDoc !== '';
+
+$status = (string) ($po['status'] ?? 'draft');
+$isCancelled = $status === 'cancelled';
+$isDraft = $status === 'draft';
+$isIssued = in_array($status, ['issued', 'partial', 'received'], true);
+$hasGit = $qtyTransit > 0.0005;
+$hasGrn = $qtyReceived > 0.0005 || in_array($status, ['partial', 'received'], true);
+
+// Workflow: Draft → Issued → GIT (optional) → GRN → Invoiced
+$steps = [
+    [
+        'key' => 'draft',
+        'label' => 'Draft',
+        'done' => !$isDraft && !$isCancelled,
+        'href' => '',
+    ],
+    [
+        'key' => 'issued',
+        'label' => 'Issued',
+        'done' => $isIssued,
+        'href' => '',
+    ],
+    [
+        'key' => 'git',
+        'label' => 'GIT',
+        'done' => $hasGit || $hasGrn,
+        'href' => 'FinanceGit.php?po_id=' . $id,
+        'title' => 'Goods in transit',
+    ],
+    [
+        'key' => 'grn',
+        'label' => 'GRN',
+        'done' => $hasGrn,
+        'href' => 'FinanceGrn.php?po_id=' . $id,
+        'title' => 'Goods received note',
+    ],
+    [
+        'key' => 'invoiced',
+        'label' => 'Invoiced',
+        'done' => $invoicedPosted,
+        'href' => $invoiceId > 0
+            ? ('FinanceSupplierInvoices.php?id=' . $invoiceId)
+            : ('FinanceSupplierInvoices.php?po_id=' . $id),
+        'title' => 'Supplier invoice',
+    ],
+];
+
+// Mark the earliest incomplete step as current (GIT is skippable once GRN exists).
+$foundCurrent = false;
+foreach ($steps as $i => $st) {
+    $steps[$i]['current'] = false;
+    if ($isCancelled || !empty($st['done']) || $foundCurrent) {
+        continue;
+    }
+    $steps[$i]['current'] = true;
+    $foundCurrent = true;
+}
 ?>
 <!DOCTYPE html>
 <html lang="en">
@@ -59,12 +144,46 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $canAct) {
     <?php render_flash($flash); ?>
     <?php render_finance_error($error); ?>
 
+    <ol class="po-stepper" aria-label="Purchase order progress">
+        <?php foreach ($steps as $idx => $st):
+            $cls = [];
+            if (!empty($st['done'])) {
+                $cls[] = 'is-done';
+            }
+            if (!empty($st['current'])) {
+                $cls[] = 'is-current';
+            }
+            $label = h($st['label']);
+            $title = h($st['title'] ?? $st['label']);
+            $href = (string) ($st['href'] ?? '');
+            $canLink = $href !== '' && (empty($st['done']) || $st['key'] === 'invoiced');
+        ?>
+        <li class="<?php echo h(implode(' ', $cls)); ?>">
+            <span class="po-step-mark" aria-hidden="true"><?php echo !empty($st['done']) ? '✓' : (string) ($idx + 1); ?></span>
+            <?php if ($canLink && !empty($st['current'])): ?>
+                <a class="po-step-label" href="<?php echo h($href); ?>" title="<?php echo $title; ?>"><?php echo $label; ?></a>
+            <?php else: ?>
+                <span class="po-step-label" title="<?php echo $title; ?>"><?php echo $label; ?></span>
+            <?php endif; ?>
+        </li>
+        <?php endforeach; ?>
+    </ol>
+    <?php if ($isCancelled): ?>
+        <div class="alert alert-warning">This purchase order is cancelled.</div>
+    <?php elseif ($invoiceDoc !== ''): ?>
+        <p class="hint mb-3">Supplier invoice: <strong><?php echo h($invoiceDoc); ?></strong></p>
+    <?php endif; ?>
+
     <div class="mb-2 d-flex flex-wrap gap-2">
         <a class="btn btn-secondary" href="FinancePurchaseOrders.php">All POs</a>
+        <?php if ($isIssued): ?>
         <a class="btn btn-secondary" href="FinanceGit.php?po_id=<?php echo (int) $id; ?>">Mark GIT</a>
         <a class="btn btn-secondary" href="FinanceGrn.php?po_id=<?php echo (int) $id; ?>">Receive GRN</a>
-        <?php if ($canAct && ($po['status'] ?? '') === 'draft'): ?>
-        <form method="post" class="d-inline"><?php echo csrf_field(); ?>
+        <a class="btn btn-secondary" href="FinanceSupplierInvoices.php?po_id=<?php echo (int) $id; ?>">Supplier invoice</a>
+        <?php endif; ?>
+        <?php if ($canAct && $isDraft): ?>
+        <form method="post" class="d-inline" data-ks-confirm="Issue this purchase order?" data-ks-confirm-detail="The supplier can be fulfilled against this PO after issue.">
+            <?php echo csrf_field(); ?>
             <input type="hidden" name="do" value="issue">
             <button class="btn btn-primary" type="submit">Issue PO</button>
         </form>

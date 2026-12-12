@@ -223,7 +223,7 @@ $currentExaminer = trim((string) ($record['examiner_name'] ?? ''));
         </div>
         <div class="ks-auth-actions">
             <button class="btn btn-primary" type="submit" name="do" value="save">Save changes</button>
-            <button class="btn btn-outline-danger" type="submit" name="do" value="remove" onclick="return confirm('Remove this <?php echo h($kindLabel); ?> from the scout record? This cannot be undone.');">Remove from record</button>
+            <button class="btn btn-outline-danger" type="submit" name="do" value="remove" data-ks-confirm="Remove this <?php echo h($kindLabel); ?> from the scout record?" data-ks-confirm-detail="This cannot be undone." data-ks-confirm-danger="1">Remove from record</button>
         </div>
     </form>
 </div>

@@ -280,7 +280,23 @@ if ($stmt) {
 <?php portal_datatable_scripts(); ?>
 <script>
 window.ksArchiveSubmit = function () {
-  return confirm('Archive this scout? History is kept.');
+  if (typeof window.ksConfirm !== 'function') {
+    return window.confirm('Archive this scout? History is kept.');
+  }
+  window.ksConfirm('Archive this scout?', {
+    detail: 'History is kept.',
+    danger: true,
+    okLabel: 'Archive'
+  }).then(function (ok) {
+    if (!ok) return;
+    var form = document.querySelector('form[data-archive-form]') || document.getElementById('archiveForm');
+    if (form) {
+      form.setAttribute('data-ks-confirm-accepted', '1');
+      if (typeof form.requestSubmit === 'function') form.requestSubmit();
+      else form.submit();
+    }
+  });
+  return false;
 };
 </script>
 </body>

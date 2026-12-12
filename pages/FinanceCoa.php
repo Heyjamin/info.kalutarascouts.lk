@@ -151,7 +151,7 @@ foreach ($accounts as $a) {
                     </div>
                     <div class="col-md-8 d-flex flex-wrap gap-2">
                         <button class="btn btn-outline-primary" type="submit" name="do" value="preview_openings">Preview</button>
-                        <button class="btn btn-primary" type="submit" name="do" value="apply_openings" onclick="return confirm('Post opening journal from ops balances?');">Apply openings</button>
+                        <button class="btn btn-primary" type="submit" name="do" value="apply_openings" data-ks-confirm="Post opening journal from ops balances?" data-ks-confirm-detail="This posts opening balances into the chart of accounts ledger.">Apply openings</button>
                     </div>
                 </div>
             </form>

@@ -192,7 +192,7 @@ if ($sr) {
                     <label class="form-label" for="notes">Notes</label>
                     <input class="form-control" id="notes" name="notes" maxlength="255">
                 </div>
-                <button class="btn btn-primary" type="submit" onclick="return confirm('Close this drawer session?');">Close session</button>
+                <button class="btn btn-primary" type="submit" data-ks-confirm="Close this drawer session?" data-ks-confirm-detail="Counted cash will be recorded and the POS drawer locked.">Close session</button>
             </form>
         </div>
     </div>

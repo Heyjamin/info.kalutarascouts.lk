@@ -147,7 +147,7 @@ if ($rr) {
                 <input class="form-control" id="memo" name="memo" maxlength="255">
             </div>
         </div>
-        <button class="btn btn-primary mt-3" type="submit" onclick="return confirm('Dispose this asset?');">Post disposal</button>
+        <button class="btn btn-primary mt-3" type="submit" data-ks-confirm="Dispose this asset?" data-ks-confirm-detail="Disposal posts to the ledger and ends depreciation for this asset." data-ks-confirm-danger="1">Post disposal</button>
     </form>
     <?php endif; ?>
 

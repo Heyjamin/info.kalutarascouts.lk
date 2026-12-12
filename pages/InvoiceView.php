@@ -124,7 +124,7 @@ $isIssued = (string) ($inv['status'] ?? '') === 'issued';
                     <input class="form-control" id="void_reason" name="void_reason" required maxlength="255" placeholder="e.g. Issued in error / wrong payer">
                 </div>
                 <div class="col-md-4">
-                    <button type="submit" class="btn btn-outline-danger w-100" onclick="return confirm('Void this invoice and reverse its ledger posts?');">
+                    <button type="submit" class="btn btn-outline-danger w-100" data-ks-confirm="Void this invoice?" data-ks-confirm-detail="Ledger posts for this invoice will reverse." data-ks-confirm-danger="1">
                         <?php echo ks_icon('ban', 'ks-icon', 16); ?> Void invoice
                     </button>
                 </div>

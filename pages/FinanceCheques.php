@@ -233,13 +233,13 @@ foreach ($cheques as $c) {
                             <input type="hidden" name="do" value="void">
                             <input type="hidden" name="cheque_id" value="<?php echo (int) $c['id']; ?>">
                             <input type="hidden" name="reason" value="Voided from register">
-                            <button class="btn btn-sm btn-secondary" type="submit" onclick="return confirm('Void this cheque?');">Void</button>
+                            <button class="btn btn-sm btn-secondary" type="submit" data-ks-confirm="Void this cheque?" data-ks-confirm-danger="1">Void</button>
                         </form>
                         <form method="post" class="d-inline"><?php echo csrf_field(); ?>
                             <input type="hidden" name="do" value="stop">
                             <input type="hidden" name="cheque_id" value="<?php echo (int) $c['id']; ?>">
                             <input type="hidden" name="reason" value="Stop payment">
-                            <button class="btn btn-sm btn-outline-secondary" type="submit" onclick="return confirm('Stop this cheque?');">Stop</button>
+                            <button class="btn btn-sm btn-outline-secondary" type="submit" data-ks-confirm="Stop this cheque?" data-ks-confirm-detail="The cheque will be marked stopped and cannot be cleared.">Stop</button>
                         </form>
                         <?php endif; ?>
                     </td>

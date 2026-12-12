@@ -159,7 +159,7 @@ $defaultNights = ((int) ($event['is_night_stay'] ?? 0) === 1) ? (int) ($event['n
                     <td><?php echo (int) ($row['nights_camped'] ?? 0); ?></td>
                     <td class="no-export no-print text-nowrap">
                         <a class="btn btn-sm btn-secondary" href="ScoutReport.php?reg=<?php echo urlencode($row['sc_RegNo']); ?>">Profile</a>
-                        <form method="post" class="d-inline" data-attendance-form onsubmit="return confirm('Remove this scout from the event?');">
+                        <form method="post" class="d-inline" data-attendance-form data-ks-confirm="Remove this scout from the event?" data-ks-confirm-danger="1">
                             <?php echo csrf_field(); ?>
                             <input type="hidden" name="remove_reg" value="<?php echo h($row['sc_RegNo']); ?>">
                             <button class="btn btn-sm btn-outline-danger" type="submit">Remove</button>

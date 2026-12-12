@@ -3980,6 +3980,132 @@ html[data-theme="dark"] .btn-outline-secondary:hover {
   background: #273549;
   color: #ffffff;
 }
+/* In-app confirm dialog (portal-confirm.js) */
+body.ks-confirm-open {
+  overflow: hidden;
+}
+.ks-confirm {
+  position: fixed;
+  inset: 0;
+  z-index: 6000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1rem;
+}
+.ks-confirm[hidden] {
+  display: none !important;
+}
+.ks-confirm-backdrop {
+  position: absolute;
+  inset: 0;
+  background: rgba(15, 23, 42, 0.45);
+}
+.ks-confirm-panel {
+  position: relative;
+  z-index: 1;
+  width: min(420px, 100%);
+  background: var(--card, #fff);
+  color: var(--ink, #1e293b);
+  border: 1px solid var(--line, #e2e8f0);
+  border-radius: 12px;
+  padding: 1.15rem 1.2rem 1.1rem;
+}
+.ks-confirm-title {
+  margin: 0 0 0.45rem;
+  font-size: 1.05rem;
+  font-weight: 700;
+  line-height: 1.35;
+}
+.ks-confirm-detail {
+  margin: 0 0 1rem;
+  color: var(--muted, #64748b);
+  font-size: 0.9rem;
+  line-height: 1.45;
+}
+.ks-confirm-actions {
+  display: flex;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+/* PO workflow stepper */
+.po-stepper {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem 0;
+  list-style: none;
+  margin: 0 0 1rem;
+  padding: 0.75rem 1rem;
+  background: var(--card, #fff);
+  border: 1px solid var(--line, #e2e8f0);
+  border-radius: 12px;
+}
+.po-stepper li {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  flex: 1 1 auto;
+  min-width: 6.5rem;
+}
+.po-stepper li:not(:last-child)::after {
+  content: "";
+  flex: 1 1 1.25rem;
+  height: 2px;
+  margin: 0 0.35rem;
+  background: var(--line, #e2e8f0);
+}
+.po-stepper .po-step-mark {
+  width: 1.55rem;
+  height: 1.55rem;
+  border-radius: 999px;
+  border: 2px solid var(--line, #cbd5e1);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 0.7rem;
+  font-weight: 700;
+  color: var(--muted, #64748b);
+  flex: 0 0 auto;
+}
+.po-stepper .po-step-label {
+  font-size: 0.82rem;
+  font-weight: 600;
+  color: var(--muted, #64748b);
+}
+.po-stepper li.is-done .po-step-mark {
+  border-color: var(--purple, #5b21b6);
+  background: var(--purple, #5b21b6);
+  color: #fff;
+}
+.po-stepper li.is-done .po-step-label,
+.po-stepper li.is-current .po-step-label {
+  color: var(--ink, #1e293b);
+}
+.po-stepper li.is-current .po-step-mark {
+  border-color: var(--purple, #5b21b6);
+  box-shadow: 0 0 0 3px var(--purple-soft, #f3eef8);
+}
+.po-stepper a.po-step-label {
+  text-decoration: none;
+}
+.po-stepper a.po-step-label:hover {
+  text-decoration: underline;
+}
+
+html[data-theme="dark"] .ks-confirm-backdrop {
+  background: rgba(2, 6, 23, 0.65);
+}
+html[data-theme="dark"] .ks-confirm-panel,
+html[data-theme="dark"] .po-stepper {
+  background: #111827;
+  border-color: #243044;
+  color: #e2e8f0;
+}
+html[data-theme="dark"] .po-stepper li:not(:last-child)::after {
+  background: #243044;
+}
 html[data-theme="dark"] .modal-content {
   background: #111827;
   border-color: #243044;

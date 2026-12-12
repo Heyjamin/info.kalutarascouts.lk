@@ -244,7 +244,7 @@ $openNotes = array_values(array_filter($notes, static function (array $n): bool 
                             <?php endif; ?>
                             <a class="btn btn-sm btn-secondary" href="CreditNotePrint.php?id=<?php echo (int) $n['id']; ?>" target="_blank">Print</a>
                             <?php if ($canVoid && (string) $n['status'] === 'open' && abs((float) $n['amount_outstanding'] - (float) $n['amount']) < 0.01): ?>
-                                <form method="post" class="d-inline" onsubmit="return confirm('Void this credit note and reverse cash/liability?');">
+                                <form method="post" class="d-inline" data-ks-confirm="Void this credit note?" data-ks-confirm-detail="Cash and creditor liability posts for this note will reverse." data-ks-confirm-danger="1">
                                     <?php echo csrf_field(); ?>
                                     <input type="hidden" name="do" value="void">
                                     <input type="hidden" name="id" value="<?php echo (int) $n['id']; ?>">

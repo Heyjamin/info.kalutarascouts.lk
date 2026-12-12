@@ -565,7 +565,9 @@ $fieldLabels = [
             <div class="finance-bank-actions">
                 <button class="btn btn-primary" type="submit" name="do" value="officer_save">Save officer</button>
                 <button class="btn btn-secondary" type="submit" name="do" value="officer_clear"
-                        onclick="return confirm('Remove all finance access for the selected person?');">Remove all access</button>
+                        data-ks-confirm="Remove all finance access for the selected person?"
+                        data-ks-confirm-detail="Clears Staff Access finance ticks and officer capabilities for this person."
+                        data-ks-confirm-danger="1">Remove all access</button>
             </div>
         </form>
         <?php endif; ?>

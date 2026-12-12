@@ -3,7 +3,7 @@
 **Product:** Kalutara Scouts Data Portal (`info.kalutarascouts.lk`)  
 **Audience:** District staff, Badge Secretaries, scout leaders, finance officers, and scouts with a PIN  
 **Companion system:** Warrant / Leaders app (`adm.kalutarascouts.lk`)  
-**Guide version:** 1.8 · **Updated:** 12 December 2026
+**Guide version:** 1.9 · **Updated:** 12 December 2026
 
 This guide explains how to use every module in the portal. For technical requirements see [`SRS.md`](SRS.md); for architecture see [`spec.md`](spec.md). Chart of Accounts with descriptions: [`CHART_OF_ACCOUNTS.md`](CHART_OF_ACCOUNTS.md).
 
@@ -56,7 +56,8 @@ Where enabled, a warranted leader may sign in with **NIC + warrant PIN** and is 
 - Use the **profile menu** (top right) for your details and **Sign out**.
 - **Theme:** sun/moon control in the mast switches light / dark mode (saved in the browser).
 - **Sidebar collapse:** the mast menu button collapses the desktop sidebar to icons only (saved in the browser). On phone/tablet the same button opens or closes the drawer menu.
-- In Finance Hub pages, use the **top category tabs** (Overview, Cash & Bank, Collect, …). Do not rely on old “Finance hub” shortcut buttons — they were removed as redundant.
+- In Finance Hub pages, use the **top category tabs** (Overview, Cash & Bank, Collect, …). Under Accounting, Cash & Bank, Procurement, Assets, and Shop a **second row of sub-tabs** opens sibling screens. Do not rely on old “Finance hub” shortcut buttons — they were removed as redundant.
+- Destructive actions (void, reverse, dispose, remove access, close drawer, …) use an **in-app Confirm** dialog — not the browser’s native confirm box.
 
 ---
 
@@ -244,18 +245,21 @@ Assign how each Warrant DB user uses **this** portal:
 1. Choose the person (district official / leader with a system account).
 2. Set access level: **District**, **Badge Secretary**, or **Scout leader** (group/section scope).
 3. For **District Officials**, open **Allowed operations** and tick modules under Overview / Scouts / Programme / Audit / Finance, plus **Facilities**.
-4. Save. Facility ticks sync into finance staff capabilities used by Procurement and Scout Shop.
+4. Save. Facility ticks sync into `finance_staff_capability` used by Procurement and Scout Shop.
+5. **Bank account & officers** also grants Collect / Authorise / DC / Reconcile. Saving or removing an officer updates **both** Staff Access finance role ticks and the capability table so the two screens stay aligned.
 
 **Facilities checklist (each is separate):**
 
 | Tick | What they can do |
 | --- | --- |
-| Suppliers & supplier invoices | Maintain suppliers; create/post supplier invoices; EDI import |
+| Suppliers & supplier invoices | Maintain suppliers; create/post supplier invoices; EDI import; 3-way match |
 | Purchase orders (POs) | Create and issue purchase orders |
 | GRN / goods in transit | Mark GIT shipped; post goods received notes |
-| Stock actions | Inventory and fixed-asset create/adjust (collectors also retain stock actions) |
-| Scout Shop — cashier | POS / deliveries |
-| Scout Shop — supervisor | Cashiers catalogue + supervisor overrides (includes cashier rights) |
+| Stock actions | Inventory and fixed-asset create / adjust / depreciate / revalue (**not** implied by Collect) |
+| Scout Shop — cashier | POS / deliveries / drawer |
+| Scout Shop — supervisor | Catalog manage + cashier admin + overrides (includes cashier rights) |
+
+Recommended procurement bundle: tick **Suppliers**, **Purchase orders**, and **GRN** together. Stock and Shop are separate.
 
 | Level | Effect |
 | --- | --- |
@@ -298,13 +302,15 @@ Currency is **LKR**. Amounts are shown right-aligned with two decimals (e.g. `LK
 | Collector | Invoices, deposits, cash draws, bank charges/interest, credit notes, payment requests, bulk census, cheques, bank import |
 | Authoriser | Authorise payment / NHQ / credit-settlement requests; may void open credit notes |
 | DC Approver | Final approve → payment voucher (deducts cash **or** bank as selected; settles credits / NHQ as applicable) |
-| Reconciler | Prepare monthly bank reconciliation; review imported statement matches |
-| Procurement | Suppliers, purchase orders, GIT, GRN, supplier invoices, 3-way match, EDI import |
+| Reconciler | Prepare monthly bank reconciliation; Cash & Bank tab opens on Reconciliation when Collect is not granted |
+| Procurement (facilities) | Separate Staff Access ticks — see §11. Hub **Procurement** opens **Suppliers** first |
 | Shop cashier | Check-in, POS login, open drawer, sell, fulfil orders (registered cashiers only) |
-| Shop supervisor | Cashier admin, discount overrides, shop audit, void controls |
+| Shop supervisor | Catalog manage, cashier admin, discount overrides, shop audit |
 | Admin | Fees, collection finish, settings, bank account, officers, COA cutover flags, integrity |
 
-Set bank account and officer flags on **Bank account & officers**. District Officials also need Finance ops on **Staff access**. On one payment, requester ≠ authoriser ≠ DC approver (admins may override; override is logged).
+Set bank account and officer flags on **Bank account & officers** (syncs with Staff Access finance roles). District Officials also need Finance / Facilities ticks on **Staff access**. Collect does **not** grant Stock or Shop catalog rights. On one payment, requester ≠ authoriser ≠ DC approver (admins may override; override is logged).
+
+If you can open a facility page but cannot Create / Post, a blue **View only** banner names the Staff Access tick to request.
 
 ### 13.2 Recommended money flow
 
@@ -334,7 +340,15 @@ Shows cash on hand, bank, Due to NHQ, Due to creditors (staff advances), undepos
 
 **Overview · Cash & Bank · Collect · Follow up · Accounting · Procurement · Assets · Inventory · Shop · Reports · Administration**
 
-Overview also links to Accounting, Procurement, Assets & inventory, Scout Shop, Cheques, and Bank import. Hub copy: collect or staff credit → cash; deposit or draw with the bank; pay by voucher from cash (or from bank when selected).
+| Category | Sub-tabs (second row) |
+| --- | --- |
+| Cash & Bank | Cash & bank · Cheques · Bank import · Reconciliation |
+| Accounting | Chart of Accounts · Journals · Trial balance |
+| Procurement | Suppliers · Purchase orders · GIT · GRN · Supplier invoices · 3-way match · EDI import |
+| Assets | Register · Depreciation · Revaluation |
+| Shop | Catalog · Cashiers · POS · Orders · Deliveries · Accounts · Drawer · Reports · Audit |
+
+Overview module cards link to Accounting, **Fixed assets**, **Inventory**, and (when granted) Procurement / Scout Shop / Cheques / Bank import. Procurement and Shop tiles are hidden when you lack those facilities. Sidebar **Finance Hub** stays highlighted on Shop pages too.
 
 ### 13.4 Census fees
 
@@ -511,16 +525,20 @@ Register property & equipment (cost, residual, useful life, straight-line or red
 
 ### 13.22 Procurement (suppliers → PO → GIT → GRN → invoice)
 
+**Entry:** Finance Hub → **Procurement** opens **Suppliers** (`FinanceSuppliers.php`). Use the Procurement sub-tabs for the rest.
+
 **Paths:** `FinanceSuppliers.php` · `FinancePurchaseOrders.php` · `FinancePoView.php` · `FinanceGit.php` · `FinanceGrn.php` · `FinanceSupplierInvoices.php`
 
 Locked flow:
 
-1. **Register supplier** (contacts, tax/VAT, terms).  
-2. **Purchase order** (`KS-PO-…`) — lines with item or free text, qty, unit cost; issue when ready.  
+1. **Register supplier** (Name required; optional phone, email, address, tax no, payment terms, notes) → **Create**.  
+2. **Purchase order** (`KS-PO-…`) — choose a supplier (if none exist, the page links back to Suppliers); lines with item or free text, qty, unit cost; create draft then **Issue**.  
 3. Optional **GIT** — mark shipped / in transit against PO lines (qty tracking; clearing journals as configured).  
 4. **GRN** (`KS-GRN-…`) — receive full or partial; updates stock (`po_receive`) and unit cost; JE Dr inventory / Cr GRN clearing (1290). Over-receive needs override remarks.  
 5. **Supplier invoice** (`KS-SI-…`) — match to PO/GRN; post to AP (2200) only when **3-way match** succeeds or a supervisor override with remarks is given.  
 6. **Pay AP** via payment voucher / cheque (payee = supplier).
+
+On **PO view**, a progress strip shows **Draft → Issued → GIT → GRN → Invoiced**. The current step links to the next screen (Issue, Mark GIT, Receive GRN, or Supplier invoice).
 
 ### 13.23 Three-way match & EDI import
 
@@ -534,13 +552,13 @@ Locked flow:
 
 **Paths:** `/pages/ScoutShop.php` · `ShopOrders.php` · `ShopBillView.php` · `ShopBillPrint.php` · `ShopAccounts.php`
 
-- Staff catalog: cost + sell price + optional promo; public/scout views hide cost.  
+- **Catalog** create/update needs **Shop supervisor** (or Admin) — Collect alone is not enough. Cashiers sell at POS.  
 - No online card payments in v1.  
 - Orders (`KS-SO-…`): pickup (default) or **delivery**. Stock can reserve on order.  
 - Counter / POS sales issue printable bills (`KS-SB-…`).  
 - Sale journals: Dr shop cash/bank · Cr shop sales (net); Dr COGS · Cr shop inventory.
 
-Shared **Shop submenu** (`components/ShopSubNav.php`) on catalog and related pages: Cashiers · POS · Orders · Deliveries · Accounts · Drawer · Reports · Audit. On report pages a second row lists Daily sales · P&amp;L · Stock · Report logs · Audit. Large chevron “hub cards” were removed — use these tabs.
+Shared **Shop submenu** on catalog and related pages: Cashiers · POS · Orders · Deliveries · Accounts · Drawer · Reports · Audit. On report pages a second row lists Daily sales · P&amp;L · Stock · Report logs · Audit. Large chevron “hub cards” were removed — use these tabs.
 
 ### 13.25 Cashiers, POS sell & cash drawer
 
