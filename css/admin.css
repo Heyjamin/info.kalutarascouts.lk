@@ -2415,6 +2415,14 @@ body > .ts-dropdown {
   background: #fff4d6;
   color: #8a6a00;
 }
+.finance-pill.is-ok {
+  background: #e5f3ea;
+  color: #1f5c38;
+}
+.finance-pill.is-warn {
+  background: #fff1e8;
+  color: #9a3412;
+}
 .finance-pill.is-done {
   background: #e5f3ea;
   color: #1f5c38;

@@ -79,6 +79,18 @@ foreach ($cheques as $c) {
         $cleared++;
     }
 }
+
+$statusPill = static function (string $status): string {
+    $map = [
+        'issued' => 'is-open',
+        'cleared' => 'is-ok',
+        'void' => 'is-done',
+        'stopped' => 'is-warn',
+        'blank' => '',
+    ];
+    $cls = $map[$status] ?? '';
+    return '<span class="finance-pill ' . h($cls) . '">' . h(ucfirst($status)) . '</span>';
+};
 ?>
 <!DOCTYPE html>
 <html lang="en">
@@ -96,7 +108,7 @@ foreach ($cheques as $c) {
         <div class="finance-hero-copy">
             <p class="finance-eyebrow">Cash &amp; Bank</p>
             <h1><?php echo ks_icon('banknote', 'ks-icon', 26); ?> Cheques</h1>
-            <p class="lede">Cheque books, issue register, and clear / void / stop actions.</p>
+            <p class="lede">Cheque books, issue register, and clear / void / stop payment actions.</p>
         </div>
         <div class="finance-hero-meta">
             <div><span class="finance-meta-label">Books</span><strong><?php echo count($books); ?></strong></div>
@@ -110,45 +122,50 @@ foreach ($cheques as $c) {
     <?php render_finance_error($error); ?>
 
     <?php if ($canAct): ?>
-    <div class="row g-3 mb-3">
-        <div class="col-lg-5">
-            <form method="post" class="ks-sheet" data-finance-form data-finance-alert="finance-form-alert" novalidate>
+    <div class="row g-3 mb-4 align-items-stretch">
+        <div class="col-lg-5 d-flex">
+            <form method="post" class="ks-sheet flex-fill w-100" data-finance-form data-finance-alert="finance-form-alert" novalidate>
                 <?php echo csrf_field(); ?>
                 <input type="hidden" name="do" value="book">
-                <h3 style="margin-top:0;">New cheque book</h3>
+                <h3 class="mb-1" style="margin-top:0;">New cheque book</h3>
+                <p class="hint mb-3">Register a numbered cheque leaf range for district or shop use.</p>
                 <div class="row g-3">
-                    <div class="col-md-6">
+                    <div class="col-12 col-sm-6">
                         <label class="form-label" for="book_name">Book name</label>
-                        <input class="form-control" id="book_name" name="book_name" required maxlength="120">
+                        <input class="form-control" id="book_name" name="book_name" required maxlength="120" placeholder="e.g. BOC Current 2026">
                     </div>
-                    <div class="col-md-6">
+                    <div class="col-12 col-sm-6">
                         <label class="form-label" for="bank_label">Bank label</label>
-                        <input class="form-control" id="bank_label" name="bank_label" maxlength="120">
+                        <input class="form-control" id="bank_label" name="bank_label" maxlength="120" placeholder="e.g. Bank of Ceylon">
                     </div>
-                    <div class="col-4">
+                    <div class="col-12 col-sm-4">
                         <label class="form-label" for="start_no">Start no</label>
-                        <input type="number" class="form-control" id="start_no" name="start_no" min="1" required>
+                        <input type="number" class="form-control w-100" id="start_no" name="start_no" min="1" required inputmode="numeric">
                     </div>
-                    <div class="col-4">
+                    <div class="col-12 col-sm-4">
                         <label class="form-label" for="end_no">End no</label>
-                        <input type="number" class="form-control" id="end_no" name="end_no" min="1" required>
+                        <input type="number" class="form-control w-100" id="end_no" name="end_no" min="1" required inputmode="numeric">
                     </div>
-                    <div class="col-4">
+                    <div class="col-12 col-sm-4">
                         <label class="form-label" for="scope">Scope</label>
-                        <select class="form-select" id="scope" name="scope" data-no-search="1">
+                        <select class="form-select w-100" id="scope" name="scope" data-no-search="1">
                             <option value="district">District</option>
                             <option value="shop">Shop</option>
                         </select>
                     </div>
                 </div>
-                <button class="btn btn-primary mt-3" type="submit">Create book</button>
+                <div class="d-flex gap-2 mt-3">
+                    <button class="btn btn-primary" type="submit">Create book</button>
+                    <button class="btn btn-outline-secondary" type="reset">Clear</button>
+                </div>
             </form>
         </div>
-        <div class="col-lg-7">
-            <form method="post" class="ks-sheet" data-finance-form data-finance-alert="finance-form-alert" novalidate>
+        <div class="col-lg-7 d-flex">
+            <form method="post" class="ks-sheet flex-fill w-100" data-finance-form data-finance-alert="finance-form-alert" novalidate>
                 <?php echo csrf_field(); ?>
                 <input type="hidden" name="do" value="issue">
-                <h3 style="margin-top:0;">Issue cheque</h3>
+                <h3 class="mb-1" style="margin-top:0;">Issue cheque</h3>
+                <p class="hint mb-3">Allocate the next leaf from a book and record payee, amount, and memo.</p>
                 <div class="row g-3">
                     <div class="col-md-6">
                         <label class="form-label" for="book_id">Book</label>
@@ -166,7 +183,7 @@ foreach ($cheques as $c) {
                         <input type="date" class="form-control" id="issue_date" name="issue_date" value="<?php echo h(date('Y-m-d')); ?>" required>
                     </div>
                     <div class="col-md-3 finance-money-field">
-                        <label class="form-label" for="ch_amount">Amount</label>
+                        <label class="form-label" for="ch_amount">Amount <span class="finance-money-currency">LKR</span></label>
                         <input class="form-control finance-money-input" id="ch_amount" name="amount" data-finance-money data-money-positive="1" required>
                     </div>
                     <div class="col-md-6">
@@ -175,26 +192,37 @@ foreach ($cheques as $c) {
                     </div>
                     <div class="col-md-6">
                         <label class="form-label" for="memo">Memo</label>
-                        <input class="form-control" id="memo" name="memo" maxlength="255">
+                        <input class="form-control" id="memo" name="memo" maxlength="255" placeholder="Optional note">
                     </div>
                 </div>
-                <button class="btn btn-primary mt-3" type="submit">Issue</button>
+                <div class="d-flex gap-2 mt-3">
+                    <button class="btn btn-primary" type="submit">Issue cheque</button>
+                    <button class="btn btn-outline-secondary" type="reset">Clear</button>
+                </div>
             </form>
         </div>
     </div>
     <?php endif; ?>
 
-    <form method="get" class="mb-2 d-flex gap-2 align-items-end">
-        <div>
-            <label class="form-label" for="status">Status</label>
-            <select class="form-select" id="status" name="status" data-no-search="1" onchange="this.form.submit()">
-                <option value="">All</option>
-                <?php foreach (['issued', 'cleared', 'void', 'stopped', 'blank'] as $st): ?>
-                    <option value="<?php echo $st; ?>" <?php echo $statusFilter === $st ? 'selected' : ''; ?>><?php echo h($st); ?></option>
-                <?php endforeach; ?>
-            </select>
+    <section class="ks-sheet mb-3">
+        <div class="d-flex flex-wrap justify-content-between align-items-end gap-3">
+            <div>
+                <h3 class="mb-1" style="margin-top:0;">Cheque register</h3>
+                <p class="hint mb-0">Issued, cleared, voided, and stopped cheques.</p>
+            </div>
+            <form method="get" class="d-flex gap-2 align-items-end">
+                <div>
+                    <label class="form-label" for="status">Status</label>
+                    <select class="form-select" id="status" name="status" data-no-search="1" onchange="this.form.submit()">
+                        <option value="">All</option>
+                        <?php foreach (['issued', 'cleared', 'void', 'stopped', 'blank'] as $st): ?>
+                            <option value="<?php echo $st; ?>" <?php echo $statusFilter === $st ? 'selected' : ''; ?>><?php echo h(ucfirst($st)); ?></option>
+                        <?php endforeach; ?>
+                    </select>
+                </div>
+            </form>
         </div>
-    </form>
+    </section>
 
     <div class="ks-sheet p-0 ks-table-card">
         <table class="table table-striped mb-0" data-ks-table data-ks-search="1"
@@ -215,12 +243,12 @@ foreach ($cheques as $c) {
             <?php foreach ($cheques as $c): ?>
                 <tr>
                     <td><?php echo (int) $c['id']; ?></td>
-                    <td><?php echo h($c['cheque_no']); ?></td>
-                    <td><?php echo h($c['issue_date']); ?></td>
+                    <td class="text-nowrap"><?php echo h($c['cheque_no']); ?></td>
+                    <td class="text-nowrap"><?php echo h($c['issue_date']); ?></td>
                     <td><?php echo h($c['book_name'] ?? ''); ?></td>
                     <td><?php echo h($c['payee']); ?></td>
                     <td class="finance-amount"><?php echo h(finance_lkr($c['amount'])); ?></td>
-                    <td><?php echo h($c['status']); ?></td>
+                    <td><?php echo $statusPill((string) ($c['status'] ?? '')); ?></td>
                     <td class="text-nowrap">
                         <?php if ($canAct && ($c['status'] ?? '') === 'issued'): ?>
                         <form method="post" class="d-inline"><?php echo csrf_field(); ?>
@@ -241,6 +269,8 @@ foreach ($cheques as $c) {
                             <input type="hidden" name="reason" value="Stop payment">
                             <button class="btn btn-sm btn-outline-secondary" type="submit" data-ks-confirm="Stop this cheque?" data-ks-confirm-detail="The cheque will be marked stopped and cannot be cleared.">Stop</button>
                         </form>
+                        <?php else: ?>
+                            <span class="hint">—</span>
                         <?php endif; ?>
                     </td>
                 </tr>

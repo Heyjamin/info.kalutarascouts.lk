@@ -272,33 +272,39 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         padding: 0.55rem 0.9rem;
         border: 1px solid rgba(74, 34, 120, 0.18);
         border-radius: 10px;
-        background: #fff;
+        background: var(--card, #fff);
         font-weight: 600;
         font-size: 0.9rem;
-        color: #4a2278;
+        color: var(--purple, #4a2278);
       }
       .invoice-payer-tabs input:checked + span {
-        background: #4a2278;
-        border-color: #4a2278;
+        background: var(--purple, #4a2278);
+        border-color: var(--purple, #4a2278);
         color: #fff;
       }
       .invoice-panel {
         display: none;
         margin-top: 0.35rem;
         padding-top: 0.85rem;
-        border-top: 1px solid rgba(74, 34, 120, 0.1);
+        border-top: 1px solid var(--line, rgba(74, 34, 120, 0.1));
       }
       .invoice-panel.is-open { display: block; }
       .invoice-selected {
         margin-top: 0.55rem;
         padding: 0.65rem 0.8rem;
         border-radius: 8px;
-        background: linear-gradient(180deg, #fcfaff, #f7f2fc);
-        border: 1px solid rgba(74, 34, 120, 0.12);
+        background: var(--purple-soft, #f7f2fc);
+        border: 1px solid var(--line, rgba(74, 34, 120, 0.12));
         font-size: 0.9rem;
+        color: var(--ink, #1a1224);
       }
-      .invoice-selected strong { display: block; margin-bottom: 0.15rem; }
+      .invoice-selected strong { display: block; margin-bottom: 0.15rem; color: inherit; }
       .invoice-selected span { display: block; color: var(--muted, #5c6b63); }
+      .invoice-results {
+        background: var(--card, #fff);
+        border: 1px solid var(--line, #e2dae9);
+        color: var(--ink, #1a1224);
+      }
     </style>
 </head>
 <body class="is-staff">

@@ -131,8 +131,15 @@ function ensure_finance_shop_schema(mysqli $conn): void
           `session_id` INT UNSIGNED NOT NULL,
           `order_id` INT UNSIGNED NULL,
           `customer_name` VARCHAR(200) NOT NULL DEFAULT '',
+          `customer_address` VARCHAR(255) NOT NULL DEFAULT '',
+          `customer_contact` VARCHAR(80) NOT NULL DEFAULT '',
           `tender` ENUM('cash','shop_bank','cheque') NOT NULL DEFAULT 'cash',
           `cheque_id` INT UNSIGNED NULL,
+          `cheque_no` VARCHAR(40) NOT NULL DEFAULT '',
+          `cheque_bank` VARCHAR(120) NOT NULL DEFAULT '',
+          `cheque_date` DATE NULL,
+          `cheque_drawer` VARCHAR(200) NOT NULL DEFAULT '',
+          `bank_ref` VARCHAR(80) NOT NULL DEFAULT '',
           `subtotal` DECIMAL(12,2) NOT NULL DEFAULT 0,
           `discount` DECIMAL(12,2) NOT NULL DEFAULT 0,
           `total` DECIMAL(12,2) NOT NULL DEFAULT 0,
@@ -180,6 +187,21 @@ function ensure_finance_shop_schema(mysqli $conn): void
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci",
     ] as $sql) {
         @$conn->query($sql);
+    }
+
+    // Incoming buyer cheques on POS (not Scout Shop cheque-book issues)
+    foreach ([
+        'cheque_no' => "ALTER TABLE `shop_sale` ADD COLUMN `cheque_no` VARCHAR(40) NOT NULL DEFAULT '' AFTER `cheque_id`",
+        'cheque_bank' => "ALTER TABLE `shop_sale` ADD COLUMN `cheque_bank` VARCHAR(120) NOT NULL DEFAULT '' AFTER `cheque_no`",
+        'cheque_date' => "ALTER TABLE `shop_sale` ADD COLUMN `cheque_date` DATE NULL AFTER `cheque_bank`",
+        'cheque_drawer' => "ALTER TABLE `shop_sale` ADD COLUMN `cheque_drawer` VARCHAR(200) NOT NULL DEFAULT '' AFTER `cheque_date`",
+        'bank_ref' => "ALTER TABLE `shop_sale` ADD COLUMN `bank_ref` VARCHAR(80) NOT NULL DEFAULT '' AFTER `cheque_drawer`",
+        'customer_address' => "ALTER TABLE `shop_sale` ADD COLUMN `customer_address` VARCHAR(255) NOT NULL DEFAULT '' AFTER `customer_name`",
+        'customer_contact' => "ALTER TABLE `shop_sale` ADD COLUMN `customer_contact` VARCHAR(80) NOT NULL DEFAULT '' AFTER `customer_address`",
+    ] as $col => $alter) {
+        if (function_exists('column_exists') && !column_exists($conn, 'shop_sale', $col)) {
+            @$conn->query($alter);
+        }
     }
 
     if (finance_setting($conn, 'shop_pos_idle_minutes', '') === '') {
@@ -632,7 +654,8 @@ function shop_pos_can_sell(mysqli $conn, int $cashierId): array
 
 /**
  * Post a shop sale. $lines = [{item_id, qty, list_price?, discount?, net_price?}]
- * Tender cash|shop_bank|cheque. Cheque uses finance_cheque_issue when book_id provided.
+ * Tender cash|shop_bank|cheque. Cheque tender stores buyer cheque details only
+ * (no Scout Shop cheque-book issue / sequence).
  * @return array{ok:bool,id?:int,bill_no?:string,error?:string}
  */
 function shop_sale_post(
@@ -643,7 +666,9 @@ function shop_sale_post(
     string $saleDate = '',
     string $customerName = '',
     ?int $orderId = null,
-    array $chequeOpts = []
+    array $chequeOpts = [],
+    string $customerAddress = '',
+    string $customerContact = ''
 ): array {
     ensure_finance_shop_schema($conn);
     $gate = shop_pos_can_sell($conn, $cashierId);
@@ -657,6 +682,28 @@ function shop_sale_post(
     $businessDate = $sess['business_date'];
     if (!in_array($tender, ['cash', 'shop_bank', 'cheque'], true)) {
         return ['ok' => false, 'error' => 'Invalid tender type.'];
+    }
+
+    $customerName = substr(trim($customerName), 0, 200);
+    $customerAddress = substr(trim($customerAddress), 0, 255);
+    $customerContact = substr(trim($customerContact), 0, 80);
+
+    $chequeNo = '';
+    $chequeBank = '';
+    $chequeDate = null;
+    $chequeDrawer = '';
+    $bankRef = '';
+    if ($tender === 'cheque') {
+        $chequeNo = substr(trim((string) ($chequeOpts['cheque_no'] ?? '')), 0, 40);
+        $chequeBank = substr(trim((string) ($chequeOpts['cheque_bank'] ?? '')), 0, 120);
+        $chequeDrawer = substr(trim((string) ($chequeOpts['cheque_drawer'] ?? '')), 0, 200);
+        $rawDate = trim((string) ($chequeOpts['cheque_date'] ?? ''));
+        $chequeDate = ($rawDate !== '' && valid_date($rawDate)) ? $rawDate : $saleDate;
+        if ($chequeNo === '') {
+            return ['ok' => false, 'error' => 'Cheque number is required for cheque payment.'];
+        }
+    } elseif ($tender === 'shop_bank') {
+        $bankRef = substr(trim((string) ($chequeOpts['bank_ref'] ?? '')), 0, 80);
     }
 
     $clean = [];
@@ -708,7 +755,6 @@ function shop_sale_post(
     $total = round($subtotal - $discountTotal, 2);
     $billNo = finance_next_doc_no($conn, 'KS-SB', 'shop_sale', 'bill_no');
     $by = finance_actor();
-    $customerName = substr(trim($customerName), 0, 200);
 
     $started = false;
     try {
@@ -718,33 +764,14 @@ function shop_sale_post(
                 finance_coa_outer_tx_begin();
             }
         }
-        $chequeId = null;
-        if ($tender === 'cheque') {
-            $bookId = (int) ($chequeOpts['book_id'] ?? 0);
-            $payee = (string) ($chequeOpts['payee'] ?? 'Scout Shop');
-            if ($bookId < 1) {
-                throw new RuntimeException('Cheque book is required for cheque tender.');
-            }
-            $ch = finance_cheque_issue(
-                $conn,
-                $bookId,
-                $saleDate,
-                $total,
-                $payee,
-                'Shop sale ' . $billNo,
-                'shop_sale',
-                null
-            );
-            if (empty($ch['ok'])) {
-                throw new RuntimeException($ch['error'] ?? 'Cheque issue failed.');
-            }
-            $chequeId = (int) $ch['id'];
-        }
-
         $orderSql = ($orderId && $orderId > 0) ? (string) (int) $orderId : 'NULL';
-        $chequeSql = $chequeId !== null ? (string) $chequeId : 'NULL';
+        $chequeDateSql = $chequeDate !== null
+            ? '\'' . $conn->real_escape_string($chequeDate) . '\''
+            : 'NULL';
         $sql = 'INSERT INTO shop_sale
-            (bill_no, sale_date, business_date, cashier_id, session_id, order_id, customer_name, tender, cheque_id,
+            (bill_no, sale_date, business_date, cashier_id, session_id, order_id,
+             customer_name, customer_address, customer_contact, tender, cheque_id,
+             cheque_no, cheque_bank, cheque_date, cheque_drawer, bank_ref,
              subtotal, discount, total, cogs_total, status, recorded_by) VALUES ('
             . '\'' . $conn->real_escape_string($billNo) . '\','
             . '\'' . $conn->real_escape_string($saleDate) . '\','
@@ -753,8 +780,15 @@ function shop_sale_post(
             . (int) $sessionId . ','
             . $orderSql . ','
             . '\'' . $conn->real_escape_string($customerName) . '\','
+            . '\'' . $conn->real_escape_string($customerAddress) . '\','
+            . '\'' . $conn->real_escape_string($customerContact) . '\','
             . '\'' . $conn->real_escape_string($tender) . '\','
-            . $chequeSql . ','
+            . 'NULL,'
+            . '\'' . $conn->real_escape_string($chequeNo) . '\','
+            . '\'' . $conn->real_escape_string($chequeBank) . '\','
+            . $chequeDateSql . ','
+            . '\'' . $conn->real_escape_string($chequeDrawer) . '\','
+            . '\'' . $conn->real_escape_string($bankRef) . '\','
             . (float) $subtotal . ','
             . (float) $discountTotal . ','
             . (float) $total . ','
@@ -764,12 +798,6 @@ function shop_sale_post(
             throw new RuntimeException('Could not create sale.');
         }
         $saleId = (int) $conn->insert_id;
-        if ($chequeId !== null) {
-            $conn->query(
-                "UPDATE finance_cheque SET ref_type='shop_sale', ref_id=" . $saleId
-                . ' WHERE id=' . $chequeId
-            );
-        }
 
         foreach ($clean as $c) {
             $conn->query(
@@ -844,6 +872,7 @@ function shop_sale_post(
             'bill_no' => $billNo,
             'total' => $total,
             'tender' => $tender,
+            'cheque_no' => $chequeNo !== '' ? $chequeNo : null,
         ]);
         return ['ok' => true, 'id' => $saleId, 'bill_no' => $billNo];
     } catch (Throwable $e) {
