@@ -66,7 +66,6 @@ if ($res) {
             <h2><?php echo ks_icon('calendar-check', 'ks-icon', 20); ?> Census collection status</h2>
             <p class="lede">While open, census cash may be deposited to the district bank. When finished, dual-approved NHQ remittance is allowed.</p>
         </div>
-        <a class="btn btn-secondary" href="Finance.php"><?php echo ks_icon('wallet', 'ks-icon', 16); ?> Finance</a>
     </div>
     <?php render_flash($flash); ?>
     <?php render_finance_error($error); ?>

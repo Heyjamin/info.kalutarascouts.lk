@@ -169,12 +169,24 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 ];
                 if (!array_filter($flags)) {
                     $error = 'Tick at least one responsibility, or use Remove.';
-                } elseif (finance_save_capability($conn, $uid, $flags, $by)) {
-                    finance_audit($conn, 'bank.officer.save', 'user', $uid, $flags);
-                    flash_set('success', 'Officer access updated for ' . $userById[$uid]['full_name'] . '.');
-                    header('Location: FinanceBankAccount.php#officers');
-                    exit();
                 } else {
+                    // Keep facility ticks; sync role flags into both district_ops + capability.
+                    $ops = function_exists('district_ops_fetch')
+                        ? district_ops_fetch($conn, $uid)
+                        : [];
+                    $ops['finance_collect'] = !empty($flags['collector']);
+                    $ops['finance_authorize'] = !empty($flags['authorizer']);
+                    $ops['finance_dc'] = !empty($flags['dc_approver']);
+                    $ops['finance_reconcile'] = !empty($flags['reconciler']);
+                    $ok = function_exists('district_ops_save')
+                        ? district_ops_save($conn, $uid, $ops, $by)
+                        : finance_save_capability($conn, $uid, $flags, $by);
+                    if ($ok) {
+                        finance_audit($conn, 'bank.officer.save', 'user', $uid, $flags);
+                        flash_set('success', 'Officer access updated for ' . $userById[$uid]['full_name'] . '.');
+                        header('Location: FinanceBankAccount.php#officers');
+                        exit();
+                    }
                     $error = 'Could not save officer access.';
                 }
             }
@@ -183,11 +195,16 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             if ($uid <= 0) {
                 $error = 'Choose an officer to remove.';
             } else {
-                $del = $conn->prepare('DELETE FROM finance_staff_capability WHERE wdb_user_id = ?');
-                if ($del) {
-                    $del->bind_param('i', $uid);
-                    $del->execute();
-                    $del->close();
+                // Clear both Staff Access ops and capability row (single source of truth).
+                if (function_exists('district_ops_clear')) {
+                    district_ops_clear($conn, $uid);
+                } else {
+                    $del = $conn->prepare('DELETE FROM finance_staff_capability WHERE wdb_user_id = ?');
+                    if ($del) {
+                        $del->bind_param('i', $uid);
+                        $del->execute();
+                        $del->close();
+                    }
                 }
                 finance_audit($conn, 'bank.officer.clear', 'user', $uid, null);
                 $name = $userById[$uid]['full_name'] ?? ('#' . $uid);
@@ -304,12 +321,7 @@ $fieldLabels = [
             </div>
         </div>
     </header>
-
-    <div class="ks-page-actions mb-3">
-        <a class="btn btn-secondary" href="Finance.php"><?php echo ks_icon('wallet', 'ks-icon', 16); ?> Finance hub</a>
-        <a class="btn btn-secondary" href="FinanceSettings.php"><?php echo ks_icon('settings', 'ks-icon', 16); ?> FY &amp; other settings</a>
-    </div>
-
+    <?php include '../components/FinanceNav.php'; ?>
     <?php render_flash($flash); ?>
     <?php render_finance_error($error); ?>
 

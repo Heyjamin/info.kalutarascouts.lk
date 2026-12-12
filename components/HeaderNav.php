@@ -89,7 +89,7 @@ $pageTitles = [
     '/pages/CensusUnpaid.php' => 'Census unpaid',
     '/pages/InvoiceCreate.php' => 'New invoice',
     '/pages/CensusBulkCollect.php' => 'Bulk census collect',
-    '/pages/FinanceCashBank.php' => 'Bank Account',
+    '/pages/FinanceCashBank.php' => 'Cash & Bank',
     '/pages/FinanceCreditNotes.php' => 'Staff credit notes',
     '/pages/CreditNoteView.php' => 'Credit note',
     '/pages/FinanceWithdrawals.php' => 'Payments',
@@ -101,6 +101,39 @@ $pageTitles = [
     '/pages/FinanceReportBankTransactions.php' => 'Bank Transactions Report',
     '/pages/FinanceAdminTransactions.php' => 'Manage Finance Transactions',
     '/pages/FinanceIntegrity.php' => 'Financial Integrity',
+    '/pages/FinanceCoa.php' => 'Chart of Accounts',
+    '/pages/FinanceJournal.php' => 'General Journal',
+    '/pages/FinanceTrialBalance.php' => 'Trial Balance',
+    '/pages/FinanceCheques.php' => 'Cheques',
+    '/pages/FinanceBankImport.php' => 'Bank import',
+    '/pages/FinanceInventory.php' => 'Inventory',
+    '/pages/FinanceAssets.php' => 'Fixed assets',
+    '/pages/FinanceAssetView.php' => 'Asset detail',
+    '/pages/FinanceAssetDepreciation.php' => 'Asset depreciation',
+    '/pages/FinanceAssetRevaluation.php' => 'Asset revaluation',
+    '/pages/FinanceSuppliers.php' => 'Suppliers',
+    '/pages/FinancePurchaseOrders.php' => 'Purchase orders',
+    '/pages/FinancePoView.php' => 'Purchase order',
+    '/pages/FinanceGit.php' => 'Goods in transit',
+    '/pages/FinanceGrn.php' => 'Goods received notes',
+    '/pages/FinanceSupplierInvoices.php' => 'Supplier invoices',
+    '/pages/FinanceThreeWayMatch.php' => 'Three-way match',
+    '/pages/FinanceEdiImport.php' => 'EDI import',
+    '/pages/ScoutShop.php' => 'Scout Shop',
+    '/pages/ShopCashiers.php' => 'Shop cashiers',
+    '/pages/ShopCashier.php' => 'Shop POS',
+    '/pages/ShopOrders.php' => 'Shop orders',
+    '/pages/ShopDeliveries.php' => 'Shop deliveries',
+    '/pages/ShopAccounts.php' => 'Shop accounts',
+    '/pages/ShopPosSession.php' => 'POS drawer',
+    '/pages/ShopReports.php' => 'Shop reports',
+    '/pages/ShopReportDaily.php' => 'Daily shop report',
+    '/pages/ShopReportPl.php' => 'Shop P&L',
+    '/pages/ShopReportStock.php' => 'Shop stock report',
+    '/pages/ShopAudit.php' => 'Shop audit',
+    '/pages/ShopReportLogs.php' => 'Shop logs',
+    '/pages/ShopBillView.php' => 'Shop bill',
+    '/pages/ShopBillPrint.php' => 'Print shop bill',
     '/pages/InvoiceView.php' => 'Invoice',
     '/pages/PaymentVoucherView.php' => 'Payment voucher',
     '/pages/MyProfile.php' => 'My profile',
@@ -111,7 +144,54 @@ $isFinanceRoute = str_starts_with($path, '/pages/Finance')
     || str_starts_with($path, '/pages/Census')
     || str_starts_with($path, '/pages/Invoice')
     || str_starts_with($path, '/pages/CreditNote')
-    || str_starts_with($path, '/pages/PaymentVoucher');
+    || str_starts_with($path, '/pages/PaymentVoucher')
+    || str_starts_with($path, '/pages/Shop')
+    || $path === '/pages/ScoutShop.php';
+$isFinancePrintMode = isset($_GET['print']);
+// Pages that render <header class="finance-hero"> own Hero → FinanceNav order themselves.
+$financeHeroOwnNavPages = [
+    '/pages/Finance.php',
+    '/pages/FinanceCashBank.php',
+    '/pages/FinanceCoa.php',
+    '/pages/FinanceJournal.php',
+    '/pages/FinanceTrialBalance.php',
+    '/pages/FinanceCheques.php',
+    '/pages/FinanceBankImport.php',
+    '/pages/FinanceInventory.php',
+    '/pages/FinanceAssets.php',
+    '/pages/FinanceAssetView.php',
+    '/pages/FinanceAssetDepreciation.php',
+    '/pages/FinanceAssetRevaluation.php',
+    '/pages/FinanceSuppliers.php',
+    '/pages/FinancePurchaseOrders.php',
+    '/pages/FinancePoView.php',
+    '/pages/FinanceGit.php',
+    '/pages/FinanceGrn.php',
+    '/pages/FinanceSupplierInvoices.php',
+    '/pages/FinanceThreeWayMatch.php',
+    '/pages/FinanceEdiImport.php',
+    '/pages/FinanceIntegrity.php',
+    '/pages/FinanceBankAccount.php',
+    '/pages/FinanceSettings.php',
+    '/pages/ScoutShop.php',
+    '/pages/ShopCashiers.php',
+    '/pages/ShopCashier.php',
+    '/pages/ShopOrders.php',
+    '/pages/ShopDeliveries.php',
+    '/pages/ShopAccounts.php',
+    '/pages/ShopPosSession.php',
+    '/pages/ShopReports.php',
+    '/pages/ShopReportDaily.php',
+    '/pages/ShopReportPl.php',
+    '/pages/ShopReportStock.php',
+    '/pages/ShopAudit.php',
+    '/pages/ShopReportLogs.php',
+    '/pages/ShopBillView.php',
+    '/pages/ShopBillPrint.php',
+];
+$injectFinanceHubChrome = $isFinanceRoute
+    && !$isFinancePrintMode
+    && !in_array($path, $financeHeroOwnNavPages, true);
 
 /** Lightweight notifications for mast (youth data only) */
 $mastNotices = [];
@@ -182,38 +262,38 @@ $noticeCount = count($mastNotices);
             ?>
             <div class="sidebar-label">Overview</div>
             <?php if ($canDashboard): ?>
-            <a class="<?php echo $active('/') ? 'is-active' : ''; ?>" href="/"><?php echo $navIco('dashboard'); ?> Dashboard</a>
+            <a class="<?php echo $active('/') ? 'is-active' : ''; ?>" href="/" title="Dashboard"><?php echo $navIco('dashboard'); ?> Dashboard</a>
             <?php endif; ?>
             <?php if ($canViewScouts): ?>
-            <a class="<?php echo $active('/pages/Scout.php') || $active('/pages/UpdateScout.php') || $active('/pages/IssuePin.php') || $active('/pages/BulkRegisterScouts.php') ? 'is-active' : ''; ?>" href="/pages/Scout.php"><?php echo $navIco('scouts'); ?> Scout records</a>
+            <a class="<?php echo $active('/pages/Scout.php') || $active('/pages/UpdateScout.php') || $active('/pages/IssuePin.php') || $active('/pages/BulkRegisterScouts.php') ? 'is-active' : ''; ?>" href="/pages/Scout.php" title="Scout records"><?php echo $navIco('scouts'); ?> Scout records</a>
             <?php endif; ?>
             <?php if ($canWrite): ?>
                 <div class="sidebar-label">Membership</div>
-                <a class="<?php echo $active('/pages/CreateScout.php') || $active('/pages/BulkRegisterScouts.php') ? 'is-active' : ''; ?>" href="/pages/CreateScout.php"><?php echo $navIco('register'); ?> Register scout</a>
+                <a class="<?php echo $active('/pages/CreateScout.php') || $active('/pages/BulkRegisterScouts.php') ? 'is-active' : ''; ?>" href="/pages/CreateScout.php" title="Register scout"><?php echo $navIco('register'); ?> Register scout</a>
             <?php endif; ?>
             <?php if ($canCatalogue || $canEditProgress || $canExaminers || $canEventsManage || (!$canWrite && $canMarkAttendance)): ?>
                 <div class="sidebar-label">Programme</div>
                 <?php if ($canCatalogue): ?>
-                <a class="<?php echo $active('/pages/Awards.php') ? 'is-active' : ''; ?>" href="/pages/Awards.php"><?php echo $navIco('award'); ?> Award catalogue</a>
-                <a class="<?php echo $active('/pages/Proficiencies.php') ? 'is-active' : ''; ?>" href="/pages/Proficiencies.php"><?php echo $navIco('badge'); ?> Proficiencies</a>
+                <a class="<?php echo $active('/pages/Awards.php') ? 'is-active' : ''; ?>" href="/pages/Awards.php" title="Award catalogue"><?php echo $navIco('award'); ?> Award catalogue</a>
+                <a class="<?php echo $active('/pages/Proficiencies.php') ? 'is-active' : ''; ?>" href="/pages/Proficiencies.php" title="Proficiencies"><?php echo $navIco('badge'); ?> Proficiencies</a>
                 <?php endif; ?>
                 <?php if ($canEditProgress): ?>
-                <a class="<?php echo $active('/pages/AssignAward.php') || $active('/pages/AssignProficiency.php') || $active('/pages/EditProgress.php') ? 'is-active' : ''; ?>" href="/pages/AssignAward.php"><?php echo $navIco('assign'); ?> Assign award / badge</a>
+                <a class="<?php echo $active('/pages/AssignAward.php') || $active('/pages/AssignProficiency.php') || $active('/pages/EditProgress.php') ? 'is-active' : ''; ?>" href="/pages/AssignAward.php" title="Assign award / badge"><?php echo $navIco('assign'); ?> Assign award / badge</a>
                 <?php endif; ?>
                 <?php if ($canExaminers): ?>
-                <a class="<?php echo $active('/pages/BadgeExaminers.php') ? 'is-active' : ''; ?>" href="/pages/BadgeExaminers.php"><?php echo $navIco('examiner'); ?> Badge examiners</a>
+                <a class="<?php echo $active('/pages/BadgeExaminers.php') ? 'is-active' : ''; ?>" href="/pages/BadgeExaminers.php" title="Badge examiners"><?php echo $navIco('examiner'); ?> Badge examiners</a>
                 <?php endif; ?>
                 <?php if ($canEventsManage || $canMarkAttendance): ?>
-                <a class="<?php echo $active('/pages/Events.php') || $active('/pages/EventAttendance.php') ? 'is-active' : ''; ?>" href="/pages/Events.php"><?php echo $navIco('events'); ?> <?php echo $canEventsManage ? 'Events' : 'Event attendance'; ?></a>
+                <a class="<?php echo $active('/pages/Events.php') || $active('/pages/EventAttendance.php') ? 'is-active' : ''; ?>" href="/pages/Events.php" title="<?php echo $canEventsManage ? 'Events' : 'Event attendance'; ?>"><?php echo $navIco('events'); ?> <?php echo $canEventsManage ? 'Events' : 'Event attendance'; ?></a>
                 <?php endif; ?>
             <?php endif; ?>
             <?php if ($canProgressLog): ?>
                 <div class="sidebar-label">Audit</div>
-                <a class="<?php echo $active('/pages/ProgressLog.php') ? 'is-active' : ''; ?>" href="/pages/ProgressLog.php"><?php echo $navIco('report'); ?> Progress log</a>
+                <a class="<?php echo $active('/pages/ProgressLog.php') ? 'is-active' : ''; ?>" href="/pages/ProgressLog.php" title="Progress log"><?php echo $navIco('report'); ?> Progress log</a>
             <?php endif; ?>
             <?php if ($canViewScouts): ?>
             <div class="sidebar-label">Reports</div>
-            <a class="<?php echo $active('/pages/ScoutReport.php') ? 'is-active' : ''; ?>" href="/pages/ScoutReport.php"><?php echo $navIco('report'); ?> Scout report</a>
+            <a class="<?php echo $active('/pages/ScoutReport.php') ? 'is-active' : ''; ?>" href="/pages/ScoutReport.php" title="Scout report"><?php echo $navIco('report'); ?> Scout report</a>
             <?php endif; ?>
             <?php
             $showFinance = false;
@@ -230,26 +310,26 @@ $noticeCount = count($mastNotices);
             ?>
             <?php if ($showFinance): ?>
                 <div class="sidebar-label">Finance Hub</div>
-                <a class="<?php echo $active('/pages/Finance.php') || str_starts_with($path, '/pages/Finance') || str_starts_with($path, '/pages/Census') || str_starts_with($path, '/pages/Invoice') || str_starts_with($path, '/pages/CreditNote') || str_starts_with($path, '/pages/Payment') ? 'is-active' : ''; ?>" href="/pages/Finance.php"><?php echo $navIco('finance'); ?> Finance Hub</a>
+                <a class="<?php echo $active('/pages/Finance.php') || str_starts_with($path, '/pages/Finance') || str_starts_with($path, '/pages/Census') || str_starts_with($path, '/pages/Invoice') || str_starts_with($path, '/pages/CreditNote') || str_starts_with($path, '/pages/Payment') || str_starts_with($path, '/pages/Shop') || $path === '/pages/ScoutShop.php' ? 'is-active' : ''; ?>" href="/pages/Finance.php" title="Finance Hub"><?php echo $navIco('finance'); ?> Finance Hub</a>
                 <?php if (!role_is_admin($role)): ?>
-                    <a class="<?php echo $active('/pages/CensusUnpaid.php') ? 'is-active' : ''; ?>" href="/pages/CensusUnpaid.php"><?php echo $navIco('scouts'); ?> Census unpaid</a>
+                    <a class="<?php echo $active('/pages/CensusUnpaid.php') ? 'is-active' : ''; ?>" href="/pages/CensusUnpaid.php" title="Census unpaid"><?php echo $navIco('scouts'); ?> Census unpaid</a>
                 <?php endif; ?>
             <?php endif; ?>
             <?php if ($isPortalAdmin): ?>
                 <div class="sidebar-label">Administration</div>
-                <a class="<?php echo $active('/pages/StaffAccess.php') ? 'is-active' : ''; ?>" href="/pages/StaffAccess.php"><?php echo $navIco('examiner'); ?> Staff access</a>
-                <a class="<?php echo $active('/pages/Integrity.php') ? 'is-active' : ''; ?>" href="/pages/Integrity.php"><?php echo $navIco('integrity'); ?> System integrity</a>
+                <a class="<?php echo $active('/pages/StaffAccess.php') ? 'is-active' : ''; ?>" href="/pages/StaffAccess.php" title="Staff access"><?php echo $navIco('examiner'); ?> Staff access</a>
+                <a class="<?php echo $active('/pages/Integrity.php') ? 'is-active' : ''; ?>" href="/pages/Integrity.php" title="System integrity"><?php echo $navIco('integrity'); ?> System integrity</a>
             <?php endif; ?>
             <?php if ($isPortalAdmin || ($accessLevel === 'district' && $canDashboard)): ?>
             <div class="sidebar-label">District</div>
-            <a href="<?php echo htmlspecialchars(rtrim(WDB_LEADERS_URL, '/') . '/sign-in', ENT_QUOTES, 'UTF-8'); ?>" target="_blank" rel="noopener"><?php echo $navIco('external'); ?> Leaders &amp; warrants</a>
+            <a href="<?php echo htmlspecialchars(rtrim(WDB_LEADERS_URL, '/') . '/sign-in', ENT_QUOTES, 'UTF-8'); ?>" target="_blank" rel="noopener" title="Leaders &amp; warrants"><?php echo $navIco('external'); ?> Leaders &amp; warrants</a>
             <?php endif; ?>
         </nav>
     </aside>
 
     <header class="mast">
         <div class="mast-left">
-            <button type="button" class="nav-toggle" data-nav-toggle aria-label="Open navigation"><?php echo ks_nav_icon('menu'); ?></button>
+            <button type="button" class="nav-toggle" data-nav-toggle aria-label="Collapse sidebar" title="Collapse sidebar" aria-expanded="true"><?php echo ks_nav_icon('panel-left-close'); ?></button>
             <div class="mast-title-block">
                 <span class="mast-kicker"><?php echo htmlspecialchars(brand_org_name(), ENT_QUOTES, 'UTF-8'); ?></span>
                 <strong class="mast-page"><?php echo htmlspecialchars($mastPageTitle, ENT_QUOTES, 'UTF-8'); ?></strong>
@@ -304,37 +384,10 @@ $noticeCount = count($mastNotices);
 
     <main class="content">
         <div class="page-wrap">
-        <?php if (!empty($isFinanceRoute) && $path !== '/pages/Finance.php' && $path !== '/pages/FinanceCashBank.php' && !isset($_GET['print'])): ?>
-            <?php
-            $fhFy = (isset($conn) && $conn instanceof mysqli && function_exists('finance_fy_label_for_date')) ? finance_fy_label_for_date($conn, date('Y-m-d')) : date('Y');
-            $fhYear = (isset($conn) && $conn instanceof mysqli && function_exists('census_current_year')) ? census_current_year($conn) : (int) date('Y');
-            $fhOpen = (isset($conn) && $conn instanceof mysqli && function_exists('census_collection_status')) ? (census_collection_status($conn, $fhYear) === 'open') : true;
-            ?>
-            <div class="container mt-4 mb-0 finance-hub no-print">
-                <header class="finance-hero">
-                    <div class="finance-hero-copy">
-                        <p class="finance-eyebrow">District treasury</p>
-                        <h1><?php echo ks_icon('wallet', 'ks-icon', 26); ?> <?php echo htmlspecialchars($mastPageTitle, ENT_QUOTES, 'UTF-8'); ?></h1>
-                    </div>
-                    <div class="finance-hero-meta">
-                        <div>
-                            <span class="finance-meta-label">Financial year</span>
-                            <strong><?php echo htmlspecialchars($fhFy, ENT_QUOTES, 'UTF-8'); ?></strong>
-                        </div>
-                        <div>
-                            <span class="finance-meta-label">Census year</span>
-                            <strong><?php echo (int) $fhYear; ?></strong>
-                        </div>
-                        <div>
-                            <span class="finance-meta-label">Collection</span>
-                            <strong class="finance-pill <?php echo $fhOpen ? 'is-open' : 'is-done'; ?>">
-                                <?php echo $fhOpen ? 'Open' : 'Finished'; ?>
-                            </strong>
-                        </div>
-                    </div>
-                </header>
-                <?php include __DIR__ . '/FinanceNav.php'; ?>
-            </div>
+        <?php if (!empty($injectFinanceHubChrome)): ?>
+        <div class="container mt-4 mb-0 finance-hub-chrome no-print">
+          <?php include __DIR__ . '/FinanceNav.php'; ?>
+        </div>
         <?php endif; ?>
 <?php elseif (($_SESSION['auth_type'] ?? '') === 'scout'): ?>
 <div class="shell is-scout-shell">
@@ -382,4 +435,4 @@ $noticeCount = count($mastNotices);
     </a>
 </header>
 <?php endif; ?>
-<?php unset($role, $isStaff, $canWrite, $canCatalogue, $canExaminers, $canEventsManage, $accessLevel, $canEditProgress, $canMarkAttendance, $canProgressLog, $canDashboard, $canViewScouts, $isPortalAdmin, $accessShort, $path, $active, $userLabel, $userInitial, $staffPhotoUrl, $pageTitles, $mastPageTitle, $mastNotices, $noticeCount); ?>
+<?php unset($role, $isStaff, $canWrite, $canCatalogue, $canExaminers, $canEventsManage, $accessLevel, $canEditProgress, $canMarkAttendance, $canProgressLog, $canDashboard, $canViewScouts, $isPortalAdmin, $accessShort, $path, $active, $userLabel, $userInitial, $staffPhotoUrl, $pageTitles, $mastPageTitle, $mastNotices, $noticeCount, $isFinanceRoute, $isFinancePrintMode, $financeHeroOwnNavPages, $injectFinanceHubChrome); ?>

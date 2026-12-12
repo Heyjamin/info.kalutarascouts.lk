@@ -79,8 +79,11 @@ function ensure_finance_schema(mysqli $conn): void
         "CREATE TABLE IF NOT EXISTS `finance_fy` (
           `fy_label` VARCHAR(20) NOT NULL, `start_date` DATE NOT NULL, `end_date` DATE NOT NULL,
           `opening_cash` DECIMAL(14,2) NOT NULL DEFAULT 0, `opening_bank` DECIMAL(14,2) NOT NULL DEFAULT 0,
-          `opening_due_to_nhq` DECIMAL(14,2) NOT NULL DEFAULT 0, `closing_cash` DECIMAL(14,2) NULL,
+          `opening_due_to_nhq` DECIMAL(14,2) NOT NULL DEFAULT 0,
+          `opening_due_to_creditors` DECIMAL(14,2) NOT NULL DEFAULT 0,
+          `closing_cash` DECIMAL(14,2) NULL,
           `closing_bank` DECIMAL(14,2) NULL, `closing_due_to_nhq` DECIMAL(14,2) NULL,
+          `closing_due_to_creditors` DECIMAL(14,2) NULL,
           `status` ENUM('open','closed') NOT NULL DEFAULT 'open', `closed_by` VARCHAR(80) NULL,
           `closed_at` DATETIME NULL, PRIMARY KEY (`fy_label`)
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci",
@@ -267,6 +270,15 @@ function ensure_finance_schema(mysqli $conn): void
         ['finance_credit_note', 'purpose', "VARCHAR(255) NOT NULL DEFAULT '' AFTER `creditor_bank_details`"],
         ['finance_credit_note', 'notes', 'VARCHAR(255) NULL AFTER `purpose`'],
         ['finance_credit_note', 'amount_outstanding', 'DECIMAL(12,2) NOT NULL DEFAULT 0 AFTER `amount`'],
+        ['finance_fy', 'opening_due_to_creditors', 'DECIMAL(14,2) NOT NULL DEFAULT 0 AFTER `opening_due_to_nhq`'],
+        ['finance_fy', 'closing_due_to_creditors', 'DECIMAL(14,2) NULL DEFAULT NULL AFTER `closing_due_to_nhq`'],
+        ['finance_staff_capability', 'procurement', 'TINYINT(1) NOT NULL DEFAULT 0 AFTER `reconciler`'],
+        ['finance_staff_capability', 'shop_cashier', 'TINYINT(1) NOT NULL DEFAULT 0 AFTER `procurement`'],
+        ['finance_staff_capability', 'shop_supervisor', 'TINYINT(1) NOT NULL DEFAULT 0 AFTER `shop_cashier`'],
+        ['finance_withdrawal', 'pay_method', "ENUM('cash','bank_transfer','cheque') NOT NULL DEFAULT 'cash' AFTER `pay_from`"],
+        ['finance_withdrawal', 'cheque_id', 'INT UNSIGNED NULL DEFAULT NULL AFTER `pay_method`'],
+        ['finance_payment_voucher', 'pay_method', "ENUM('cash','bank_transfer','cheque') NOT NULL DEFAULT 'cash' AFTER `amount_words`"],
+        ['finance_payment_voucher', 'cheque_id', 'INT UNSIGNED NULL DEFAULT NULL AFTER `pay_method`'],
     ] as [$table, $column, $definition]) {
         if (!column_exists($conn, $table, $column)) {
             if ($conn->query('ALTER TABLE `' . $table . '` ADD COLUMN `' . $column . '` ' . $definition)) {
@@ -793,18 +805,40 @@ function finance_is_district_official_user(mysqli $conn, ?mysqli $conn_wdb, int 
 function finance_capability(mysqli $conn, int $userId = 0): array
 {
     ensure_finance_schema($conn);
-    $caps = ['collector' => false, 'authorizer' => false, 'dc_approver' => false, 'reconciler' => false, 'is_admin' => false];
+    $caps = [
+        'collector' => false,
+        'authorizer' => false,
+        'dc_approver' => false,
+        'reconciler' => false,
+        'procurement' => false,
+        'shop_cashier' => false,
+        'shop_supervisor' => false,
+        'is_admin' => false,
+    ];
     // Checking another user's caps (e.g. officer tools) skips the signed-in district gate.
     $checkingSelf = $userId <= 0 || $userId === finance_wdb_user_id();
     if ($checkingSelf && !finance_is_district_staff()) {
         return $caps;
     }
     if (function_exists('role_is_admin') && role_is_admin(app_role()) && $checkingSelf) {
-        return ['collector' => true, 'authorizer' => true, 'dc_approver' => true, 'reconciler' => true, 'is_admin' => true];
+        return [
+            'collector' => true,
+            'authorizer' => true,
+            'dc_approver' => true,
+            'reconciler' => true,
+            'procurement' => true,
+            'shop_cashier' => true,
+            'shop_supervisor' => true,
+            'is_admin' => true,
+        ];
     }
     $uid = $userId > 0 ? $userId : finance_wdb_user_id();
     if ($uid > 0 && table_exists($conn, 'finance_staff_capability')) {
-        $stmt = $conn->prepare('SELECT collector, authorizer, dc_approver, reconciler FROM finance_staff_capability WHERE wdb_user_id = ? LIMIT 1');
+        $cols = 'collector, authorizer, dc_approver, reconciler';
+        if (column_exists($conn, 'finance_staff_capability', 'procurement')) {
+            $cols .= ', procurement, shop_cashier, shop_supervisor';
+        }
+        $stmt = $conn->prepare("SELECT {$cols} FROM finance_staff_capability WHERE wdb_user_id = ? LIMIT 1");
         if ($stmt) {
             $stmt->bind_param('i', $uid);
             $stmt->execute();
@@ -814,11 +848,100 @@ function finance_capability(mysqli $conn, int $userId = 0): array
                 $caps['authorizer'] = (int) $row['authorizer'] === 1;
                 $caps['dc_approver'] = (int) $row['dc_approver'] === 1;
                 $caps['reconciler'] = (int) $row['reconciler'] === 1;
+                $caps['procurement'] = (int) ($row['procurement'] ?? 0) === 1;
+                $caps['shop_cashier'] = (int) ($row['shop_cashier'] ?? 0) === 1;
+                $caps['shop_supervisor'] = (int) ($row['shop_supervisor'] ?? 0) === 1;
             }
             $stmt->close();
         }
     }
     return $caps;
+}
+
+/** True when the user may use any procurement / stock facility. */
+function finance_can_procurement(mysqli $conn): bool
+{
+    return finance_can_suppliers($conn)
+        || finance_can_po($conn)
+        || finance_can_grn($conn)
+        || finance_can_stock($conn);
+}
+
+function finance_can_facility_op(mysqli $conn, string $op): bool
+{
+    if (!finance_is_district_staff()) {
+        return false;
+    }
+    if (function_exists('role_is_admin') && role_is_admin(app_role())) {
+        return true;
+    }
+    if (function_exists('access_has_district_op') && access_has_district_op($op)) {
+        return true;
+    }
+    $ops = function_exists('district_ops_current') ? district_ops_current() : [];
+    $hasGranular = !empty($ops['finance_suppliers'])
+        || !empty($ops['finance_po'])
+        || !empty($ops['finance_grn'])
+        || !empty($ops['finance_stock']);
+    // Legacy combined grant only when no split facility ticks exist yet.
+    if (!$hasGranular) {
+        if (function_exists('access_has_district_op') && access_has_district_op('finance_procurement')) {
+            return true;
+        }
+        $c = finance_capability($conn);
+        if (!empty($c['is_admin']) || !empty($c['procurement'])) {
+            return true;
+        }
+    }
+    return false;
+}
+
+function finance_can_suppliers(mysqli $conn): bool
+{
+    return finance_can_facility_op($conn, 'finance_suppliers');
+}
+
+function finance_can_po(mysqli $conn): bool
+{
+    return finance_can_facility_op($conn, 'finance_po');
+}
+
+function finance_can_grn(mysqli $conn): bool
+{
+    return finance_can_facility_op($conn, 'finance_grn');
+}
+
+function finance_can_stock(mysqli $conn): bool
+{
+    // Stock is a separate Staff Access facility — not implied by Collect (FR-57a).
+    return finance_can_facility_op($conn, 'finance_stock');
+}
+
+function finance_can_shop_cashier(mysqli $conn): bool
+{
+    if (!finance_is_district_staff()) {
+        return false;
+    }
+    if (function_exists('access_has_district_op') && (
+        access_has_district_op('finance_shop_cashier')
+        || access_has_district_op('finance_shop_supervisor')
+    )) {
+        return true;
+    }
+    $c = finance_capability($conn);
+    return !empty($c['shop_cashier']) || !empty($c['shop_supervisor']) || !empty($c['is_admin']);
+}
+
+function finance_can_shop_supervisor(mysqli $conn): bool
+{
+    if (!finance_is_district_staff()) {
+        return false;
+    }
+    if (function_exists('access_has_district_op') && access_has_district_op('finance_shop_supervisor')) {
+        return true;
+    }
+    $c = finance_capability($conn);
+    return !empty($c['shop_supervisor']) || !empty($c['is_admin']);
 }
 
 function finance_can_collect(mysqli $conn): bool
@@ -880,11 +1003,25 @@ function finance_can_view(mysqli $conn): bool
         || access_has_district_op('finance_authorize')
         || access_has_district_op('finance_dc')
         || access_has_district_op('finance_reconcile')
+        || access_has_district_op('finance_suppliers')
+        || access_has_district_op('finance_po')
+        || access_has_district_op('finance_grn')
+        || access_has_district_op('finance_stock')
+        || access_has_district_op('finance_procurement')
+        || access_has_district_op('finance_shop_cashier')
+        || access_has_district_op('finance_shop_supervisor')
     )) {
         return true;
     }
     $c = finance_capability($conn);
-    return !empty($c['collector']) || !empty($c['authorizer']) || !empty($c['dc_approver']) || !empty($c['reconciler']) || !empty($c['is_admin']);
+    return !empty($c['collector'])
+        || !empty($c['authorizer'])
+        || !empty($c['dc_approver'])
+        || !empty($c['reconciler'])
+        || !empty($c['procurement'])
+        || !empty($c['shop_cashier'])
+        || !empty($c['shop_supervisor'])
+        || !empty($c['is_admin']);
 }
 
 /**
@@ -895,12 +1032,8 @@ function finance_ensure_collector_capability(mysqli $conn, int $userId, string $
     if ($userId <= 0) {
         return false;
     }
-    $existing = finance_capability($conn, $userId);
     return finance_save_capability($conn, $userId, [
         'collector' => true,
-        'authorizer' => !empty($existing['authorizer']),
-        'dc_approver' => !empty($existing['dc_approver']),
-        'reconciler' => !empty($existing['reconciler']),
     ], $by);
 }
 
@@ -976,7 +1109,7 @@ function finance_ensure_fy(mysqli $conn, string $fyLabel): void
 function finance_fy_get(mysqli $conn, string $fyLabel): ?array
 {
     ensure_finance_schema($conn);
-    $stmt = $conn->prepare('SELECT fy_label, start_date, end_date, opening_cash, opening_bank, opening_due_to_nhq, status FROM finance_fy WHERE fy_label = ? LIMIT 1');
+    $stmt = $conn->prepare('SELECT fy_label, start_date, end_date, opening_cash, opening_bank, opening_due_to_nhq, opening_due_to_creditors, status FROM finance_fy WHERE fy_label = ? LIMIT 1');
     if (!$stmt) {
         return null;
     }
@@ -985,6 +1118,9 @@ function finance_fy_get(mysqli $conn, string $fyLabel): ?array
     $res = $stmt->get_result();
     $row = $res ? $res->fetch_assoc() : null;
     $stmt->close();
+    if ($row && !isset($row['opening_due_to_creditors'])) {
+        $row['opening_due_to_creditors'] = 0;
+    }
     return $row ?: null;
 }
 
@@ -1003,7 +1139,8 @@ function finance_set_opening_balances(
     string $fyLabel,
     float $openingCash,
     float $openingBank,
-    float $openingDueToNhq
+    float $openingDueToNhq,
+    float $openingDueToCreditors = 0.0
 ): bool {
     ensure_finance_schema($conn);
     $fyLabel = trim($fyLabel);
@@ -1013,14 +1150,15 @@ function finance_set_opening_balances(
     $openingCash = round(max(0.0, $openingCash), 2);
     $openingBank = round(max(0.0, $openingBank), 2);
     $openingDueToNhq = round(max(0.0, $openingDueToNhq), 2);
+    $openingDueToCreditors = round(max(0.0, $openingDueToCreditors), 2);
 
     finance_ensure_fy($conn, $fyLabel);
     // Store openings and ensure this FY is open (UPDATE by label only — do not require prior open status).
-    $u = $conn->prepare('UPDATE finance_fy SET opening_cash=?, opening_bank=?, opening_due_to_nhq=?, status=\'open\', closed_by=NULL, closed_at=NULL WHERE fy_label=?');
+    $u = $conn->prepare('UPDATE finance_fy SET opening_cash=?, opening_bank=?, opening_due_to_nhq=?, opening_due_to_creditors=?, status=\'open\', closed_by=NULL, closed_at=NULL WHERE fy_label=?');
     if (!$u) {
         return false;
     }
-    $u->bind_param('ddds', $openingCash, $openingBank, $openingDueToNhq, $fyLabel);
+    $u->bind_param('dddds', $openingCash, $openingBank, $openingDueToNhq, $openingDueToCreditors, $fyLabel);
     $ok = $u->execute() && $u->affected_rows >= 0;
     $u->close();
     if (!$ok) {
@@ -1035,6 +1173,7 @@ function finance_set_opening_balances(
     finance_sync_opening_ledger($conn, 'cash_on_hand', $openingCash, $ledgerFy, $entryDate, 'Opening cash FY ' . $fyLabel);
     finance_sync_opening_ledger($conn, 'bank', $openingBank, $ledgerFy, $entryDate, 'Opening bank FY ' . $fyLabel);
     finance_sync_opening_ledger($conn, 'due_to_nhq', $openingDueToNhq, $ledgerFy, $entryDate, 'Opening Due to NHQ FY ' . $fyLabel);
+    finance_sync_opening_ledger($conn, 'due_to_creditors', $openingDueToCreditors, $ledgerFy, $entryDate, 'Opening Due to creditors FY ' . $fyLabel);
     return true;
 }
 
@@ -1221,6 +1360,19 @@ function finance_ledger_post(
         $upd->execute();
         $upd->close();
     }
+    if (function_exists('finance_coa_bridge_ops_entry')) {
+        finance_coa_bridge_ops_entry(
+            $conn,
+            $account,
+            $direction,
+            $amount,
+            $entryType,
+            $description,
+            $entryDate,
+            $refTypeVal,
+            $refIdVal
+        );
+    }
     return $id;
 }
 
@@ -1240,8 +1392,14 @@ function finance_deposit_to_bank(mysqli $conn, float $amount, string $date, stri
         return ['ok' => false, 'error' => 'Enter the purpose of this bank deposit.'];
     }
     $conn->begin_transaction();
+    if (function_exists('finance_coa_bridge_suppress')) {
+        finance_coa_bridge_suppress();
+    }
     $cashId = finance_ledger_post($conn, 'cash_on_hand', 'out', $amount, 'bank_deposit', $description, $date, 'bank_transfer', null);
     $bankId = finance_ledger_post($conn, 'bank', 'in', $amount, 'bank_deposit', $description, $date, 'bank_transfer', null);
+    if (function_exists('finance_coa_bridge_resume')) {
+        finance_coa_bridge_resume();
+    }
     if ($cashId <= 0 || $bankId <= 0) {
         $conn->rollback();
         return ['ok' => false, 'error' => 'Could not post the deposit.'];
@@ -1263,6 +1421,9 @@ function finance_deposit_to_bank(mysqli $conn, float $amount, string $date, stri
     $stmt->close();
     $conn->query('UPDATE finance_ledger_entry SET ref_id = ' . (int) $tid . ' WHERE id IN (' . (int) $cashId . ',' . (int) $bankId . ')');
     $conn->commit();
+    if (function_exists('finance_coa_bridge_pair')) {
+        finance_coa_bridge_pair($conn, $date, '1110', '1010', $amount, $description, 'bridge', 'bank_transfer', $tid);
+    }
     finance_audit($conn, 'bank.deposit', 'bank_transfer', $tid, ['amount' => $amount, 'description' => $description]);
     return ['ok' => true, 'id' => $tid];
 }
@@ -1291,8 +1452,14 @@ function finance_draw_cash_from_bank(mysqli $conn, float $amount, string $date, 
         return ['ok' => false, 'error' => 'This would use bank funds reserved as Due to NHQ. Unrestricted headroom is ' . finance_lkr($headroom) . '.'];
     }
     $conn->begin_transaction();
+    if (function_exists('finance_coa_bridge_suppress')) {
+        finance_coa_bridge_suppress();
+    }
     $bankId = finance_ledger_post($conn, 'bank', 'out', $amount, 'cash_draw', $description, $date, 'bank_transfer', null);
     $cashId = finance_ledger_post($conn, 'cash_on_hand', 'in', $amount, 'cash_draw', $description, $date, 'bank_transfer', null);
+    if (function_exists('finance_coa_bridge_resume')) {
+        finance_coa_bridge_resume();
+    }
     if ($cashId <= 0 || $bankId <= 0) {
         $conn->rollback();
         return ['ok' => false, 'error' => 'Could not post the cash draw.'];
@@ -1314,6 +1481,9 @@ function finance_draw_cash_from_bank(mysqli $conn, float $amount, string $date, 
     $stmt->close();
     $conn->query('UPDATE finance_ledger_entry SET ref_id = ' . (int) $tid . ' WHERE id IN (' . (int) $cashId . ',' . (int) $bankId . ')');
     $conn->commit();
+    if (function_exists('finance_coa_bridge_pair')) {
+        finance_coa_bridge_pair($conn, $date, '1010', '1110', $amount, $description, 'bridge', 'bank_transfer', $tid);
+    }
     finance_audit($conn, 'bank.cash_draw', 'bank_transfer', $tid, ['amount' => $amount, 'description' => $description]);
     return ['ok' => true, 'id' => $tid];
 }
@@ -2538,6 +2708,156 @@ function finance_invoice_lines(mysqli $conn, int $invoiceId): array
 }
 
 /**
+ * Void an issued invoice: reverse cash/NHQ ledger posts, remove linked census payment
+ * marks, keep the invoice number with status=void. Does not hard-delete the document.
+ */
+function finance_void_invoice(mysqli $conn, int $id, string $reason): array
+{
+    ensure_finance_schema($conn);
+    $inv = finance_invoice_get($conn, $id);
+    if (!$inv) {
+        return ['ok' => false, 'error' => 'Invoice not found.'];
+    }
+    if ((string) ($inv['status'] ?? '') === 'void') {
+        return ['ok' => false, 'error' => 'Invoice is already void.'];
+    }
+    if ((string) ($inv['status'] ?? '') !== 'issued') {
+        return ['ok' => false, 'error' => 'Only issued invoices can be voided.'];
+    }
+    $reason = trim($reason);
+    if ($reason === '') {
+        return ['ok' => false, 'error' => 'Enter a void reason.'];
+    }
+
+    $total = round((float) ($inv['total'] ?? 0), 2);
+    $lines = finance_invoice_lines($conn, $id);
+    $censusTotal = 0.0;
+    $scoutIds = [];
+    foreach ($lines as $ln) {
+        $lt = (string) ($ln['line_type'] ?? '');
+        if ($lt === 'census_scout' || $lt === 'census_leader') {
+            $censusTotal += round((float) ($ln['line_total'] ?? 0), 2);
+        }
+        if ($lt === 'census_scout' && (int) ($ln['sc_Id'] ?? 0) > 0) {
+            $scoutIds[] = (int) $ln['sc_Id'];
+        }
+    }
+    $censusTotal = round($censusTotal, 2);
+
+    if ($total > 0.009 && finance_account_balance($conn, 'cash_on_hand') + 0.005 < $total) {
+        return ['ok' => false, 'error' => 'Cannot void: cash on hand is less than the invoice total (funds may already be deposited or spent). Use admin correction if needed.'];
+    }
+    if ($censusTotal > 0.009 && finance_account_balance($conn, 'due_to_nhq') + 0.005 < $censusTotal) {
+        return ['ok' => false, 'error' => 'Cannot void: Due to NHQ is less than the census portion (funds may already be remitted). Use admin correction if needed.'];
+    }
+
+    $cashEntryId = 0;
+    $nhqEntryId = 0;
+    $ls = $conn->prepare("SELECT id, account_code FROM finance_ledger_entry WHERE ref_type='invoice' AND ref_id=? AND entry_type='invoice_receipt'");
+    if ($ls) {
+        $ls->bind_param('i', $id);
+        $ls->execute();
+        $lr = $ls->get_result();
+        while ($lr && ($le = $lr->fetch_assoc())) {
+            if ((string) $le['account_code'] === 'cash_on_hand') {
+                $cashEntryId = (int) $le['id'];
+            } elseif ((string) $le['account_code'] === 'due_to_nhq') {
+                $nhqEntryId = (int) $le['id'];
+            }
+        }
+        $ls->close();
+    }
+
+    $date = date('Y-m-d');
+    $by = finance_actor();
+    $invoiceNo = (string) $inv['invoice_no'];
+
+    $conn->begin_transaction();
+    try {
+        if ($total > 0.009) {
+            $cashRev = finance_ledger_post(
+                $conn,
+                'cash_on_hand',
+                'out',
+                $total,
+                'reversal',
+                'Void invoice ' . $invoiceNo,
+                $date,
+                'invoice',
+                $id,
+                $cashEntryId > 0 ? $cashEntryId : null
+            );
+            if ($cashRev <= 0) {
+                $conn->rollback();
+                return ['ok' => false, 'error' => 'Could not reverse cash receipt.'];
+            }
+        }
+        if ($censusTotal > 0.009) {
+            $nhqRev = finance_ledger_post(
+                $conn,
+                'due_to_nhq',
+                'out',
+                $censusTotal,
+                'reversal',
+                'Void census Due to NHQ ' . $invoiceNo,
+                $date,
+                'invoice',
+                $id,
+                $nhqEntryId > 0 ? $nhqEntryId : null
+            );
+            if ($nhqRev <= 0) {
+                $conn->rollback();
+                return ['ok' => false, 'error' => 'Could not reverse Due to NHQ.'];
+            }
+        }
+
+        $d1 = $conn->prepare('DELETE FROM scout_census_payment WHERE invoice_id=?');
+        if ($d1) {
+            $d1->bind_param('i', $id);
+            $d1->execute();
+            $d1->close();
+        }
+        $d2 = $conn->prepare('DELETE FROM leader_census_payment WHERE invoice_id=?');
+        if ($d2) {
+            $d2->bind_param('i', $id);
+            $d2->execute();
+            $d2->close();
+        }
+
+        $u = $conn->prepare("UPDATE finance_invoice SET status='void', void_reason=?, voided_by=?, voided_at=NOW() WHERE id=? AND status='issued'");
+        if (!$u) {
+            $conn->rollback();
+            return ['ok' => false, 'error' => 'Could not void invoice.'];
+        }
+        $u->bind_param('ssi', $reason, $by, $id);
+        $u->execute();
+        $ok = $u->affected_rows > 0;
+        $u->close();
+        if (!$ok) {
+            $conn->rollback();
+            return ['ok' => false, 'error' => 'Could not void invoice.'];
+        }
+
+        $conn->commit();
+        foreach (array_unique($scoutIds) as $scId) {
+            if (function_exists('census_sync_membership_year')) {
+                census_sync_membership_year($conn, $scId);
+            }
+        }
+        finance_audit($conn, 'invoice.void', 'invoice', $id, [
+            'invoice_no' => $invoiceNo,
+            'reason' => $reason,
+            'total' => $total,
+            'census_total' => $censusTotal,
+        ]);
+        return ['ok' => true];
+    } catch (Throwable $e) {
+        $conn->rollback();
+        return ['ok' => false, 'error' => 'Could not void invoice: ' . $e->getMessage()];
+    }
+}
+
+/**
  * Create invoice with lines. Each line: line_type, description, unit_amount, qty?, census_year?, sc_Id?, wdb_leader_id?, scout_reg?, leader_reg?, leader_name?, group_id?
  */
 function finance_create_invoice(mysqli $conn, array $header, array $lines, string $source = 'manual'): array
@@ -2693,16 +3013,42 @@ function finance_undeposited_info(mysqli $conn): array
 {
     $cash = finance_account_balance($conn, 'cash_on_hand');
     $oldest = null;
-    $res = @$conn->query("SELECT MIN(entry_date) d FROM finance_ledger_entry WHERE account_code='cash_on_hand' AND entry_type='invoice_receipt' AND direction='in'");
-    if ($res && ($row = $res->fetch_assoc())) {
-        $oldest = $row['d'];
-    }
-    if ($res) {
-        $res->free();
-    }
     $days = 0;
-    if ($oldest && $cash > 0.009) {
-        $days = (int) floor((time() - strtotime($oldest)) / 86400);
+    // FIFO age of net cash still on hand (not oldest receipt ever).
+    if ($cash > 0.009) {
+        $queue = [];
+        $res = @$conn->query(
+            "SELECT id, entry_date, direction, amount
+             FROM finance_ledger_entry
+             WHERE account_code='cash_on_hand'
+             ORDER BY entry_date ASC, id ASC"
+        );
+        while ($res && ($row = $res->fetch_assoc())) {
+            $amt = round((float) $row['amount'], 2);
+            if ($amt <= 0) {
+                continue;
+            }
+            if ((string) $row['direction'] === 'in') {
+                $queue[] = ['date' => (string) $row['entry_date'], 'amount' => $amt];
+                continue;
+            }
+            $need = $amt;
+            while ($need > 0.009 && $queue) {
+                $take = min($queue[0]['amount'], $need);
+                $queue[0]['amount'] = round($queue[0]['amount'] - $take, 2);
+                $need = round($need - $take, 2);
+                if ($queue[0]['amount'] <= 0.009) {
+                    array_shift($queue);
+                }
+            }
+        }
+        if ($res) {
+            $res->free();
+        }
+        if ($queue) {
+            $oldest = $queue[0]['date'];
+            $days = (int) floor((time() - strtotime($oldest)) / 86400);
+        }
     }
     $warn = (int) finance_setting($conn, 'finance_undeposited_warn_days', '3');
     return ['cash' => $cash, 'oldest' => $oldest, 'days' => $days, 'warn_days' => $warn, 'warning' => $cash > 0.009 && $days >= $warn];
@@ -2711,17 +3057,55 @@ function finance_undeposited_info(mysqli $conn): array
 function finance_save_capability(mysqli $conn, int $userId, array $flags, string $by): bool
 {
     ensure_finance_schema($conn);
-    $c = !empty($flags['collector']) ? 1 : 0;
-    $a = !empty($flags['authorizer']) ? 1 : 0;
-    $d = !empty($flags['dc_approver']) ? 1 : 0;
-    $r = !empty($flags['reconciler']) ? 1 : 0;
-    $stmt = $conn->prepare('INSERT INTO finance_staff_capability (wdb_user_id, collector, authorizer, dc_approver, reconciler, updated_by)
-        VALUES (?,?,?,?,?,?) ON DUPLICATE KEY UPDATE collector=VALUES(collector), authorizer=VALUES(authorizer),
-        dc_approver=VALUES(dc_approver), reconciler=VALUES(reconciler), updated_by=VALUES(updated_by)');
-    if (!$stmt) {
+    if ($userId <= 0) {
         return false;
     }
-    $stmt->bind_param('iiiiis', $userId, $c, $a, $d, $r, $by);
+    // Merge so partial updates (e.g. bank officers form) keep facility flags.
+    $existing = finance_capability($conn, $userId);
+    $pick = static function (array $flags, array $existing, string $key): int {
+        if (array_key_exists($key, $flags)) {
+            return !empty($flags[$key]) ? 1 : 0;
+        }
+        return !empty($existing[$key]) ? 1 : 0;
+    };
+    $c = $pick($flags, $existing, 'collector');
+    $a = $pick($flags, $existing, 'authorizer');
+    $d = $pick($flags, $existing, 'dc_approver');
+    $r = $pick($flags, $existing, 'reconciler');
+    $p = $pick($flags, $existing, 'procurement');
+    $sc = $pick($flags, $existing, 'shop_cashier');
+    $ss = $pick($flags, $existing, 'shop_supervisor');
+    if ($ss === 1) {
+        $sc = 1;
+    }
+    $hasFacilities = column_exists($conn, 'finance_staff_capability', 'procurement');
+    if ($hasFacilities) {
+        $stmt = $conn->prepare(
+            'INSERT INTO finance_staff_capability
+                (wdb_user_id, collector, authorizer, dc_approver, reconciler, procurement, shop_cashier, shop_supervisor, updated_by)
+             VALUES (?,?,?,?,?,?,?,?,?)
+             ON DUPLICATE KEY UPDATE
+                collector=VALUES(collector), authorizer=VALUES(authorizer),
+                dc_approver=VALUES(dc_approver), reconciler=VALUES(reconciler),
+                procurement=VALUES(procurement), shop_cashier=VALUES(shop_cashier),
+                shop_supervisor=VALUES(shop_supervisor), updated_by=VALUES(updated_by)'
+        );
+        if (!$stmt) {
+            return false;
+        }
+        $stmt->bind_param('iiiiiiiis', $userId, $c, $a, $d, $r, $p, $sc, $ss, $by);
+    } else {
+        $stmt = $conn->prepare(
+            'INSERT INTO finance_staff_capability (wdb_user_id, collector, authorizer, dc_approver, reconciler, updated_by)
+             VALUES (?,?,?,?,?,?)
+             ON DUPLICATE KEY UPDATE collector=VALUES(collector), authorizer=VALUES(authorizer),
+                dc_approver=VALUES(dc_approver), reconciler=VALUES(reconciler), updated_by=VALUES(updated_by)'
+        );
+        if (!$stmt) {
+            return false;
+        }
+        $stmt->bind_param('iiiiis', $userId, $c, $a, $d, $r, $by);
+    }
     $ok = $stmt->execute();
     $stmt->close();
     return $ok;

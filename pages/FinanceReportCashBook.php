@@ -195,36 +195,33 @@ if ($print) {
         <div class="ks-page-actions">
             <a class="btn btn-secondary" href="FinanceReportCashBook.php?<?php echo h($qs); ?>&amp;export=csv"><?php echo ks_icon('download', 'ks-icon', 16); ?> Export CSV</a>
             <a class="btn btn-primary" target="_blank" rel="noopener" href="FinanceReportCashBook.php?<?php echo h($qs); ?>&amp;print=1"><?php echo ks_icon('printer', 'ks-icon', 16); ?> Print / PDF</a>
-            <a class="btn btn-secondary" href="Finance.php">Finance hub</a>
         </div>
     </div>
 
-    <form method="get" class="ks-sheet fin-filter-bar mb-3">
-        <div class="row g-3 align-items-end">
-            <div class="col-md-3">
-                <label class="form-label" for="cb_from">From date</label>
-                <input type="date" class="form-control" id="cb_from" name="from" value="<?php echo h($from); ?>" required>
-            </div>
-            <div class="col-md-3">
-                <label class="form-label" for="cb_to">To date</label>
-                <input type="date" class="form-control" id="cb_to" name="to" value="<?php echo h($to); ?>" required>
-            </div>
-            <div class="col-md-2">
-                <label class="form-label" for="cb_fy">FY label</label>
-                <input type="text" class="form-control" id="cb_fy" name="fy" value="<?php echo h($fy); ?>">
-            </div>
-            <div class="col-md-4">
-                <button class="btn btn-primary" type="submit">Apply period</button>
-                <a class="btn btn-secondary" href="FinanceReportCashBook.php?fy=<?php echo rawurlencode($fy); ?>">Reset to FY</a>
-            </div>
+    <form method="get" class="ks-sheet ks-filterbar fin-filter-bar mb-3">
+        <div class="ks-filter-field">
+            <label class="form-label" for="cb_from">From date</label>
+            <input type="date" class="form-control" id="cb_from" name="from" value="<?php echo h($from); ?>" required>
+        </div>
+        <div class="ks-filter-field">
+            <label class="form-label" for="cb_to">To date</label>
+            <input type="date" class="form-control" id="cb_to" name="to" value="<?php echo h($to); ?>" required>
+        </div>
+        <div class="ks-filter-field">
+            <label class="form-label" for="cb_fy">FY label</label>
+            <input type="text" class="form-control" id="cb_fy" name="fy" value="<?php echo h($fy); ?>">
+        </div>
+        <div class="ks-filter-actions">
+            <button class="btn btn-primary" type="submit"><?php echo ks_icon('funnel', 'ks-icon', 16); ?> Apply period</button>
+            <a class="btn btn-secondary" href="FinanceReportCashBook.php?fy=<?php echo rawurlencode($fy); ?>"><?php echo ks_icon('rotate-ccw', 'ks-icon', 16); ?> Reset to FY</a>
         </div>
     </form>
 
-    <div class="row g-3 mb-3">
-        <div class="col-md-3"><div class="fin-kpi-card is-cash"><div class="fin-kpi-label">Opening Cash B/F</div><div class="fin-kpi-val finance-amount">LKR <?php echo h($fmtBal($cb['opening_cash'])); ?></div></div></div>
-        <div class="col-md-3"><div class="fin-kpi-card is-cash"><div class="fin-kpi-label">Closing Cash C/F</div><div class="fin-kpi-val finance-amount">LKR <?php echo h($fmtBal($cb['closing_cash'])); ?></div></div></div>
-        <div class="col-md-3"><div class="fin-kpi-card is-bank"><div class="fin-kpi-label">Opening Bank B/F</div><div class="fin-kpi-val finance-amount">LKR <?php echo h($fmtBal($cb['opening_bank'])); ?></div></div></div>
-        <div class="col-md-3"><div class="fin-kpi-card is-bank"><div class="fin-kpi-label">Closing Bank C/F</div><div class="fin-kpi-val finance-amount">LKR <?php echo h($fmtBal($cb['closing_bank'])); ?></div></div></div>
+    <div class="fin-kpi-grid mb-3">
+        <div class="fin-kpi-card is-cash"><div class="fin-kpi-label">Opening Cash B/F</div><div class="fin-kpi-val finance-amount">LKR <?php echo h($fmtBal($cb['opening_cash'])); ?></div></div>
+        <div class="fin-kpi-card is-cash"><div class="fin-kpi-label">Closing Cash C/F</div><div class="fin-kpi-val finance-amount">LKR <?php echo h($fmtBal($cb['closing_cash'])); ?></div></div>
+        <div class="fin-kpi-card is-bank"><div class="fin-kpi-label">Opening Bank B/F</div><div class="fin-kpi-val finance-amount">LKR <?php echo h($fmtBal($cb['opening_bank'])); ?></div></div>
+        <div class="fin-kpi-card is-bank"><div class="fin-kpi-label">Closing Bank C/F</div><div class="fin-kpi-val finance-amount">LKR <?php echo h($fmtBal($cb['closing_bank'])); ?></div></div>
     </div>
 
     <div class="ks-sheet p-0 ks-table-card">

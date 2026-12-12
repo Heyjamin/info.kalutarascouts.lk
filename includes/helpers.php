@@ -55,7 +55,16 @@ function render_flash(?array $flash)
     if (!$flash) {
         return;
     }
-    $type = ($flash['type'] ?? '') === 'success' ? 'success' : 'danger';
+    $raw = strtolower(trim((string) ($flash['type'] ?? 'danger')));
+    $map = [
+        'success' => 'success',
+        'warning' => 'warning',
+        'warn' => 'warning',
+        'info' => 'info',
+        'danger' => 'danger',
+        'error' => 'danger',
+    ];
+    $type = $map[$raw] ?? 'danger';
     echo '<div class="alert alert-' . $type . '" role="alert">' . h($flash['message']) . '</div>';
 }
 
@@ -69,6 +78,36 @@ function render_finance_error(string $error, string $id = 'finance-form-alert'):
         . ($has ? ' data-server-error="1"' : ' hidden') . '>'
         . ($has ? h($error) : '')
         . '</div>';
+}
+
+/**
+ * Friendly banner when the user can view a page but not perform actions.
+ */
+function render_finance_capability_notice(bool $canAct, string $facilityLabel, string $hint = ''): void
+{
+    if ($canAct) {
+        return;
+    }
+    $msg = 'View only — you need “' . $facilityLabel . '” on Staff access (ask an administrator).';
+    if (trim($hint) !== '') {
+        $msg .= ' ' . trim($hint);
+    }
+    echo '<div class="alert alert-info finance-capability-notice" role="status">' . h($msg) . '</div>';
+}
+
+/**
+ * Empty-state row helper for finance/shop tables (before DataTables init).
+ *
+ * @param list<string> $columns First cell gets colspan of count($columns) when $colspanAll is true.
+ */
+function render_finance_empty_row(int $colspan, string $message, string $actionHref = '', string $actionLabel = ''): void
+{
+    echo '<tr class="finance-empty-row"><td colspan="' . (int) $colspan . '">';
+    echo '<div class="finance-empty">' . h($message);
+    if ($actionHref !== '' && $actionLabel !== '') {
+        echo ' <a href="' . h($actionHref) . '">' . h($actionLabel) . '</a>';
+    }
+    echo '</div></td></tr>';
 }
 
 function valid_phone($value)
@@ -743,5 +782,11 @@ require_once __DIR__ . '/integrity.php';
 require_once __DIR__ . '/access.php';
 require_once __DIR__ . '/leader_auth.php';
 require_once __DIR__ . '/finance.php';
+require_once __DIR__ . '/finance_coa.php';
+require_once __DIR__ . '/finance_cheques.php';
+require_once __DIR__ . '/finance_inventory.php';
+require_once __DIR__ . '/finance_procurement.php';
+require_once __DIR__ . '/finance_shop.php';
+require_once __DIR__ . '/finance_bank_import.php';
 require_once __DIR__ . '/finance_print.php';
 require_once __DIR__ . '/census.php';

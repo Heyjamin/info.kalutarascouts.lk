@@ -200,7 +200,6 @@ if ($print) {
             </form>
             <a class="btn btn-secondary" href="FinanceReportBalanceSheet.php?fy=<?php echo rawurlencode($fy); ?>&amp;export=csv"><?php echo ks_icon('download', 'ks-icon', 16); ?> Export CSV</a>
             <a class="btn btn-primary" target="_blank" rel="noopener" href="FinanceReportBalanceSheet.php?fy=<?php echo rawurlencode($fy); ?>&amp;print=1"><?php echo ks_icon('printer', 'ks-icon', 16); ?> Print / PDF</a>
-            <a class="btn btn-secondary" href="Finance.php">Finance hub</a>
         </div>
     </div>
 

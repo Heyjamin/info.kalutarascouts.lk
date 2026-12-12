@@ -50,7 +50,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $oc = finance_parse_money_input(request_string('opening_cash', 20), true, 0.0);
             $ob = finance_parse_money_input(request_string('opening_bank', 20), true, 0.0);
             $od = finance_parse_money_input(request_string('opening_due_to_nhq', 20), true, 0.0);
-            if ($error === '' && ($oc === null || $ob === null || $od === null)) {
+            $ocr = finance_parse_money_input(request_string('opening_due_to_creditors', 20), true, 0.0);
+            if ($error === '' && ($oc === null || $ob === null || $od === null || $ocr === null)) {
                 $error = 'Opening balances must be valid LKR amounts with up to two decimal places (numbers only).';
             }
             // Default blank FY label to the current financial year whenever openings are being set.
@@ -68,7 +69,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 finance_setting_set($conn, 'finance_nhq_payee_details', request_string('finance_nhq_payee_details', 255), $by, true);
                 finance_setting_set($conn, 'finance_retention_note', request_string('finance_retention_note', 255), $by, true);
 
-                $openingsSaved = finance_set_opening_balances($conn, $fyOpen, (float) $oc, (float) $ob, (float) $od);
+                $openingsSaved = finance_set_opening_balances(
+                    $conn,
+                    $fyOpen,
+                    (float) $oc,
+                    (float) $ob,
+                    (float) $od,
+                    (float) $ocr
+                );
                 if (!$openingsSaved) {
                     $error = 'Could not save opening balances for FY ' . $fyOpen . '. Try again.';
                 }
@@ -84,7 +92,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     'Finance settings saved. Census officer set to ' . $officer['full_name']
                     . '. Opening balances for FY ' . $fyOpen . ': cash '
                     . finance_lkr((float) $oc) . ', bank ' . finance_lkr((float) $ob)
-                    . ', due to NHQ ' . finance_lkr((float) $od) . '.'
+                    . ', due to NHQ ' . finance_lkr((float) $od)
+                    . ', due to creditors ' . finance_lkr((float) $ocr) . '.'
                 );
                 header('Location: FinanceSettings.php');
                 exit();
@@ -100,12 +109,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $postedCash = request_string('opening_cash', 20);
     $postedBank = request_string('opening_bank', 20);
     $postedDue = request_string('opening_due_to_nhq', 20);
+    $postedCred = request_string('opening_due_to_creditors', 20);
     $postedFyLabel = request_string('open_fy_label', 20);
 } else {
     $postedFyLabel = $savedFy['fy_label'] ?? $currentFyLabel;
     $postedCash = isset($savedFy['opening_cash']) ? number_format((float) $savedFy['opening_cash'], 2, '.', '') : '0.00';
     $postedBank = isset($savedFy['opening_bank']) ? number_format((float) $savedFy['opening_bank'], 2, '.', '') : '0.00';
     $postedDue = isset($savedFy['opening_due_to_nhq']) ? number_format((float) $savedFy['opening_due_to_nhq'], 2, '.', '') : '0.00';
+    $postedCred = isset($savedFy['opening_due_to_creditors']) ? number_format((float) $savedFy['opening_due_to_creditors'], 2, '.', '') : '0.00';
 }
 if ($postedCash === '') {
     $postedCash = '0.00';
@@ -115,6 +126,9 @@ if ($postedBank === '') {
 }
 if ($postedDue === '') {
     $postedDue = '0.00';
+}
+if ($postedCred === '') {
+    $postedCred = '0.00';
 }
 if ($postedFyLabel === '') {
     $postedFyLabel = $currentFyLabel;
@@ -139,17 +153,15 @@ if ($selectedOfficerId > 0 && !isset($officialById[$selectedOfficerId])) {
 </head>
 <body class="is-staff">
 <?php include '../components/HeaderNav.php'; ?>
-<div class="container my-4">
-    <div class="ks-page-head">
-        <div>
-            <h2><?php echo ks_icon('settings', 'ks-icon', 20); ?> Finance settings</h2>
+<div class="container my-4 finance-hub">
+    <header class="finance-hero">
+        <div class="finance-hero-copy">
+            <p class="finance-eyebrow">Administration</p>
+            <h1><?php echo ks_icon('settings', 'ks-icon', 26); ?> Finance settings</h1>
             <p class="lede">Financial year, authorised census officer (district official with system access), NHQ payee, and opening balances.</p>
         </div>
-        <div class="ks-page-actions">
-            <a class="btn btn-secondary" href="FinanceBankAccount.php"><?php echo ks_icon('users-round', 'ks-icon', 16); ?> Bank &amp; officers</a>
-            <a class="btn btn-secondary" href="Finance.php"><?php echo ks_icon('wallet', 'ks-icon', 16); ?> Finance</a>
-        </div>
-    </div>
+    </header>
+    <?php include '../components/FinanceNav.php'; ?>
     <?php render_flash($flash); ?>
     <?php render_finance_error($error, 'finance-settings-alert'); ?>
 
@@ -194,23 +206,27 @@ if ($selectedOfficerId > 0 && !isset($officialById[$selectedOfficerId])) {
         </div>
 
         <h3 class="mt-4">Open / seed financial year</h3>
-        <p class="hint">Opening balances are numbers only (max 2 decimals). Saving writes them to the FY below (defaults to the current year) and seeds empty cash/bank/NHQ accounts.</p>
+        <p class="hint">Opening balances are numbers only (max 2 decimals). Saving writes them to the FY below (defaults to the current year) and seeds cash, bank, Due to NHQ, and Due to creditors openings.</p>
         <div class="row g-3">
-            <div class="col-md-3">
+            <div class="col-md-4 col-lg-2">
                 <label class="form-label" for="open_fy_label">FY label</label>
                 <input class="form-control" id="open_fy_label" name="open_fy_label" inputmode="text" maxlength="20" placeholder="<?php echo h($currentFyLabel); ?>" value="<?php echo h($postedFyLabel); ?>">
             </div>
-            <div class="col-md-3 finance-money-field">
+            <div class="col-md-4 col-lg-2 finance-money-field">
                 <label class="form-label" for="opening_cash">Opening cash <span class="finance-money-currency">LKR</span></label>
                 <input class="form-control finance-money-input" id="opening_cash" name="opening_cash" type="text" inputmode="decimal" autocomplete="off" data-finance-money data-money-allow-empty="1" value="<?php echo h($postedCash); ?>">
             </div>
-            <div class="col-md-3 finance-money-field">
+            <div class="col-md-4 col-lg-2 finance-money-field">
                 <label class="form-label" for="opening_bank">Opening bank <span class="finance-money-currency">LKR</span></label>
                 <input class="form-control finance-money-input" id="opening_bank" name="opening_bank" type="text" inputmode="decimal" autocomplete="off" data-finance-money data-money-allow-empty="1" value="<?php echo h($postedBank); ?>">
             </div>
-            <div class="col-md-3 finance-money-field">
+            <div class="col-md-4 col-lg-3 finance-money-field">
                 <label class="form-label" for="opening_due_to_nhq">Opening due to NHQ <span class="finance-money-currency">LKR</span></label>
                 <input class="form-control finance-money-input" id="opening_due_to_nhq" name="opening_due_to_nhq" type="text" inputmode="decimal" autocomplete="off" data-finance-money data-money-allow-empty="1" value="<?php echo h($postedDue); ?>">
+            </div>
+            <div class="col-md-4 col-lg-3 finance-money-field">
+                <label class="form-label" for="opening_due_to_creditors">Opening due to creditors <span class="finance-money-currency">LKR</span></label>
+                <input class="form-control finance-money-input" id="opening_due_to_creditors" name="opening_due_to_creditors" type="text" inputmode="decimal" autocomplete="off" data-finance-money data-money-allow-empty="1" value="<?php echo h($postedCred); ?>">
             </div>
         </div>
         <button class="btn btn-primary mt-3" type="submit" id="finance-settings-save">Save settings</button>

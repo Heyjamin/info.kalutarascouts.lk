@@ -82,59 +82,54 @@ $bulkHref = 'CensusBulkCollect.php?' . http_build_query([
             <h2><?php echo ks_icon('circle-alert', 'ks-icon', 20); ?> Census unpaid</h2>
             <p class="lede">Active members with no payment recorded for the selected census year. Filter by scout group and section, then download or collect.</p>
         </div>
-        <div class="ks-page-actions">
-            <a class="btn btn-secondary" href="Finance.php"><?php echo ks_icon('wallet', 'ks-icon', 16); ?> Finance</a>
-        </div>
     </div>
 
-    <form method="get" class="ks-sheet finance-filter-panel">
-        <div class="row g-3 align-items-end">
-            <div class="col-md-2">
-                <label class="form-label" for="year">Census year</label>
-                <input type="number" class="form-control" id="year" name="year" value="<?php echo (int) $year; ?>">
-            </div>
-            <div class="col-md-2">
-                <label class="form-label" for="tab">Member type</label>
-                <select class="form-select" id="tab" name="tab">
-                    <option value="scout" <?php echo $tab === 'scout' ? 'selected' : ''; ?>>Scouts</option>
-                    <option value="leader" <?php echo $tab === 'leader' ? 'selected' : ''; ?>>Leaders</option>
-                </select>
-            </div>
-            <div class="col-md-4">
-                <label class="form-label" for="group_id">Scout group</label>
-                <select class="form-select" id="group_id" name="group_id">
-                    <option value="0">All groups</option>
-                    <?php foreach ($groups as $g):
-                        $gid = (int) $g['id'];
-                        if ($allowedGroupIds && !in_array($gid, $allowedGroupIds, true)) {
-                            continue;
-                        }
-                        ?>
-                        <option value="<?php echo $gid; ?>" <?php echo $groupId === $gid ? 'selected' : ''; ?>>
-                            <?php echo h(wdb_group_option_label($g)); ?>
-                        </option>
-                    <?php endforeach; ?>
-                </select>
-            </div>
-            <div class="col-md-4">
-                <label class="form-label" for="section">Section (scouts)</label>
-                <select class="form-select" id="section" name="section" <?php echo $tab === 'leader' ? 'disabled' : ''; ?>>
-                    <?php foreach ($sectionOptions as $val => $label): ?>
-                        <option value="<?php echo h($val); ?>" <?php echo $section === (string) $val ? 'selected' : ''; ?>>
-                            <?php echo h($label); ?>
-                        </option>
-                    <?php endforeach; ?>
-                </select>
-            </div>
-            <div class="col-md-12 finance-filter-actions">
-                <button class="btn btn-primary" type="submit">Show unpaid</button>
-                <?php if ($canCollect): ?>
-                    <a class="btn btn-secondary" href="<?php echo h($bulkHref); ?>">Open bulk CSV collect</a>
-                    <a class="btn btn-secondary" href="<?php echo h($downloadHref); ?>">Download unpaid CSV</a>
-                <?php endif; ?>
-            </div>
+    <form method="get" class="ks-sheet ks-filterbar fin-filter-bar">
+        <div class="ks-filter-field">
+            <label class="form-label" for="year">Census year</label>
+            <input type="number" class="form-control" id="year" name="year" value="<?php echo (int) $year; ?>">
         </div>
-        <p class="hint mb-0 mt-2">Section applies to scouts only. Downloads keep the same year, group and section filters.</p>
+        <div class="ks-filter-field">
+            <label class="form-label" for="tab">Member type</label>
+            <select class="form-select" id="tab" name="tab">
+                <option value="scout" <?php echo $tab === 'scout' ? 'selected' : ''; ?>>Scouts</option>
+                <option value="leader" <?php echo $tab === 'leader' ? 'selected' : ''; ?>>Leaders</option>
+            </select>
+        </div>
+        <div class="ks-filter-field">
+            <label class="form-label" for="group_id">Scout group</label>
+            <select class="form-select" id="group_id" name="group_id">
+                <option value="0">All groups</option>
+                <?php foreach ($groups as $g):
+                    $gid = (int) $g['id'];
+                    if ($allowedGroupIds && !in_array($gid, $allowedGroupIds, true)) {
+                        continue;
+                    }
+                    ?>
+                    <option value="<?php echo $gid; ?>" <?php echo $groupId === $gid ? 'selected' : ''; ?>>
+                        <?php echo h(wdb_group_option_label($g)); ?>
+                    </option>
+                <?php endforeach; ?>
+            </select>
+        </div>
+        <div class="ks-filter-field">
+            <label class="form-label" for="section">Section (scouts)</label>
+            <select class="form-select" id="section" name="section" <?php echo $tab === 'leader' ? 'disabled' : ''; ?>>
+                <?php foreach ($sectionOptions as $val => $label): ?>
+                    <option value="<?php echo h($val); ?>" <?php echo $section === (string) $val ? 'selected' : ''; ?>>
+                        <?php echo h($label); ?>
+                    </option>
+                <?php endforeach; ?>
+            </select>
+        </div>
+        <div class="ks-filter-actions">
+            <button class="btn btn-primary" type="submit"><?php echo ks_icon('funnel', 'ks-icon', 16); ?> Show unpaid</button>
+            <?php if ($canCollect): ?>
+                <a class="btn btn-secondary" href="<?php echo h($bulkHref); ?>">Open bulk CSV collect</a>
+                <a class="btn btn-secondary" href="<?php echo h($downloadHref); ?>">Download unpaid CSV</a>
+            <?php endif; ?>
+        </div>
+        <p class="hint mb-0" style="grid-column:1/-1;">Section applies to scouts only. Downloads keep the same year, group and section filters.</p>
     </form>
 
     <div class="ks-sheet p-0 ks-table-card">

@@ -103,7 +103,6 @@ if ($print) {
         <div class="ks-page-actions">
             <a class="btn btn-secondary" href="?export=csv"><?php echo ks_icon('file-spreadsheet', 'ks-icon', 16); ?> CSV</a>
             <a class="btn btn-secondary" href="?print=1" target="_blank"><?php echo ks_icon('printer', 'ks-icon', 16); ?> Print / PDF</a>
-            <a class="btn btn-secondary" href="Finance.php"><?php echo ks_icon('wallet', 'ks-icon', 16); ?> Finance</a>
         </div>
     </div>
     <div class="ks-sheet">

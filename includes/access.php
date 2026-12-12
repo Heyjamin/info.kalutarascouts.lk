@@ -95,6 +95,12 @@ function district_ops_definitions(): array
         'finance_authorize' => ['label' => 'Finance — authorize withdrawals', 'group' => 'Finance'],
         'finance_dc' => ['label' => 'Finance — DC approve withdrawals', 'group' => 'Finance'],
         'finance_reconcile' => ['label' => 'Finance — bank reconciliation', 'group' => 'Finance'],
+        'finance_suppliers' => ['label' => 'Suppliers & supplier invoices', 'group' => 'Facilities'],
+        'finance_po' => ['label' => 'Purchase orders (POs)', 'group' => 'Facilities'],
+        'finance_grn' => ['label' => 'GRN / goods in transit', 'group' => 'Facilities'],
+        'finance_stock' => ['label' => 'Stock actions (inventory & fixed assets)', 'group' => 'Facilities'],
+        'finance_shop_cashier' => ['label' => 'Scout Shop — POS / deliveries (cashier)', 'group' => 'Facilities'],
+        'finance_shop_supervisor' => ['label' => 'Scout Shop — supervise cashiers & catalogue', 'group' => 'Facilities'],
     ];
 }
 
@@ -141,9 +147,31 @@ function district_ops_normalize($raw): array
     foreach (district_ops_keys() as $k) {
         $out[$k] = !empty($raw[$k]);
     }
-    // Collect/auth/dc/reconcile imply finance view.
-    if ($out['finance_collect'] || $out['finance_authorize'] || $out['finance_dc'] || $out['finance_reconcile']) {
+    // Legacy single procurement tick → all four facility ops.
+    if (!empty($raw['finance_procurement'])) {
+        $out['finance_suppliers'] = true;
+        $out['finance_po'] = true;
+        $out['finance_grn'] = true;
+        $out['finance_stock'] = true;
+    }
+    // Collect/auth/dc/reconcile/facilities imply finance view.
+    if (
+        $out['finance_collect']
+        || $out['finance_authorize']
+        || $out['finance_dc']
+        || $out['finance_reconcile']
+        || $out['finance_suppliers']
+        || $out['finance_po']
+        || $out['finance_grn']
+        || $out['finance_stock']
+        || $out['finance_shop_cashier']
+        || $out['finance_shop_supervisor']
+    ) {
         $out['finance_view'] = true;
+    }
+    // Shop supervisor includes cashier POS rights.
+    if ($out['finance_shop_supervisor']) {
+        $out['finance_shop_cashier'] = true;
     }
     // Manage scouts implies view.
     if ($out['scouts_manage']) {
@@ -198,6 +226,14 @@ function district_ops_save(mysqli $conn, int $userId, array $ops, string $by): b
             'authorizer' => !empty($norm['finance_authorize']),
             'dc_approver' => !empty($norm['finance_dc']),
             'reconciler' => !empty($norm['finance_reconcile']),
+            'procurement' => (
+                !empty($norm['finance_suppliers'])
+                || !empty($norm['finance_po'])
+                || !empty($norm['finance_grn'])
+                || !empty($norm['finance_stock'])
+            ),
+            'shop_cashier' => !empty($norm['finance_shop_cashier']),
+            'shop_supervisor' => !empty($norm['finance_shop_supervisor']),
         ], $by);
     }
     return $ok;
@@ -221,6 +257,9 @@ function district_ops_clear(mysqli $conn, int $userId): void
             'authorizer' => false,
             'dc_approver' => false,
             'reconciler' => false,
+            'procurement' => false,
+            'shop_cashier' => false,
+            'shop_supervisor' => false,
         ], current_username());
     }
 }

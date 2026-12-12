@@ -180,12 +180,12 @@ if ($stmt) {
     <?php if ($scopeNote !== ''): ?><div class="alert alert-info">Showing only your own scouts: <?php echo h($scopeNote); ?>.</div><?php endif; ?>
     <?php if ($loadError): ?><div class="alert alert-danger"><?php echo h($loadError); ?></div><?php endif; ?>
 
-    <form class="ks-sheet row g-2 align-items-end" method="get">
-        <div class="col-md-3">
+    <form class="ks-sheet ks-filterbar" method="get">
+        <div class="ks-filter-field">
             <label class="form-label" for="q">Search</label>
             <input class="form-control" type="search" name="q" id="q" value="<?php echo h($q); ?>" placeholder="Name, reg no, group…">
         </div>
-        <div class="col-md-3">
+        <div class="ks-filter-field">
             <label class="form-label" for="group">Group</label>
             <select class="form-select" name="group" id="group">
                 <option value="all" <?php echo $groupFilter === 'all' ? 'selected' : ''; ?>>All groups</option>
@@ -196,7 +196,7 @@ if ($stmt) {
                 <?php endforeach; ?>
             </select>
         </div>
-        <div class="col-md-2">
+        <div class="ks-filter-field">
             <label class="form-label" for="section">Section</label>
             <select class="form-select" name="section" id="section">
                 <?php foreach ($sectionOptions as $value => $label): ?>
@@ -206,7 +206,7 @@ if ($stmt) {
                 <?php endforeach; ?>
             </select>
         </div>
-        <div class="col-md-2">
+        <div class="ks-filter-field">
             <label class="form-label" for="status">Status</label>
             <select class="form-select" name="status" id="status">
                 <option value="active" <?php echo $statusFilter === 'active' ? 'selected' : ''; ?>>Active</option>
@@ -217,7 +217,7 @@ if ($stmt) {
             </select>
         </div>
         <?php if ($hasCensusPay): ?>
-        <div class="col-md-2">
+        <div class="ks-filter-field">
             <label class="form-label" for="census_paid">Census <?php echo (int) $censusYearFilter; ?></label>
             <select class="form-select" name="census_paid" id="census_paid">
                 <option value="all" <?php echo $censusPaidFilter === 'all' ? 'selected' : ''; ?>>All</option>
@@ -227,9 +227,9 @@ if ($stmt) {
             <input type="hidden" name="census_year" value="<?php echo (int) $censusYearFilter; ?>">
         </div>
         <?php endif; ?>
-        <div class="col-md-2">
-            <button class="btn btn-primary" type="submit">Filter</button>
-            <a class="btn btn-secondary" href="Scout.php">Reset</a>
+        <div class="ks-filter-actions">
+            <button class="btn btn-primary" type="submit"><?php echo ks_icon('funnel', 'ks-icon', 16); ?> Filter</button>
+            <a class="btn btn-secondary" href="Scout.php"><?php echo ks_icon('rotate-ccw', 'ks-icon', 16); ?> Reset</a>
         </div>
     </form>
 

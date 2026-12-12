@@ -3,7 +3,89 @@
  * Admin-only finance transaction correction & removal helpers.
  * Every edit or removal requires non-empty remarks, recalculates all account
  * balances from finance_ledger_entry, and writes a full before/after entry to finance_audit_log.
+ *
+ * Ledger policy:
+ * - Corrections (admin update) are append-only: reverse original posts, then post replacements.
+ * - Hard DELETE of ledger rows is an audited emergency override (admin delete / integrity orphans).
  */
+
+/**
+ * Active (not-yet-reversed) primary ledger rows for a document reference.
+ *
+ * @return list<array<string,mixed>>
+ */
+function finance_admin_active_ledger_rows(mysqli $conn, string $refType, int $refId): array
+{
+    $rows = [];
+    $stmt = $conn->prepare(
+        "SELECT e.*
+         FROM finance_ledger_entry e
+         WHERE e.ref_type = ?
+           AND e.ref_id = ?
+           AND e.entry_type <> 'reversal'
+           AND NOT EXISTS (
+             SELECT 1 FROM finance_ledger_entry r WHERE r.reverses_entry_id = e.id
+           )
+         ORDER BY e.id ASC"
+    );
+    if (!$stmt) {
+        return $rows;
+    }
+    $stmt->bind_param('si', $refType, $refId);
+    $stmt->execute();
+    $res = $stmt->get_result();
+    while ($res && ($row = $res->fetch_assoc())) {
+        $rows[] = $row;
+    }
+    $stmt->close();
+    return $rows;
+}
+
+/**
+ * Post the opposite of one ledger row as entry_type=reversal. Returns new entry id or 0.
+ */
+function finance_admin_reverse_ledger_row(mysqli $conn, array $row, string $entryDate, string $description): int
+{
+    $opp = ((string) ($row['direction'] ?? '')) === 'in' ? 'out' : 'in';
+    $account = (string) ($row['account_code'] ?? '');
+    $amount = round((float) ($row['amount'] ?? 0), 2);
+    $refType = (string) ($row['ref_type'] ?? '');
+    $refId = (int) ($row['ref_id'] ?? 0);
+    $revId = (int) ($row['id'] ?? 0);
+    if ($account === '' || $amount <= 0 || $refId <= 0 || $revId <= 0) {
+        return 0;
+    }
+    return finance_ledger_post(
+        $conn,
+        $account,
+        $opp,
+        $amount,
+        'reversal',
+        $description,
+        $entryDate,
+        $refType !== '' ? $refType : null,
+        $refId,
+        $revId
+    );
+}
+
+/**
+ * Reverse all still-active primary ledger posts for a document. Returns false on failure.
+ */
+function finance_admin_reverse_active_ledger(
+    mysqli $conn,
+    string $refType,
+    int $refId,
+    string $entryDate,
+    string $description
+): bool {
+    foreach (finance_admin_active_ledger_rows($conn, $refType, $refId) as $row) {
+        if (finance_admin_reverse_ledger_row($conn, $row, $entryDate, $description) <= 0) {
+            return false;
+        }
+    }
+    return true;
+}
 
 /**
  * Recompute balance_after on every finance_ledger_entry and sync finance_account.current_balance
@@ -123,16 +205,6 @@ function finance_admin_update_invoice(mysqli $conn, int $id, array $data, string
             $ul->bind_param('ddi', $newAmt, $newAmt, $id);
             $ul->execute();
             $ul->close();
-
-            $ule = $conn->prepare("UPDATE finance_ledger_entry SET entry_date=?, fy_label=?, amount=? WHERE ref_type='invoice' AND ref_id=? AND account_code='cash_on_hand'");
-            $ule->bind_param('ssdi', $newDate, $newFy, $newAmt, $id);
-            $ule->execute();
-            $ule->close();
-        } else {
-            $ule = $conn->prepare("UPDATE finance_ledger_entry SET entry_date=?, fy_label=? WHERE ref_type='invoice' AND ref_id=?");
-            $ule->bind_param('ssi', $newDate, $newFy, $id);
-            $ule->execute();
-            $ule->close();
         }
 
         if ($hasCensus && $newDate !== (string) $inv['invoice_date']) {
@@ -140,6 +212,69 @@ function finance_admin_update_invoice(mysqli $conn, int $id, array $data, string
             if ($u1) { $u1->bind_param('si', $newDate, $id); $u1->execute(); $u1->close(); }
             $u2 = $conn->prepare('UPDATE leader_census_payment SET paid_date=? WHERE invoice_id=?');
             if ($u2) { $u2->bind_param('si', $newDate, $id); $u2->execute(); $u2->close(); }
+        }
+
+        // Append-only ledger correction: reverse active posts, then re-post (skip void invoices).
+        if ((string) ($inv['status'] ?? '') === 'issued') {
+            $censusTotal = 0.0;
+            $ls2 = $conn->prepare('SELECT line_type, line_total FROM finance_invoice_line WHERE invoice_id = ?');
+            if ($ls2) {
+                $ls2->bind_param('i', $id);
+                $ls2->execute();
+                $lr2 = $ls2->get_result();
+                while ($lr2 && ($ln = $lr2->fetch_assoc())) {
+                    if (in_array((string) $ln['line_type'], ['census_scout', 'census_leader'], true)) {
+                        $censusTotal += round((float) $ln['line_total'], 2);
+                    }
+                }
+                $ls2->close();
+            }
+            $censusTotal = round($censusTotal, 2);
+            $invNo = (string) $inv['invoice_no'];
+            if (!finance_admin_reverse_active_ledger(
+                $conn,
+                'invoice',
+                $id,
+                $newDate,
+                'Admin correction reverse invoice ' . $invNo
+            )) {
+                $conn->rollback();
+                return ['ok' => false, 'error' => 'Could not reverse existing invoice ledger posts.'];
+            }
+            if ($newAmt > 0.009) {
+                $cashId = finance_ledger_post(
+                    $conn,
+                    'cash_on_hand',
+                    'in',
+                    $newAmt,
+                    'invoice_receipt',
+                    'Invoice ' . $invNo,
+                    $newDate,
+                    'invoice',
+                    $id
+                );
+                if ($cashId <= 0) {
+                    $conn->rollback();
+                    return ['ok' => false, 'error' => 'Could not re-post cash receipt.'];
+                }
+            }
+            if ($censusTotal > 0.009) {
+                $nhqId = finance_ledger_post(
+                    $conn,
+                    'due_to_nhq',
+                    'in',
+                    $censusTotal,
+                    'invoice_receipt',
+                    'Census due NHQ ' . $invNo,
+                    $newDate,
+                    'invoice',
+                    $id
+                );
+                if ($nhqId <= 0) {
+                    $conn->rollback();
+                    return ['ok' => false, 'error' => 'Could not re-post Due to NHQ.'];
+                }
+            }
         }
 
         finance_recalculate_all_accounts($conn);
@@ -168,7 +303,8 @@ function finance_admin_update_invoice(mysqli $conn, int $id, array $data, string
 }
 
 /**
- * Admin removal of an invoice and all linked census/ledger records.
+ * Admin hard-delete of an invoice (audited emergency override).
+ * Prefer finance_void_invoice() for normal corrections so the number is retained.
  */
 function finance_admin_delete_invoice(mysqli $conn, int $id, string $remarks): array
 {
@@ -208,6 +344,7 @@ function finance_admin_delete_invoice(mysqli $conn, int $id, string $remarks): a
         finance_recalculate_all_accounts($conn);
         finance_audit($conn, 'admin.invoice_delete', 'invoice', $id, [
             'remarks' => $remarks,
+            'hard_delete_override' => true,
             'deleted' => [
                 'invoice_no' => $inv['invoice_no'],
                 'invoice_date' => $inv['invoice_date'],
@@ -265,7 +402,14 @@ function finance_admin_update_credit_note(mysqli $conn, int $id, array $data, st
     }
     $newStatus = (string) $cn['status'];
     if ($newStatus !== 'void') {
-        $newStatus = ($settled + 0.005 >= $newAmt) ? 'settled' : 'open';
+        $newOutPreview = round(max(0.0, $newAmt - $settled), 2);
+        if ($newOutPreview <= 0.009) {
+            $newStatus = 'settled';
+        } elseif ($settled > 0.009) {
+            $newStatus = 'partially_settled';
+        } else {
+            $newStatus = 'open';
+        }
     }
     $newFy = finance_fy_label_for_date($conn, $newDate);
     finance_ensure_fy($conn, $newFy);
@@ -279,12 +423,25 @@ function finance_admin_update_credit_note(mysqli $conn, int $id, array $data, st
         $u->close();
 
         if ($newStatus !== 'void') {
-            $descCash = 'Staff credit ' . $cn['credit_no'] . ' (' . $newCreditor . ')';
-            $descCred = 'Due to ' . $newCreditor . ' ' . $cn['credit_no'];
-            $u1 = $conn->prepare("UPDATE finance_ledger_entry SET entry_date=?, fy_label=?, amount=?, description=? WHERE ref_type='credit_note' AND ref_id=? AND account_code='cash_on_hand' AND entry_type='staff_credit'");
-            if ($u1) { $u1->bind_param('ssdsi', $newDate, $newFy, $newAmt, $descCash, $id); $u1->execute(); $u1->close(); }
-            $u2 = $conn->prepare("UPDATE finance_ledger_entry SET entry_date=?, fy_label=?, amount=?, description=? WHERE ref_type='credit_note' AND ref_id=? AND account_code='due_to_creditors' AND entry_type='staff_credit'");
-            if ($u2) { $u2->bind_param('ssdsi', $newDate, $newFy, $newAmt, $descCred, $id); $u2->execute(); $u2->close(); }
+            $cnNo = (string) $cn['credit_no'];
+            if (!finance_admin_reverse_active_ledger(
+                $conn,
+                'credit_note',
+                $id,
+                $newDate,
+                'Admin correction reverse credit note ' . $cnNo
+            )) {
+                $conn->rollback();
+                return ['ok' => false, 'error' => 'Could not reverse existing credit note ledger posts.'];
+            }
+            $descCash = 'Staff credit ' . $cnNo . ' (' . $newCreditor . ')';
+            $descCred = 'Due to ' . $newCreditor . ' ' . $cnNo;
+            $cashId = finance_ledger_post($conn, 'cash_on_hand', 'in', $newAmt, 'staff_credit', $descCash, $newDate, 'credit_note', $id);
+            $liabId = finance_ledger_post($conn, 'due_to_creditors', 'in', $newAmt, 'staff_credit', $descCred, $newDate, 'credit_note', $id);
+            if ($cashId <= 0 || $liabId <= 0) {
+                $conn->rollback();
+                return ['ok' => false, 'error' => 'Could not re-post credit note ledger entries.'];
+            }
         }
 
         finance_recalculate_all_accounts($conn);
@@ -313,7 +470,8 @@ function finance_admin_update_credit_note(mysqli $conn, int $id, array $data, st
 }
 
 /**
- * Admin removal of a staff credit note.
+ * Admin hard-delete of a staff credit note (audited emergency override).
+ * Prefer finance_void_credit_note() for open unsettled notes.
  */
 function finance_admin_delete_credit_note(mysqli $conn, int $id, string $remarks): array
 {
@@ -349,6 +507,7 @@ function finance_admin_delete_credit_note(mysqli $conn, int $id, string $remarks
         finance_recalculate_all_accounts($conn);
         finance_audit($conn, 'admin.credit_note_delete', 'credit_note', $id, [
             'remarks' => $remarks,
+            'hard_delete_override' => true,
             'deleted' => [
                 'note_no' => $cn['credit_no'],
                 'note_date' => $cn['credit_date'],
@@ -420,15 +579,24 @@ function finance_admin_update_withdrawal(mysqli $conn, int $id, array $data, str
             $cnRow = $cs->get_result()->fetch_assoc();
             $cs->close();
             if ($cnRow) {
-                $newSettled = round((float) $cnRow['settled_amount'] - $oldAmt + $newAmt, 2);
-                if ($newSettled < -0.005 || $newSettled > (float) $cnRow['amount'] + 0.005) {
+                $cnAmount = (float) $cnRow['amount'];
+                $oldSettled = round(max(0.0, $cnAmount - (float) ($cnRow['amount_outstanding'] ?? 0)), 2);
+                $newSettled = round($oldSettled - $oldAmt + $newAmt, 2);
+                if ($newSettled < -0.005 || $newSettled > $cnAmount + 0.005) {
                     $conn->rollback();
                     return ['ok' => false, 'error' => 'Adjusted amount exceeds the linked credit note balance.'];
                 }
                 $newSettled = max(0.0, $newSettled);
-                $cnStatus = ($newSettled + 0.005 >= (float) $cnRow['amount']) ? 'settled' : 'open';
-                $ucn = $conn->prepare('UPDATE finance_credit_note SET settled_amount=?, status=? WHERE id=?');
-                $ucn->bind_param('dsi', $newSettled, $cnStatus, $cnId);
+                $newOut = round(max(0.0, $cnAmount - $newSettled), 2);
+                if ($newOut <= 0.009) {
+                    $cnStatus = 'settled';
+                } elseif ($newSettled > 0.009) {
+                    $cnStatus = 'partially_settled';
+                } else {
+                    $cnStatus = 'open';
+                }
+                $ucn = $conn->prepare('UPDATE finance_credit_note SET amount_outstanding=?, status=? WHERE id=?');
+                $ucn->bind_param('dsi', $newOut, $cnStatus, $cnId);
                 $ucn->execute();
                 $ucn->close();
             }
@@ -443,7 +611,7 @@ function finance_admin_update_withdrawal(mysqli $conn, int $id, array $data, str
         if ($uv) { $uv->bind_param('sssdi', $newDate, $newFy, $newPayee, $newAmt, $id); $uv->execute(); $uv->close(); }
 
         if ((string) $w['purpose_type'] === 'nhq_census') {
-            $ur = $conn->prepare('UPDATE census_nhq_remittance SET remitted_date=?, amount=? WHERE withdrawal_id=?');
+            $ur = $conn->prepare('UPDATE census_nhq_remittance SET remitted_on=?, amount=? WHERE withdrawal_id=?');
             if ($ur) { $ur->bind_param('sdi', $newDate, $newAmt, $id); $ur->execute(); $ur->close(); }
         }
 
@@ -456,26 +624,87 @@ function finance_admin_update_withdrawal(mysqli $conn, int $id, array $data, str
                     ? 'staff_credit_settle'
                     : ($newPayFrom === 'bank' ? 'bank_withdrawal' : 'cash_payment'));
 
-            $uPay = $conn->prepare(
-                "UPDATE finance_ledger_entry
-                 SET entry_date=?, fy_label=?, account_code=?, entry_type=?, amount=?, description=?
-                 WHERE ref_type='withdrawal' AND ref_id=? AND account_code IN ('cash_on_hand','bank')"
-            );
-            if ($uPay) {
-                $uPay->bind_param('ssssdsi', $newDate, $newFy, $newAcct, $newEntryType, $newAmt, $newDesc, $id);
-                $uPay->execute();
-                $uPay->close();
+            if (!finance_admin_reverse_active_ledger(
+                $conn,
+                'withdrawal',
+                $id,
+                $newDate,
+                'Admin correction reverse payment #' . $id
+            )) {
+                $conn->rollback();
+                return ['ok' => false, 'error' => 'Could not reverse existing payment ledger posts.'];
             }
 
-            $uLiab = $conn->prepare(
-                "UPDATE finance_ledger_entry
-                 SET entry_date=?, fy_label=?, amount=?
-                 WHERE ref_type='withdrawal' AND ref_id=? AND account_code IN ('due_to_nhq','due_to_creditors')"
+            $payId = finance_ledger_post(
+                $conn,
+                $newAcct,
+                'out',
+                $newAmt,
+                $newEntryType,
+                $newDesc,
+                $newDate,
+                'withdrawal',
+                $id
             );
-            if ($uLiab) {
-                $uLiab->bind_param('ssdi', $newDate, $newFy, $newAmt, $id);
-                $uLiab->execute();
-                $uLiab->close();
+            if ($payId <= 0) {
+                $conn->rollback();
+                return ['ok' => false, 'error' => 'Could not re-post payment ledger entry.'];
+            }
+
+            $cashEntry = $newPayFrom === 'cash' ? $payId : 0;
+            $bankEntry = $newPayFrom === 'bank' ? $payId : 0;
+            $nhqEntry = 0;
+            $creditorEntry = 0;
+
+            if ($purpose === 'nhq_census' || $purpose === 'nhq_payment') {
+                $nhqEntry = finance_ledger_post(
+                    $conn,
+                    'due_to_nhq',
+                    'out',
+                    $newAmt,
+                    'nhq_payment',
+                    $newDesc,
+                    $newDate,
+                    'withdrawal',
+                    $id
+                );
+                if ($nhqEntry <= 0) {
+                    $conn->rollback();
+                    return ['ok' => false, 'error' => 'Could not re-post Due to NHQ clearance.'];
+                }
+            }
+            if ($purpose === 'staff_credit_settle') {
+                $creditorEntry = finance_ledger_post(
+                    $conn,
+                    'due_to_creditors',
+                    'out',
+                    $newAmt,
+                    'staff_credit_settle',
+                    $newDesc,
+                    $newDate,
+                    'withdrawal',
+                    $id
+                );
+                if ($creditorEntry <= 0) {
+                    $conn->rollback();
+                    return ['ok' => false, 'error' => 'Could not re-post creditor settlement.'];
+                }
+            }
+
+            if (column_exists($conn, 'finance_withdrawal', 'creditor_entry_id')) {
+                $uw = $conn->prepare('UPDATE finance_withdrawal SET bank_entry_id=?, cash_entry_id=?, nhq_entry_id=?, creditor_entry_id=? WHERE id=?');
+                if ($uw) {
+                    $uw->bind_param('iiiii', $bankEntry, $cashEntry, $nhqEntry, $creditorEntry, $id);
+                    $uw->execute();
+                    $uw->close();
+                }
+            } elseif (column_exists($conn, 'finance_withdrawal', 'cash_entry_id')) {
+                $uw = $conn->prepare('UPDATE finance_withdrawal SET bank_entry_id=?, cash_entry_id=?, nhq_entry_id=? WHERE id=?');
+                if ($uw) {
+                    $uw->bind_param('iiii', $bankEntry, $cashEntry, $nhqEntry, $id);
+                    $uw->execute();
+                    $uw->close();
+                }
             }
         }
 
@@ -506,7 +735,7 @@ function finance_admin_update_withdrawal(mysqli $conn, int $id, array $data, str
 }
 
 /**
- * Admin removal of a payment request / voucher.
+ * Admin hard-delete of a payment request / voucher (audited emergency override).
  */
 function finance_admin_delete_withdrawal(mysqli $conn, int $id, string $remarks): array
 {
@@ -548,6 +777,7 @@ function finance_admin_delete_withdrawal(mysqli $conn, int $id, string $remarks)
         finance_recalculate_all_accounts($conn);
         finance_audit($conn, 'admin.withdrawal_delete', 'withdrawal', $id, [
             'remarks' => $remarks,
+            'hard_delete_override' => true,
             'deleted' => [
                 'request_date' => $w['request_date'],
                 'purpose_type' => $w['purpose_type'],
@@ -609,17 +839,57 @@ function finance_admin_update_bank_transfer(mysqli $conn, int $id, array $data, 
         $u->execute();
         $u->close();
 
-        $entryIds = array_values(array_filter([
-            (int) ($bt['cash_entry_id'] ?? 0),
-            (int) ($bt['bank_entry_id'] ?? 0),
-        ]));
-        if ($entryIds) {
-            $in = implode(',', $entryIds);
-            $ul = $conn->prepare("UPDATE finance_ledger_entry SET entry_date=?, fy_label=?, amount=?, description=? WHERE id IN ({$in})");
-            if ($ul) { $ul->bind_param('ssds', $newDate, $newFy, $newAmt, $newDesc); $ul->execute(); $ul->close(); }
+        $kind = (string) ($bt['transfer_kind'] ?? 'deposit');
+        if (!finance_admin_reverse_active_ledger(
+            $conn,
+            'bank_transfer',
+            $id,
+            $newDate,
+            'Admin correction reverse bank transfer #' . $id
+        )) {
+            $conn->rollback();
+            return ['ok' => false, 'error' => 'Could not reverse existing bank transfer ledger posts.'];
         }
-        $ul2 = $conn->prepare("UPDATE finance_ledger_entry SET entry_date=?, fy_label=?, amount=?, description=? WHERE ref_type='bank_transfer' AND ref_id=?");
-        if ($ul2) { $ul2->bind_param('ssdsi', $newDate, $newFy, $newAmt, $newDesc, $id); $ul2->execute(); $ul2->close(); }
+
+        $cashEntry = 0;
+        $bankEntry = 0;
+        if ($kind === 'deposit') {
+            $cashEntry = finance_ledger_post($conn, 'cash_on_hand', 'out', $newAmt, 'bank_deposit', $newDesc, $newDate, 'bank_transfer', $id);
+            $bankEntry = finance_ledger_post($conn, 'bank', 'in', $newAmt, 'bank_deposit', $newDesc, $newDate, 'bank_transfer', $id);
+            if ($cashEntry <= 0 || $bankEntry <= 0) {
+                $conn->rollback();
+                return ['ok' => false, 'error' => 'Could not re-post deposit ledger entries.'];
+            }
+        } elseif ($kind === 'cash_draw') {
+            $bankEntry = finance_ledger_post($conn, 'bank', 'out', $newAmt, 'cash_draw', $newDesc, $newDate, 'bank_transfer', $id);
+            $cashEntry = finance_ledger_post($conn, 'cash_on_hand', 'in', $newAmt, 'cash_draw', $newDesc, $newDate, 'bank_transfer', $id);
+            if ($cashEntry <= 0 || $bankEntry <= 0) {
+                $conn->rollback();
+                return ['ok' => false, 'error' => 'Could not re-post cash draw ledger entries.'];
+            }
+        } elseif ($kind === 'bank_charge') {
+            $bankEntry = finance_ledger_post($conn, 'bank', 'out', $newAmt, 'bank_charge', $newDesc, $newDate, 'bank_transfer', $id);
+            if ($bankEntry <= 0) {
+                $conn->rollback();
+                return ['ok' => false, 'error' => 'Could not re-post bank charge ledger entry.'];
+            }
+        } elseif ($kind === 'bank_interest') {
+            $bankEntry = finance_ledger_post($conn, 'bank', 'in', $newAmt, 'bank_interest', $newDesc, $newDate, 'bank_transfer', $id);
+            if ($bankEntry <= 0) {
+                $conn->rollback();
+                return ['ok' => false, 'error' => 'Could not re-post bank interest ledger entry.'];
+            }
+        } else {
+            $conn->rollback();
+            return ['ok' => false, 'error' => 'Unknown bank transfer kind.'];
+        }
+
+        $ulink = $conn->prepare('UPDATE finance_bank_transfer SET cash_entry_id=?, bank_entry_id=? WHERE id=?');
+        if ($ulink) {
+            $ulink->bind_param('iii', $cashEntry, $bankEntry, $id);
+            $ulink->execute();
+            $ulink->close();
+        }
 
         finance_recalculate_all_accounts($conn);
         finance_audit($conn, 'admin.bank_transfer_edit', 'bank_transfer', $id, [
@@ -645,7 +915,7 @@ function finance_admin_update_bank_transfer(mysqli $conn, int $id, array $data, 
 }
 
 /**
- * Admin removal of a bank transfer / charge / interest entry.
+ * Admin hard-delete of a bank transfer / charge / interest entry (audited emergency override).
  */
 function finance_admin_delete_bank_transfer(mysqli $conn, int $id, string $remarks): array
 {
@@ -684,6 +954,7 @@ function finance_admin_delete_bank_transfer(mysqli $conn, int $id, string $remar
         finance_recalculate_all_accounts($conn);
         finance_audit($conn, 'admin.bank_transfer_delete', 'bank_transfer', $id, [
             'remarks' => $remarks,
+            'hard_delete_override' => true,
             'deleted' => [
                 'transfer_date' => $bt['transfer_date'],
                 'transfer_kind' => $bt['transfer_kind'],
@@ -711,9 +982,22 @@ function finance_integrity_run(mysqli $conn, bool $apply = false): array
     $issues = [];
     $fixedCount = 0;
 
+    // Active posts only (append-only ledger: ignore reversals and already-reversed rows).
     $hasLedger = static function (mysqli $c, string $refType, int $refId, string $accountCode): bool {
-        $s = $c->prepare('SELECT 1 FROM finance_ledger_entry WHERE ref_type = ? AND ref_id = ? AND account_code = ? LIMIT 1');
-        if (!$s) return false;
+        $s = $c->prepare(
+            "SELECT 1 FROM finance_ledger_entry e
+             WHERE e.ref_type = ?
+               AND e.ref_id = ?
+               AND e.account_code = ?
+               AND e.entry_type <> 'reversal'
+               AND NOT EXISTS (
+                 SELECT 1 FROM finance_ledger_entry r WHERE r.reverses_entry_id = e.id
+               )
+             LIMIT 1"
+        );
+        if (!$s) {
+            return false;
+        }
         $s->bind_param('sis', $refType, $refId, $accountCode);
         $s->execute();
         $found = (bool) $s->get_result()->fetch_assoc();
@@ -796,13 +1080,22 @@ function finance_integrity_run(mysqli $conn, bool $apply = false): array
                 $ss->close();
             }
             $actualSettled = round((float) $actualSettled, 2);
-            $storedSettled = round((float) $cn['settled_amount'], 2);
-            $expectedStatus = ($actualSettled + 0.005 >= $amt) ? 'settled' : 'open';
-            if (abs($actualSettled - $storedSettled) >= 0.01 || (string) $cn['status'] !== $expectedStatus) {
+            $storedSettled = round(max(0.0, $amt - (float) ($cn['amount_outstanding'] ?? 0)), 2);
+            $expectedOut = round(max(0.0, $amt - $actualSettled), 2);
+            if ($expectedOut <= 0.009) {
+                $expectedStatus = 'settled';
+            } elseif ($actualSettled > 0.009) {
+                $expectedStatus = 'partially_settled';
+            } else {
+                $expectedStatus = 'open';
+            }
+            if ((string) $cn['status'] === 'void') {
+                // Void notes are left alone; settlements should not exist.
+            } elseif (abs($actualSettled - $storedSettled) >= 0.01 || (string) $cn['status'] !== $expectedStatus) {
                 $fixed = false;
                 if ($apply) {
-                    $u = $conn->prepare('UPDATE finance_credit_note SET settled_amount=?, status=? WHERE id=?');
-                    if ($u) { $u->bind_param('dsi', $actualSettled, $expectedStatus, $id); $fixed = $u->execute(); $u->close(); }
+                    $u = $conn->prepare('UPDATE finance_credit_note SET amount_outstanding=?, status=? WHERE id=?');
+                    if ($u) { $u->bind_param('dsi', $expectedOut, $expectedStatus, $id); $fixed = $u->execute(); $u->close(); }
                     if ($fixed) $fixedCount++;
                 }
                 $issues[] = ['category' => 'Credit Note', 'ref' => $no, 'issue' => 'Settled amount/status mismatch (stored ' . finance_lkr($storedSettled) . ' vs approved ' . finance_lkr($actualSettled) . ')', 'fixed' => $fixed];
@@ -913,13 +1206,23 @@ function finance_integrity_run(mysqli $conn, bool $apply = false): array
                 $eid = (int) $or['id'];
                 $fixed = false;
                 if ($apply) {
+                    // Hard-delete override for orphan rows whose parent document is already gone.
                     $fixed = (bool) $conn->query('DELETE FROM finance_ledger_entry WHERE id = ' . $eid);
-                    if ($fixed) $fixedCount++;
+                    if ($fixed) {
+                        $fixedCount++;
+                        finance_audit($conn, 'integrity.orphan_ledger_delete', 'ledger_entry', $eid, [
+                            'hard_delete_override' => true,
+                            'entry_no' => $or['entry_no'] ?? null,
+                            'ref_type' => $rt,
+                            'account_code' => $or['account_code'] ?? null,
+                            'amount' => isset($or['amount']) ? (float) $or['amount'] : null,
+                        ]);
+                    }
                 }
                 $issues[] = [
                     'category' => 'Orphan Ledger',
                     'ref' => (string) $or['entry_no'],
-                    'issue' => 'Orphaned ' . $rt . ' ledger entry on ' . $or['account_code'] . ' (' . finance_lkr($or['amount']) . ')',
+                    'issue' => 'Orphaned ' . $rt . ' ledger entry on ' . $or['account_code'] . ' (' . finance_lkr($or['amount']) . ') — hard-delete override on apply',
                     'fixed' => $fixed,
                 ];
             }

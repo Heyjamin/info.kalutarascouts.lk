@@ -62,7 +62,7 @@ function portal_styles($base = '../', array $extraCss = [])
     $portal = portal_url('css/portal.css') . '?v=' . rawurlencode(portal_asset_version('/css/portal.css'));
     brand_favicon_tags();
     ?>
-<script>(function(){try{var t=localStorage.getItem('ks_theme');if(t==='dark'){document.documentElement.setAttribute('data-theme','dark');}}catch(e){}})();</script>
+<script>(function(){try{var t=localStorage.getItem('ks_theme');if(t==='dark'){document.documentElement.setAttribute('data-theme','dark');}if(localStorage.getItem('ks_sidebar')==='collapsed'){document.documentElement.setAttribute('data-sidebar','collapsed');}}catch(e){}})();</script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,400;0,9..40,500;0,9..40,600;0,9..40,700;1,9..40,400&family=Fraunces:opsz,wght@9..144,600;9..144,700&display=swap">
@@ -128,20 +128,72 @@ function portal_scripts($base = '../')
 <script>
 (function () {
   var navBtn = document.querySelector('[data-nav-toggle]');
+  var mqDesktop = window.matchMedia('(min-width: 901px)');
+  function isDesktopNav() {
+    return mqDesktop.matches;
+  }
+  function sidebarCollapsed() {
+    return document.documentElement.getAttribute('data-sidebar') === 'collapsed'
+      || document.body.classList.contains('sidebar-collapsed');
+  }
+  function setSidebarCollapsed(on) {
+    if (on) {
+      document.documentElement.setAttribute('data-sidebar', 'collapsed');
+      document.body.classList.add('sidebar-collapsed');
+      try { localStorage.setItem('ks_sidebar', 'collapsed'); } catch (e) {}
+    } else {
+      document.documentElement.removeAttribute('data-sidebar');
+      document.body.classList.remove('sidebar-collapsed');
+      try { localStorage.setItem('ks_sidebar', 'expanded'); } catch (e) {}
+    }
+  }
   function syncNavToggleIcon() {
     if (!navBtn) return;
+    var ico = navBtn.querySelector('[data-lucide]');
+    if (isDesktopNav()) {
+      var collapsed = sidebarCollapsed();
+      navBtn.setAttribute('aria-label', collapsed ? 'Expand sidebar' : 'Collapse sidebar');
+      navBtn.setAttribute('title', collapsed ? 'Expand sidebar' : 'Collapse sidebar');
+      navBtn.setAttribute('aria-expanded', collapsed ? 'false' : 'true');
+      if (ico) {
+        ico.setAttribute('data-lucide', collapsed ? 'panel-left-open' : 'panel-left-close');
+        if (window.ksPaintIcons) window.ksPaintIcons();
+      }
+      return;
+    }
     var open = document.body.classList.contains('nav-open');
     navBtn.setAttribute('aria-label', open ? 'Close navigation' : 'Open navigation');
-    var ico = navBtn.querySelector('[data-lucide]');
+    navBtn.setAttribute('title', open ? 'Close navigation' : 'Open navigation');
+    navBtn.setAttribute('aria-expanded', open ? 'true' : 'false');
     if (ico) {
       ico.setAttribute('data-lucide', open ? 'x' : 'menu');
       if (window.ksPaintIcons) window.ksPaintIcons();
     }
   }
   if (navBtn) {
+    if (isDesktopNav() && document.documentElement.getAttribute('data-sidebar') === 'collapsed') {
+      document.body.classList.add('sidebar-collapsed');
+    }
+    syncNavToggleIcon();
     navBtn.addEventListener('click', function (e) {
       e.stopPropagation();
-      document.body.classList.toggle('nav-open');
+      if (isDesktopNav()) {
+        setSidebarCollapsed(!sidebarCollapsed());
+        document.body.classList.remove('nav-open');
+      } else {
+        document.body.classList.toggle('nav-open');
+      }
+      syncNavToggleIcon();
+    });
+  }
+  if (typeof mqDesktop.addEventListener === 'function') {
+    mqDesktop.addEventListener('change', function () {
+      document.body.classList.remove('nav-open');
+      if (!isDesktopNav()) {
+        /* Keep preference, but drawer mode ignores collapse width. */
+      } else if (sidebarCollapsed()) {
+        document.body.classList.add('sidebar-collapsed');
+      }
       syncNavToggleIcon();
     });
   }

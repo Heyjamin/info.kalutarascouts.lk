@@ -115,7 +115,6 @@ $openNotes = array_values(array_filter($notes, static function (array $n): bool 
             <h2><?php echo ks_icon('hand-coins', 'ks-icon', 20); ?> Staff credit notes</h2>
             <p class="lede">When cash on hand is short, record personal cash advanced by an officer into the till. That raises cash and creates a Due to creditors balance. Settle later by payment voucher (cash on hand by default, or bank if selected).</p>
         </div>
-        <a class="btn btn-secondary" href="Finance.php"><?php echo ks_icon('wallet', 'ks-icon', 16); ?> Finance</a>
     </div>
     <?php render_flash($flash); ?>
     <?php render_finance_error($error); ?>
@@ -322,7 +321,7 @@ $openNotes = array_values(array_filter($notes, static function (array $n): bool 
     if (staffPick.tomselect) {
       try { staffPick.tomselect.destroy(); } catch (e) {}
     }
-    staffTs = new TomSelect(staffPick, {
+    var staffCfg = {
       valueField: 'id',
       labelField: 'label',
       searchField: ['label', 'name', 'reg', 'nic', 'group'],
@@ -359,22 +358,21 @@ $openNotes = array_values(array_filter($notes, static function (array $n): bool 
         this.wrapper.classList.add('ks-staff-pick');
       },
       onDropdownOpen: function () {
-        var self = this;
-        var control = self.control || self.wrapper;
-        if (self.dropdown && control) {
-          var w = Math.max(control.offsetWidth || 0, 280);
-          self.dropdown.style.width = w + 'px';
-          self.dropdown.style.minWidth = w + 'px';
-          self.dropdown.style.zIndex = '5000';
+        if (typeof window.ksPinTomSelectDropdown === 'function') {
+          window.ksPinTomSelectDropdown(this);
         }
-        if (Object.keys(self.options).length === 0) {
-          self.load('');
+        if (Object.keys(this.options).length === 0) {
+          this.load('');
         }
       },
       onFocus: function () {
         if (!this.isOpen) this.open();
       }
-    });
+    };
+    if (typeof window.ksTomSelectSettings === 'function') {
+      staffCfg = window.ksTomSelectSettings(staffCfg);
+    }
+    staffTs = new TomSelect(staffPick, staffCfg);
   }
 
   function syncStaffMode(fromToggle) {

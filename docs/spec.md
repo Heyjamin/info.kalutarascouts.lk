@@ -12,7 +12,7 @@ Leader registration, warrants, and Scout Group master data are owned by the Warr
 
 **Doc version:** 1.12 · **Updated:** 10 December 2026  
 
-**Operator guide:** [`docs/USER_GUIDE.md`](USER_GUIDE.md) (all modules). **Requirements:** [`docs/SRS.md`](SRS.md). **Finance design:** [`docs/census-finance-module-plan.md`](census-finance-module-plan.md).
+**Operator guide:** [`docs/USER_GUIDE.md`](USER_GUIDE.md) (all modules). **Chart of Accounts:** [`docs/CHART_OF_ACCOUNTS.md`](CHART_OF_ACCOUNTS.md). **Requirements:** [`docs/SRS.md`](SRS.md). **Finance design:** [`docs/census-finance-module-plan.md`](census-finance-module-plan.md).
 
 ---
 
@@ -210,7 +210,7 @@ Implementation: `includes/examiners.php` (`fetch_wdb_examiner_candidates*`). Eli
 
 **Layouts**
 
-- **Staff:** fixed purple mast (logo + product name, signed-in profile picture or initial), dark sidebar, scrollable content, footer — professional admin shell.  
+- **Staff:** fixed purple mast (logo + product name, signed-in profile picture or initial), dark sidebar (collapsible to icons on desktop; drawer on small screens), scrollable content, footer — professional admin shell. Light/dark theme and sidebar collapse preference persist in `localStorage`.  
 - **Auth (staff / scout PIN):** centered brand card with large emblem from `img/favicon/android-chrome-512x512.png`.  
 - **Reports / scout profile:** official brand header/footer (district emblem + SLSA / Kalutara titles); Scout group logo & scarf thumbnails from WDB `scout_groups.logo_path` / `scarf_path`, read from `storage/groups` (§4.1).  
 
@@ -295,6 +295,8 @@ Code: `includes/access.php`. The level is computed at sign-in from `kalutar1_wdb
 | `none` | Signed in, no leader record and no override | Nothing (`pages/unauthorized.php` explains) | Nothing |
 
 Resolution order: administrator → `district`; else the override in `portal_staff_access`; else the warrant lookup (`access_lookup_leader`, classified by `access_classify_leader_rows`). Overrides live in `kalutar1_info.portal_staff_access` and are edited on `pages/StaffAccess.php` (administrators only).
+
+District Official **module ops** are stored in `portal_district_ops.ops_json` (`district_ops_*` in `includes/access.php`). Finance facility ticks are separate keys — `finance_suppliers`, `finance_po`, `finance_grn`, `finance_stock`, `finance_shop_cashier`, `finance_shop_supervisor` — and sync into `finance_staff_capability` (procurement / shop flags). A legacy `finance_procurement` tick expands to all four procurement/stock ops on normalize. Page gates use `finance_can_suppliers()`, `finance_can_po()`, `finance_can_grn()`, `finance_can_stock()`, and shop helpers.
 
 Scope for SQL is built by `access_scout_scope_sql($alias, $withSection)`:
 - district / badge secretary: `1=1`
@@ -604,6 +606,7 @@ Junior/Senior labels are retired for new data (map historically into Scout/`SC` 
 | Document / path | Why |
 |-----------------|-----|
 | `docs/USER_GUIDE.md` | Operator guide for all modules (staff, leaders, finance, scouts) |
+| `docs/CHART_OF_ACCOUNTS.md` | GAAP COA list with descriptions and journal patterns |
 | `docs/SRS.md` | Software requirements (what the portal must do) |
 | `docs/census-finance-module-plan.md` | Census / finance controls and money flow |
 | `js/finance-forms.js` | Shared Finance form validation and LKR money inputs |
@@ -647,6 +650,7 @@ The Scout Data Portal is the **youth scout membership system**:
 
 | Version | Date | Changes |
 |---------|------|---------|
+| 1.14 | 12 December 2026 | Staff access **Facilities** split (`finance_suppliers` / `finance_po` / `finance_grn` / `finance_stock` / shop); COA cutover flags documented; desktop **sidebar collapse** (`ks_sidebar` + `data-sidebar`); Finance Hub layout/CSS (`col-lg-*` grid, dark-mode officers/Staff access); Shop sub-nav (`components/ShopSubNav.php`); redundant Finance hub shortcut buttons removed |
 | 1.13 | 11 December 2026 | **Finance Hub** (`pages/Finance.php?tab=overview\|collect\|followup\|reports\|admin`, `components/HeaderNav.php`, `css/admin.css`); **Financial Integrity** (`pages/FinanceIntegrity.php`, `finance_integrity_run()`); portal-wide **Light / Dark mode** (`includes/portal_assets.php`, `components/HeaderNav.php`, `css/admin.css`, `css/portal.css`, `index.php` Chart.js live theme sync); TomSelect scroll repositioning (`js/portal-selects.js`); Turnstile removed from `pages/Scout.php` and `pages/Integrity.php` (CSRF retained); `sql/reset_finance_transactions.sql` |
 | 1.12 | 10 December 2026 | Chartered Accountant–standard Finance reports (`FinanceReportBalanceSheet.php`, `FinanceReportCashBook.php`, `FinanceReportBankTransactions.php`); Admin-only transaction manager (`FinanceAdminTransactions.php`, `includes/finance_admin.php`) with required remarks, `finance_recalculate_all_accounts()`, and audit log; `census_nhq_opening()` included in `census_nhq_outstanding()` |
 | 1.11 | 9 December 2026 | Bulk register: Enable Register number rule toggle; Badge examiners: internal auto-resync by NIC & read-only profile, external→internal WDB NIC auto-sync (`lookup_wdb_examiner_by_nic`, `sync_internal_examiner_from_wdb`); sidebar Leaders & warrants → `/sign-in` |

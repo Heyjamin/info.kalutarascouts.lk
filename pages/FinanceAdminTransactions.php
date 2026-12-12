@@ -157,14 +157,13 @@ $kindLabels = [
     <div class="ks-page-head">
         <div>
             <h2><?php echo ks_icon('shield-alert', 'ks-icon', 20); ?> Manage Finance Transactions</h2>
-            <p class="lede">Administrator-only correction and removal of invoices, credit notes, payment vouchers, and bank transactions. Every change requires remarks, recalculates all account balances, and writes to the audit log.</p>
+            <p class="lede">Administrator-only corrections. Edits reverse old ledger posts and write new ones (append-only). Removals hard-delete ledger rows as an audited emergency override — prefer void on invoices/credit notes when possible. Every change needs remarks and is written to the audit log.</p>
         </div>
         <div class="ks-page-actions">
             <a class="btn btn-secondary" href="#invoices">Invoices</a>
             <a class="btn btn-secondary" href="#credit_notes">Credit notes</a>
             <a class="btn btn-secondary" href="#withdrawals">Vouchers</a>
             <a class="btn btn-secondary" href="#bank_transfers">Bank</a>
-            <a class="btn btn-secondary" href="Finance.php">Finance hub</a>
         </div>
     </div>
 
@@ -172,10 +171,10 @@ $kindLabels = [
     <?php if ($error !== ''): ?><div class="alert alert-danger"><?php echo h($error); ?></div><?php endif; ?>
 
     <div class="fin-kpi-grid">
-        <div class="fin-kpi-card is-cash"><div class="lbl">Cash on hand</div><div class="val finance-amount"><?php echo h(finance_lkr($balances['cash_on_hand'])); ?></div><div class="sub">District till balance</div></div>
-        <div class="fin-kpi-card is-bank"><div class="lbl">Bank balance</div><div class="val finance-amount"><?php echo h(finance_lkr($balances['bank'])); ?></div><div class="sub">District bank ledger</div></div>
-        <div class="fin-kpi-card is-nhq"><div class="lbl">Due to NHQ</div><div class="val finance-amount"><?php echo h(finance_lkr($balances['due_to_nhq'])); ?></div><div class="sub">Custodial census liability</div></div>
-        <div class="fin-kpi-card is-cred"><div class="lbl">Due to creditors</div><div class="val finance-amount"><?php echo h(finance_lkr($balances['due_to_creditors'])); ?></div><div class="sub">Open staff credit notes</div></div>
+        <div class="fin-kpi-card is-cash"><div class="fin-kpi-label">Cash on hand</div><div class="fin-kpi-val finance-amount"><?php echo h(finance_lkr($balances['cash_on_hand'])); ?></div><div class="fin-kpi-sub">District till balance</div></div>
+        <div class="fin-kpi-card is-bank"><div class="fin-kpi-label">Bank balance</div><div class="fin-kpi-val finance-amount"><?php echo h(finance_lkr($balances['bank'])); ?></div><div class="fin-kpi-sub">District bank ledger</div></div>
+        <div class="fin-kpi-card is-nhq"><div class="fin-kpi-label">Due to NHQ</div><div class="fin-kpi-val finance-amount"><?php echo h(finance_lkr($balances['due_to_nhq'])); ?></div><div class="fin-kpi-sub">Custodial census liability</div></div>
+        <div class="fin-kpi-card is-cred"><div class="fin-kpi-label">Due to creditors</div><div class="fin-kpi-val finance-amount"><?php echo h(finance_lkr($balances['due_to_creditors'])); ?></div><div class="fin-kpi-sub">Open staff credit notes</div></div>
     </div>
 
     <?php if ($selectedRow): ?>

@@ -89,7 +89,7 @@ $fieldVal = static function (string $action, string $current, string $postedActi
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Bank Account</title>
+    <title>Cash &amp; Bank</title>
     <?php portal_styles('../'); ?>
     <?php portal_datatable_styles(); ?>
 </head>
@@ -104,7 +104,7 @@ $fieldVal = static function (string $action, string $current, string $postedActi
     <header class="finance-hero">
         <div class="finance-hero-copy">
             <p class="finance-eyebrow">District treasury</p>
-            <h1><?php echo ks_icon('landmark', 'ks-icon', 26); ?> Bank Account</h1>
+            <h1><?php echo ks_icon('landmark', 'ks-icon', 26); ?> Cash &amp; Bank</h1>
             <p class="lede">Deposit or draw cash, and record bank statement charges or interest so the district bank balance stays matched.</p>
         </div>
         <div class="finance-hero-meta">

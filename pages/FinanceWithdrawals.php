@@ -18,6 +18,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $cy = $ptype === 'nhq_census' ? request_int('census_year', $year) : null;
         $creditNoteId = $ptype === 'staff_credit_settle' ? request_int('credit_note_id', 0) : null;
         $payFrom = request_enum('pay_from', ['cash', 'bank'], 'cash');
+        $payMethod = $payFrom === 'bank'
+            ? request_enum('pay_method', ['cash', 'bank_transfer', 'cheque'], 'bank_transfer')
+            : 'cash';
+        $chequeBookId = request_int('cheque_book_id', 0);
         $amount = finance_parse_money_input(request_string('amount', 20), false);
         $isStaff = request_string('is_staff', 5) === '1';
         $leaderId = request_int('leader_id', 0);
@@ -62,7 +66,24 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     } else {
                         $result = finance_request_withdrawal($conn, $amount, $date, $desc, $ptype, $cy, $payeeRaw, $creditNoteId, $payFrom);
                         if (!empty($result['ok'])) {
-                            flash_set('success', 'Payment request #' . (int) $result['id'] . ' submitted for authorization.');
+                            $wdId = (int) $result['id'];
+                            $msg = 'Payment request #' . $wdId . ' submitted for authorization.';
+                            if (column_exists($conn, 'finance_withdrawal', 'pay_method')) {
+                                $pm = $conn->real_escape_string($payMethod);
+                                @$conn->query('UPDATE finance_withdrawal SET pay_method=\'' . $pm . '\' WHERE id=' . $wdId);
+                            }
+                            if ($payFrom === 'bank' && $payMethod === 'cheque' && $chequeBookId > 0 && function_exists('finance_cheque_issue')) {
+                                $ch = finance_cheque_issue($conn, $chequeBookId, $date, (float) $amount, (string) ($payeeRaw['name'] ?? 'Payee'), $desc, 'withdrawal', $wdId);
+                                if (!empty($ch['ok'])) {
+                                    if (column_exists($conn, 'finance_withdrawal', 'cheque_id')) {
+                                        @$conn->query('UPDATE finance_withdrawal SET cheque_id=' . (int) $ch['id'] . ' WHERE id=' . $wdId);
+                                    }
+                                    $msg = 'Payment request #' . $wdId . ' submitted; cheque #' . ($ch['cheque_no'] ?? '') . ' issued.';
+                                } else {
+                                    $msg .= ' Cheque not issued: ' . ($ch['error'] ?? 'failed');
+                                }
+                            }
+                            flash_set('success', $msg);
                             header('Location: FinanceWithdrawals.php');
                             exit();
                         }
@@ -73,7 +94,24 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         } else {
             $result = finance_request_withdrawal($conn, $amount, $date, $desc, $ptype, $cy, $payeeRaw, $creditNoteId, $payFrom);
             if (!empty($result['ok'])) {
-                flash_set('success', 'Payment request #' . (int) $result['id'] . ' submitted for authorization.');
+                $wdId = (int) $result['id'];
+                $msg = 'Payment request #' . $wdId . ' submitted for authorization.';
+                if (column_exists($conn, 'finance_withdrawal', 'pay_method')) {
+                    $pm = $conn->real_escape_string($payMethod);
+                    @$conn->query('UPDATE finance_withdrawal SET pay_method=\'' . $pm . '\' WHERE id=' . $wdId);
+                }
+                if ($payFrom === 'bank' && $payMethod === 'cheque' && $chequeBookId > 0 && function_exists('finance_cheque_issue')) {
+                    $ch = finance_cheque_issue($conn, $chequeBookId, $date, (float) $amount, (string) ($payeeRaw['name'] ?? 'Payee'), $desc, 'withdrawal', $wdId);
+                    if (!empty($ch['ok'])) {
+                        if (column_exists($conn, 'finance_withdrawal', 'cheque_id')) {
+                            @$conn->query('UPDATE finance_withdrawal SET cheque_id=' . (int) $ch['id'] . ' WHERE id=' . $wdId);
+                        }
+                        $msg = 'Payment request #' . $wdId . ' submitted; cheque #' . ($ch['cheque_no'] ?? '') . ' issued.';
+                    } else {
+                        $msg .= ' Cheque not issued: ' . ($ch['error'] ?? 'failed');
+                    }
+                }
+                flash_set('success', $msg);
                 header('Location: FinanceWithdrawals.php');
                 exit();
             }
@@ -92,8 +130,43 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $id = request_int('id', 0);
         $result = finance_approve_withdrawal($conn, $id);
         if (!empty($result['ok'])) {
-            flash_set('success', 'Approved. Payment voucher #' . (int) ($result['voucher_id'] ?? 0) . ' issued.');
-            header('Location: PaymentVoucherView.php?id=' . (int) ($result['voucher_id'] ?? 0));
+            $voucherId = (int) ($result['voucher_id'] ?? 0);
+            // If bank+cheque was chosen but cheque was not issued at request time, try once after voucher create.
+            if (function_exists('finance_cheque_issue') && column_exists($conn, 'finance_withdrawal', 'pay_method')) {
+                $wd = finance_withdrawal_get($conn, $id);
+                if ($wd
+                    && (($wd['pay_from'] ?? '') === 'bank')
+                    && (($wd['pay_method'] ?? '') === 'cheque')
+                    && empty($wd['cheque_id'])
+                ) {
+                    $books = finance_cheque_books_list($conn, 'district', true);
+                    $bookId = $books ? (int) $books[0]['id'] : 0;
+                    if ($bookId > 0) {
+                        $ch = finance_cheque_issue(
+                            $conn,
+                            $bookId,
+                            date('Y-m-d'),
+                            (float) $wd['amount'],
+                            (string) ($wd['payee_name'] ?? 'Payee'),
+                            (string) ($wd['description'] ?? ''),
+                            'payment_voucher',
+                            $voucherId
+                        );
+                        if (!empty($ch['ok'])) {
+                            @$conn->query('UPDATE finance_withdrawal SET cheque_id=' . (int) $ch['id'] . ' WHERE id=' . (int) $id);
+                            if ($voucherId > 0 && column_exists($conn, 'finance_payment_voucher', 'cheque_id')) {
+                                @$conn->query('UPDATE finance_payment_voucher SET pay_method=\'cheque\', cheque_id=' . (int) $ch['id'] . ' WHERE id=' . $voucherId);
+                            }
+                        }
+                    }
+                } elseif ($wd && $voucherId > 0 && column_exists($conn, 'finance_payment_voucher', 'pay_method')) {
+                    $pm = $conn->real_escape_string((string) ($wd['pay_method'] ?? 'cash'));
+                    $chSql = !empty($wd['cheque_id']) ? (', cheque_id=' . (int) $wd['cheque_id']) : '';
+                    @$conn->query('UPDATE finance_payment_voucher SET pay_method=\'' . $pm . '\'' . $chSql . ' WHERE id=' . $voucherId);
+                }
+            }
+            flash_set('success', 'Approved. Payment voucher #' . $voucherId . ' issued.');
+            header('Location: PaymentVoucherView.php?id=' . $voucherId);
             exit();
         }
         $error = $result['error'] ?? 'Approve failed.';
@@ -138,6 +211,7 @@ if ($settleNote && !in_array((string) ($settleNote['status'] ?? ''), ['open', 'p
     $settleId = 0;
 }
 $defaultPurpose = $settleNote ? 'staff_credit_settle' : 'general';
+$chequeBooks = function_exists('finance_cheque_books_list') ? finance_cheque_books_list($conn, 'district', true) : [];
 $posted = static function (string $key, string $fallback = '') {
     return $_SERVER['REQUEST_METHOD'] === 'POST' ? request_string($key, 255) : $fallback;
 };
@@ -171,7 +245,6 @@ $prefill = static function (string $key, string $fromNote = '') use ($posted, $s
         </div>
         <div class="ks-page-actions">
             <a class="btn btn-secondary" href="FinanceCreditNotes.php"><?php echo ks_icon('hand-coins', 'ks-icon', 16); ?> Credit notes</a>
-            <a class="btn btn-secondary" href="Finance.php"><?php echo ks_icon('wallet', 'ks-icon', 16); ?> Finance</a>
         </div>
     </div>
     <?php render_flash($flash); ?>
@@ -249,6 +322,35 @@ $prefill = static function (string $key, string $fromNote = '') use ($posted, $s
                     </label>
                 </div>
                 <p class="hint mb-0 mt-1">Cash on hand is the default. Select bank only to deduct the district bank balance instead.</p>
+            </div>
+            <div class="col-md-6" id="pay_method_wrap" <?php echo $payFromPosted === 'bank' ? '' : 'hidden'; ?>>
+                <span class="form-label d-block">Bank pay method</span>
+                <?php $payMethodPosted = $posted('pay_method', 'bank_transfer'); ?>
+                <div class="d-flex flex-wrap gap-3 mt-1">
+                    <label class="form-check mb-0">
+                        <input class="form-check-input" type="radio" name="pay_method" value="cash" <?php echo $payMethodPosted === 'cash' ? 'checked' : ''; ?>>
+                        <span class="form-check-label">Cash</span>
+                    </label>
+                    <label class="form-check mb-0">
+                        <input class="form-check-input" type="radio" name="pay_method" value="bank_transfer" <?php echo $payMethodPosted === 'bank_transfer' || $payMethodPosted === '' ? 'checked' : ''; ?>>
+                        <span class="form-check-label">Bank transfer</span>
+                    </label>
+                    <label class="form-check mb-0">
+                        <input class="form-check-input" type="radio" name="pay_method" value="cheque" <?php echo $payMethodPosted === 'cheque' ? 'checked' : ''; ?>>
+                        <span class="form-check-label">Cheque</span>
+                    </label>
+                </div>
+                <div class="mt-2" id="cheque_book_wrap" <?php echo $payMethodPosted === 'cheque' ? '' : 'hidden'; ?>>
+                    <label class="form-label" for="cheque_book_id">Cheque book</label>
+                    <select class="form-select" id="cheque_book_id" name="cheque_book_id" data-no-search="1">
+                        <option value="">— Choose book —</option>
+                        <?php foreach ($chequeBooks as $b): ?>
+                            <option value="<?php echo (int) $b['id']; ?>" <?php echo (int) $posted('cheque_book_id') === (int) $b['id'] ? 'selected' : ''; ?>>
+                                <?php echo h($b['book_name'] . ' · next ' . $b['next_no']); ?>
+                            </option>
+                        <?php endforeach; ?>
+                    </select>
+                </div>
             </div>
         </div>
 
@@ -439,7 +541,7 @@ $prefill = static function (string $key, string $fromNote = '') use ($posted, $s
     if (staffPick.tomselect) {
       try { staffPick.tomselect.destroy(); } catch (e) {}
     }
-    staffTs = new TomSelect(staffPick, {
+    var staffCfg = {
       valueField: 'id',
       labelField: 'label',
       searchField: ['label', 'name', 'reg', 'nic', 'group'],
@@ -474,22 +576,21 @@ $prefill = static function (string $key, string $fromNote = '') use ($posted, $s
         this.wrapper.classList.add('ks-staff-pick');
       },
       onDropdownOpen: function () {
-        var self = this;
-        var control = self.control || self.wrapper;
-        if (self.dropdown && control) {
-          var w = Math.max(control.offsetWidth || 0, 280);
-          self.dropdown.style.width = w + 'px';
-          self.dropdown.style.minWidth = w + 'px';
-          self.dropdown.style.zIndex = '5000';
+        if (typeof window.ksPinTomSelectDropdown === 'function') {
+          window.ksPinTomSelectDropdown(this);
         }
-        if (Object.keys(self.options).length === 0) {
-          self.load('');
+        if (Object.keys(this.options).length === 0) {
+          this.load('');
         }
       },
       onFocus: function () {
         if (!this.isOpen) this.open();
       }
-    });
+    };
+    if (typeof window.ksTomSelectSettings === 'function') {
+      staffCfg = window.ksTomSelectSettings(staffCfg);
+    }
+    staffTs = new TomSelect(staffPick, staffCfg);
   }
 
   function syncStaffMode(fromToggle) {
@@ -568,6 +669,26 @@ $prefill = static function (string $key, string $fromNote = '') use ($posted, $s
   if (isStaff && isStaff.checked) initStaffSearch();
   purpose.addEventListener('change', syncPurpose);
   syncPurpose();
+
+  var payFromBank = document.getElementById('pay_from_bank');
+  var payFromCash = document.getElementById('pay_from_cash');
+  var payMethodWrap = document.getElementById('pay_method_wrap');
+  var chequeBookWrap = document.getElementById('cheque_book_wrap');
+  function syncPayMethod() {
+    var fromBank = !!(payFromBank && payFromBank.checked);
+    if (payMethodWrap) payMethodWrap.hidden = !fromBank;
+    var chequeOn = false;
+    document.querySelectorAll('input[name="pay_method"]').forEach(function (r) {
+      if (r.checked && r.value === 'cheque') chequeOn = true;
+    });
+    if (chequeBookWrap) chequeBookWrap.hidden = !(fromBank && chequeOn);
+  }
+  if (payFromBank) payFromBank.addEventListener('change', syncPayMethod);
+  if (payFromCash) payFromCash.addEventListener('change', syncPayMethod);
+  document.querySelectorAll('input[name="pay_method"]').forEach(function (r) {
+    r.addEventListener('change', syncPayMethod);
+  });
+  syncPayMethod();
 })();
 </script>
 </body>

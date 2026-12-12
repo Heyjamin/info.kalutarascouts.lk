@@ -3,9 +3,9 @@
 **Product:** Kalutara Scouts Data Portal (`info.kalutarascouts.lk`)  
 **Audience:** District staff, Badge Secretaries, scout leaders, finance officers, and scouts with a PIN  
 **Companion system:** Warrant / Leaders app (`adm.kalutarascouts.lk`)  
-**Guide version:** 1.2 · **Updated:** 6 December 2026
+**Guide version:** 1.8 · **Updated:** 12 December 2026
 
-This guide explains how to use every module in the portal. For technical requirements see [`SRS.md`](SRS.md); for architecture see [`spec.md`](spec.md).
+This guide explains how to use every module in the portal. For technical requirements see [`SRS.md`](SRS.md); for architecture see [`spec.md`](spec.md). Chart of Accounts with descriptions: [`CHART_OF_ACCOUNTS.md`](CHART_OF_ACCOUNTS.md).
 
 ---
 
@@ -54,7 +54,9 @@ Where enabled, a warranted leader may sign in with **NIC + warrant PIN** and is 
 
 - Use the **left sidebar** for modules you are allowed to open.
 - Use the **profile menu** (top right) for your details and **Sign out**.
-- Mobile: open the menu with the nav toggle; layout is designed for phone use on sign-in screens.
+- **Theme:** sun/moon control in the mast switches light / dark mode (saved in the browser).
+- **Sidebar collapse:** the mast menu button collapses the desktop sidebar to icons only (saved in the browser). On phone/tablet the same button opens or closes the drawer menu.
+- In Finance Hub pages, use the **top category tabs** (Overview, Cash & Bank, Collect, …). Do not rely on old “Finance hub” shortcut buttons — they were removed as redundant.
 
 ---
 
@@ -63,13 +65,14 @@ Where enabled, a warranted leader may sign in with **NIC + warrant PIN** and is 
 | Role / level | Typical access |
 | --- | --- |
 | **Administrator (portal Admin)** | Full youth CRUD, catalogues, examiners, PIN issue, events, Staff access, System integrity, all Finance admin settings |
-| **District Official** | Sees district-wide data when access level is District. **Module operations** are ticked on Staff access (register scouts, awards, events, finance view/collect, etc.). Not the same as Admin |
+| **District Official** | Sees district-wide data when access level is District. **Module and facility operations** are ticked on Staff access. Not the same as Admin |
 | **Badge Secretary** | All scouts’ awards and proficiencies — assign, correct, remove. Progress log. Limited other editing |
 | **Scout leader** | Own group (and section where scoped) only: list, report, attendance. Cannot edit awards/proficiencies |
-| **Finance collector / authoriser / approver / reconciler** | Assigned on **Bank account & officers**. Dual control on payment vouchers |
+| **Finance collector / authoriser / approver / reconciler** | Assigned on **Bank account & officers** and/or Staff access Finance ticks. Dual control on payment vouchers |
+| **Facilities (separate ticks)** | **Suppliers** · **Purchase orders** · **GRN / GIT** · **Stock** (inventory & fixed assets) · **Shop cashier** · **Shop supervisor** — each grantable on its own under Staff access → Facilities |
 | **Scout (PIN)** | Own profile, guardians, photo; view/print own report |
 
-**Important:** District Officials only get Finance (and other ops) if those boxes are ticked on **Staff access**. Admins always keep full rights.
+**Important:** District Officials only get Finance and Facilities if those boxes are ticked on **Staff access**. Admins always keep full rights.
 
 ---
 
@@ -240,8 +243,19 @@ Assign how each Warrant DB user uses **this** portal:
 
 1. Choose the person (district official / leader with a system account).
 2. Set access level: **District**, **Badge Secretary**, or **Scout leader** (group/section scope).
-3. For **District Officials**, tick **allowed operations** (register scouts, awards, events, finance view, finance collect, …).
-4. Save.
+3. For **District Officials**, open **Allowed operations** and tick modules under Overview / Scouts / Programme / Audit / Finance, plus **Facilities**.
+4. Save. Facility ticks sync into finance staff capabilities used by Procurement and Scout Shop.
+
+**Facilities checklist (each is separate):**
+
+| Tick | What they can do |
+| --- | --- |
+| Suppliers & supplier invoices | Maintain suppliers; create/post supplier invoices; EDI import |
+| Purchase orders (POs) | Create and issue purchase orders |
+| GRN / goods in transit | Mark GIT shipped; post goods received notes |
+| Stock actions | Inventory and fixed-asset create/adjust (collectors also retain stock actions) |
+| Scout Shop — cashier | POS / deliveries |
+| Scout Shop — supervisor | Cashiers catalogue + supervisor overrides (includes cashier rights) |
 
 | Level | Effect |
 | --- | --- |
@@ -249,7 +263,7 @@ Assign how each Warrant DB user uses **this** portal:
 | Badge Secretary | Progress editing across all scouts |
 | Scout leader | Group/section scope; attendance; no award/proficiency edit |
 
-Administrators are never reduced by this page.
+Administrators are never reduced by this page. Dark mode on this page uses readable contrast for the operations panel.
 
 ---
 
@@ -280,12 +294,15 @@ Currency is **LKR**. Amounts are shown right-aligned with two decimals (e.g. `LK
 
 | Capability | Typical duties |
 | --- | --- |
-| View | Open hub, reports, unpaid lists, credit notes |
-| Collector | Invoices, deposits, cash draws, bank charges/interest, credit notes, payment requests, bulk census |
+| View | Open hub, reports, unpaid lists, credit notes, COA / trial balance (read) |
+| Collector | Invoices, deposits, cash draws, bank charges/interest, credit notes, payment requests, bulk census, cheques, bank import |
 | Authoriser | Authorise payment / NHQ / credit-settlement requests; may void open credit notes |
 | DC Approver | Final approve → payment voucher (deducts cash **or** bank as selected; settles credits / NHQ as applicable) |
-| Reconciler | Prepare monthly bank reconciliation |
-| Admin | Fees, collection finish, settings, bank account, officers |
+| Reconciler | Prepare monthly bank reconciliation; review imported statement matches |
+| Procurement | Suppliers, purchase orders, GIT, GRN, supplier invoices, 3-way match, EDI import |
+| Shop cashier | Check-in, POS login, open drawer, sell, fulfil orders (registered cashiers only) |
+| Shop supervisor | Cashier admin, discount overrides, shop audit, void controls |
+| Admin | Fees, collection finish, settings, bank account, officers, COA cutover flags, integrity |
 
 Set bank account and officer flags on **Bank account & officers**. District Officials also need Finance ops on **Staff access**. On one payment, requester ≠ authoriser ≠ DC approver (admins may override; override is logged).
 
@@ -313,7 +330,11 @@ Monthly bank reconciliation (preparer ≠ reviewer)
 
 ### 13.3 Finance hub
 
-Shows cash on hand, bank, Due to NHQ, Due to creditors (staff advances), undeposited-cash warning, recent invoices, and pending payments. Use the action tiles to open each sub-page. Hub copy: collect or staff credit → cash; deposit or draw with the bank; pay by voucher from cash (or from bank when selected).
+Shows cash on hand, bank, Due to NHQ, Due to creditors (staff advances), undeposited-cash warning, recent invoices, and pending payments. The category bar covers:
+
+**Overview · Cash & Bank · Collect · Follow up · Accounting · Procurement · Assets · Inventory · Shop · Reports · Administration**
+
+Overview also links to Accounting, Procurement, Assets & inventory, Scout Shop, Cheques, and Bank import. Hub copy: collect or staff credit → cash; deposit or draw with the bank; pay by voucher from cash (or from bank when selected).
 
 ### 13.4 Census fees
 
@@ -349,7 +370,7 @@ List unpaid scouts/leaders for a year; filter by group/section; export CSV where
 3. Confirm year and paid date.  
 4. Portal issues a bulk invoice for valid unpaid rows and shows a row report for skips.
 
-### 13.8 Cash & bank
+### 13.8 Cash & Bank
 
 **Path:** `/pages/FinanceCashBank.php`
 
@@ -380,12 +401,14 @@ Print the credit note for creditor acknowledgment. Amounts on view/print must ma
 
 By default, approved payments deduct **cash on hand**. Choose **Deduct from → Bank account** only when the payment should come straight from the district bank (bank balance and Due-to-NHQ headroom are checked). The list shows a **From** column (Cash / Bank).
 
-1. **Collector** submits a request (general, NHQ census, other, or **settle staff credit**) with amount, purpose, **Deduct from** (cash default / bank), and **payee** details: name, address, contact, **NIC** (required), email and bank details (optional). Tick **Is Staff?** to search a leader payee when the purpose allows it.  
+When paying from **bank**, choose **Pay method**: cash transfer, bank transfer, or **cheque**. Cheque requires a district cheque book; the system issues the next cheque number and links it to the request/voucher (clear later under Cheques).
+
+1. **Collector** submits a request (general, NHQ census, other, or **settle staff credit**) with amount, purpose, **Deduct from** (cash default / bank), optional bank **pay method**, and **payee** details: name, address, contact, **NIC** (required), email and bank details (optional). Tick **Is Staff?** to search a leader payee when the purpose allows it.  
 2. **Authoriser** authorises (cannot be the same person as requester where enforced).  
 3. **DC Approver** approves → **payment voucher** is issued and the **selected source** is deducted. NHQ also clears Due to NHQ; staff credit settlement also clears Due to creditors. The authoriser cannot also be the DC approver on the same payment.  
 4. Reject needs a typed reason.
 
-NHQ remittance expects census collection for that year to be **finished**. For NHQ purpose, payee name/address can pre-fill from Finance settings. Settle staff credit prefills the creditor from the credit note.
+NHQ remittance expects census collection for that year to be **finished**. For NHQ purpose, payee name/address can pre-fill from Finance settings. Settle staff credit prefills the creditor from the credit note. Supplier AP payments use the same voucher flow with the supplier as payee.
 
 ### 13.11 Payment vouchers
 
@@ -411,6 +434,8 @@ View and print branded vouchers (number, amount in figures and words, purpose, p
 | Annual Balance Sheet | `/pages/FinanceReportBalanceSheet.php` | Statement of Financial Position (SL SoRP, Opening vs Closing, Notes 1–5, sign-off block); print/PDF & CSV |
 | Cash Book Report | `/pages/FinanceReportCashBook.php` | Two-column Cash & Bank Book with Contra (`C`) markers and running balances; print/PDF & CSV |
 | Bank Transactions Report | `/pages/FinanceReportBankTransactions.php` | Bank ledger statement, category summary, and headroom reconciliation; print/PDF & CSV |
+| Trial balance (COA) | `/pages/FinanceTrialBalance.php` | GAAP COA balances as at a date; logged in report generation log |
+| Scout Shop reports hub | `/pages/ShopReports.php` | Daily sales, P&L, stock, drawer, audit, generation logs |
 | Manage transactions (Admin) | `/pages/FinanceAdminTransactions.php` | Admin-only edit/remove for Invoices, Credit Notes, Voucher Payments & Bank Transactions (remarks required; recalculates all accounts & logs to audit) |
 
 Print layouts use district letterhead. Status footer: *Internal Use Only · Generated for district finance oversight*.
@@ -437,6 +462,134 @@ Print layouts use district letterhead. Status footer: *Internal Use Only · Gene
 **Path:** `/pages/CensusCollection.php` (Admin)
 
 Mark a census year **finished** (allows NHQ remittance) or **reopen** with a mandatory reason.
+
+### 13.17 Chart of Accounts, journals & cutover
+
+**Paths:** `/pages/FinanceCoa.php` · `FinanceJournal.php` · `FinanceTrialBalance.php`  
+**Full list with descriptions:** [`CHART_OF_ACCOUNTS.md`](CHART_OF_ACCOUNTS.md)
+
+Administrators set **Cutover flags** on Chart of Accounts:
+
+| Flag | Meaning |
+| --- | --- |
+| **Dual write — On** | Every ops posting (invoice, bank, voucher, …) also posts a balanced **bridge journal** into the COA. Keep On while testing COA reports. |
+| **Dual write — Off** | Only the ops day book is updated; automatic COA bridges stop. |
+| **System of record — Ops ledger** | Cash / bank / Due to NHQ / creditors remain the official balances (safe default during migration). |
+| **System of record — Chart of accounts** | COA becomes official after openings and trial balance match ops. Switch only when cutover is complete. |
+
+Also on this page:
+
+- Preview / apply **opening balances** from ops into a COA opening journal (equity plug 3010).  
+- Preview SQL: `sql/finance_coa_cutover_preview.sql`. Apply scripts: `sql/finance_coa_cutover_apply.sql` (ROLLBACK by default).  
+- Historical `finance_ledger_entry` rows are never truncated. Cash Book / Bank reports still read the day book until you decide otherwise.
+
+### 13.18 Cheques
+
+**Path:** `/pages/FinanceCheques.php`
+
+1. Create a **cheque book** (district or shop scope, start/end/next number).  
+2. Issue from **payment vouchers** (bank + pay method cheque) or **Scout Shop POS** (cheque tender).  
+3. Later **clear**, **void**, or **stop** with a reason. Cleared cheques support bank recon / import matching.
+
+### 13.19 Bank file import
+
+**Path:** `/pages/FinanceBankImport.php`
+
+Upload CSV, OFX, QIF, or simple MT940-style text. Map date / amount / description / balance. Lines are de-duplicated; the portal suggests matches to ledger bank entries and issued cheques. Unmatched lines stay as statement-only — **ledger history is never deleted**. Use with monthly bank reconciliation.
+
+### 13.20 Inventory (consumables)
+
+**Path:** `/pages/FinanceInventory.php`
+
+Maintain SKU, name, unit, qty on hand, reorder, **unit cost** (staff-only), **sell price**, promo %, barcode(s), and shop flag. Post stock in / out / adjust. Barcode scanners (keyboard wedge) work on this page, GRN, and POS — see §13.26.
+
+### 13.21 Fixed assets, depreciation & revaluation
+
+**Paths:** `/pages/FinanceAssets.php` · `FinanceAssetView.php` · `FinanceAssetDepreciation.php` · `FinanceAssetRevaluation.php`
+
+Register property & equipment (cost, residual, useful life, straight-line or reducing balance). Run **depreciation** for a period (Dr 5300 / Cr 1590). For assets on the **revaluation model**, post fair-value changes with mandatory remarks (surplus to 3200). Dispose with journal and audit.
+
+### 13.22 Procurement (suppliers → PO → GIT → GRN → invoice)
+
+**Paths:** `FinanceSuppliers.php` · `FinancePurchaseOrders.php` · `FinancePoView.php` · `FinanceGit.php` · `FinanceGrn.php` · `FinanceSupplierInvoices.php`
+
+Locked flow:
+
+1. **Register supplier** (contacts, tax/VAT, terms).  
+2. **Purchase order** (`KS-PO-…`) — lines with item or free text, qty, unit cost; issue when ready.  
+3. Optional **GIT** — mark shipped / in transit against PO lines (qty tracking; clearing journals as configured).  
+4. **GRN** (`KS-GRN-…`) — receive full or partial; updates stock (`po_receive`) and unit cost; JE Dr inventory / Cr GRN clearing (1290). Over-receive needs override remarks.  
+5. **Supplier invoice** (`KS-SI-…`) — match to PO/GRN; post to AP (2200) only when **3-way match** succeeds or a supervisor override with remarks is given.  
+6. **Pay AP** via payment voucher / cheque (payee = supplier).
+
+### 13.23 Three-way match & EDI import
+
+**Paths:** `/pages/FinanceThreeWayMatch.php` · `FinanceEdiImport.php`
+
+- Match engine compares PO qty/price ↔ GRN qty ↔ invoice qty/price within tolerances (`finance_match_qty_tol_pct`, `finance_match_amt_tol_lkr`).  
+- Statuses: matched · qty_mismatch · price_mismatch · partial · unmatched.  
+- **EDI/CSV:** upload supplier invoice files with column map; staging only — never auto-posts without match or override.
+
+### 13.24 Scout Shop (catalog, orders, bills)
+
+**Paths:** `/pages/ScoutShop.php` · `ShopOrders.php` · `ShopBillView.php` · `ShopBillPrint.php` · `ShopAccounts.php`
+
+- Staff catalog: cost + sell price + optional promo; public/scout views hide cost.  
+- No online card payments in v1.  
+- Orders (`KS-SO-…`): pickup (default) or **delivery**. Stock can reserve on order.  
+- Counter / POS sales issue printable bills (`KS-SB-…`).  
+- Sale journals: Dr shop cash/bank · Cr shop sales (net); Dr COGS · Cr shop inventory.
+
+Shared **Shop submenu** (`components/ShopSubNav.php`) on catalog and related pages: Cashiers · POS · Orders · Deliveries · Accounts · Drawer · Reports · Audit. On report pages a second row lists Daily sales · P&amp;L · Stock · Report logs · Audit. Large chevron “hub cards” were removed — use these tabs.
+
+### 13.25 Cashiers, POS sell & cash drawer
+
+**Paths:** `/pages/ShopCashiers.php` · `ShopCashier.php` · `ShopPosSession.php`
+
+1. **Register** cashier (display name, PIN hashed; optional Warrant user link; capability `shop_cashier`).  
+2. **Check in** for the shop day.  
+3. **POS login** with PIN (idle timeout from `shop_pos_idle_minutes`).  
+4. **Open drawer** (`KS-POS-…`) with opening float — required before sales.  
+5. **Sell:** scan/search SKU, cart, line/bill discounts (large discounts need supervisor), tender **cash**, **shop bank**, or **cheque**.  
+6. **POS logout** pauses selling; **day end** counts cash (expected = opening + cash sales + top-ups − drops − pay-outs), records over/short, then **check out**.
+
+Blocked if not registered, not checked in, not POS-logged-in, or no open drawer session.
+
+### 13.26 Barcode scanning
+
+**Script:** `/js/shop-barcode.js` · setting `shop_barcode_mode` (`wedge` default · `webserial` · `camera`)
+
+- HID keyboard-wedge scanners: rapid key bursts ending in Enter resolve barcode/SKU.  
+- Optional Web Serial / camera+jsQR stubs for supported devices.  
+- Used on **POS**, **GRN**, and **Inventory**. Unknown scans can be audited for cleanup.
+
+### 13.27 Deliveries / courier
+
+**Path:** `/pages/ShopDeliveries.php`
+
+Orders with fulfilment **delivery** create a delivery record (address, phone, fee, courier). Assign courier; mark dispatched / delivered / failed / returned. Still **no online pay** — COD at delivery or pay at shop before dispatch. Sale/COGS post on payment confirmation at dispatch or pickup (default).
+
+### 13.28 Shop reports & audit
+
+**Paths:** `ShopReports.php` · `ShopReportDaily.php` · `ShopReportPl.php` · `ShopReportStock.php` · `ShopAudit.php` · `ShopReportLogs.php`
+
+Open **Shop → Reports** in the Finance Hub tabs, then pick a report from the Shop report sub-tabs (not from large action cards).
+
+| Report | Use |
+| --- | --- |
+| Daily sales | Bills, gross/discount/net, tender mix, COGS, margin by business date/session |
+| Shop P&L | Sales, COGS, gross profit, operating expense, net shop result (period/FY) |
+| Stock | Qty, cost, value, reorder breaches + stock transactions |
+| Audit | Searchable trail of sales, voids, discounts, sessions, cash drops |
+| Generation logs | Who ran which report, parameters, format, time |
+
+Generating a report writes `finance_report_log` (module `shop`).
+
+### 13.29 Financial integrity (ERP)
+
+**Path:** `/pages/FinanceIntegrity.php` (Admin)
+
+Ops ledger scan/repair remains available. For COA / cheques / procurement / shop, run the read-only SQL in `sql/finance_erp_integrity_check.sql`.
 
 ---
 
@@ -481,6 +634,11 @@ Across Finance forms:
 | Cannot draw cash from bank | Check bank balance and bank draw headroom (bank minus Due to NHQ) |
 | Cannot settle staff credit | Note must be open with outstanding balance; enough balance in the selected source (cash or bank); amount ≤ outstanding |
 | Cannot void credit note | Only fully open (never partially settled) notes can be voided |
+| Cannot sell on POS | Must be registered cashier, checked in, POS-logged-in, with an **open drawer** session |
+| Cheque tender fails | Create an active cheque book (district or shop) first under Cheques |
+| Supplier invoice will not post | 3-way match must be **matched**, or enter override remarks |
+| GRN over-receive blocked | Qty above PO remaining needs override remarks |
+| Trial balance ≠ ops balances | Run openings preview on Chart of Accounts; keep dual-write on until reconciled |
 | Scout not found for a leader | Out of group/section scope |
 | Cannot assign award | Pathway order / Minimum Service Period, or missing examiner |
 | PIN forgotten | Scout leader asks ADC Admin to issue a new PIN |
@@ -512,8 +670,13 @@ Across Finance forms:
 | Invoice / bulk | `/pages/InvoiceCreate.php` · `CensusBulkCollect.php` |
 | Cash & bank / Credit notes / Payments | `/pages/FinanceCashBank.php` · `FinanceCreditNotes.php` · `FinanceWithdrawals.php` (cash or bank) |
 | Invoice / credit / voucher print | `/pages/InvoiceView.php` · `CreditNoteView.php` · `PaymentVoucherView.php` (+ Print siblings) |
-| Bank recon / reports | `/pages/FinanceBankRecon.php` · `FinanceReportStatus.php` · `FinanceReportAnnual.php` · `FinanceReportBalanceSheet.php` · `FinanceReportCashBook.php` · `FinanceReportBankTransactions.php` |
-| Bank & officers / Settings / Admin tx | `/pages/FinanceBankAccount.php` · `FinanceSettings.php` · `FinanceAdminTransactions.php` |
+| Bank recon / reports | `/pages/FinanceBankRecon.php` · `FinanceReportStatus.php` · `FinanceReportAnnual.php` · `FinanceReportBalanceSheet.php` · `FinanceReportCashBook.php` · `FinanceReportBankTransactions.php` · `FinanceTrialBalance.php` |
+| Accounting (COA) | `/pages/FinanceCoa.php` · `FinanceJournal.php` · `FinanceTrialBalance.php` |
+| Cheques / bank import | `/pages/FinanceCheques.php` · `FinanceBankImport.php` |
+| Inventory / assets | `/pages/FinanceInventory.php` · `FinanceAssets.php` · `FinanceAssetView.php` · `FinanceAssetDepreciation.php` · `FinanceAssetRevaluation.php` |
+| Procurement | `/pages/FinanceSuppliers.php` · `FinancePurchaseOrders.php` · `FinancePoView.php` · `FinanceGit.php` · `FinanceGrn.php` · `FinanceSupplierInvoices.php` · `FinanceThreeWayMatch.php` · `FinanceEdiImport.php` |
+| Scout Shop | `/pages/ScoutShop.php` · `ShopCashiers.php` · `ShopCashier.php` · `ShopOrders.php` · `ShopDeliveries.php` · `ShopPosSession.php` · `ShopAccounts.php` · `ShopBillView.php` · `ShopReports.php` |
+| Bank & officers / Settings / Admin tx | `/pages/FinanceBankAccount.php` · `FinanceSettings.php` · `FinanceAdminTransactions.php` · `FinanceIntegrity.php` |
 
 ---
 
@@ -522,6 +685,7 @@ Across Finance forms:
 | Document | Role |
 | --- | --- |
 | [`USER_GUIDE.md`](USER_GUIDE.md) (this file) | How to use the portal day to day |
+| [`CHART_OF_ACCOUNTS.md`](CHART_OF_ACCOUNTS.md) | GAAP COA list with descriptions and journal patterns |
 | [`SRS.md`](SRS.md) | Formal requirements |
 | [`spec.md`](spec.md) | Architecture and build contract |
 | [`census-finance-module-plan.md`](census-finance-module-plan.md) | Finance design and controls |
@@ -533,6 +697,8 @@ Across Finance forms:
 
 | Version | Date | Changes |
 | --- | --- | --- |
+| 1.8 | 12 December 2026 | Cutover flags explained (dual write vs system of record); Staff access **Facilities** split (suppliers / PO / GRN / stock / shop); desktop **sidebar collapse**; Finance Hub top tabs only (redundant Finance hub shortcuts removed); Shop report sub-tabs replace hub cards; dark-mode contrast for Staff access and bank officers |
+| 1.7 | 12 December 2026 | GAAP COA / journals / cutover; cheques; bank import; inventory & fixed assets (depreciation/revaluation); procurement + 3-way match/EDI; Scout Shop (cashiers, POS, drawer, delivery, reports/audit); barcode wedge; links [`CHART_OF_ACCOUNTS.md`](CHART_OF_ACCOUNTS.md) |
 | 1.6 | 11 December 2026 | **Finance Hub** reorganized into dedicated category sub-pages (`Overview`, `Collect`, `Follow up`, `Reports`, `Administration`) with a clean enterprise theme; portal-wide **Light / Dark mode theme switch** in the top bar (persisted in `localStorage`, print-safe light fallback); TomSelect dropdowns stay anchored on scroll; Cloudflare Turnstile removed from Scout Records archive and System Integrity (CSRF retained) |
 | 1.5 | 10 December 2026 | Chartered Accountant–standard Finance reports (Annual Balance Sheet, Two-Column Cash Book, Bank Transactions Report); Admin-only Finance Transaction Management with required remarks, balance recalculation & audit log; `census_nhq_outstanding()` includes FY opening Due to NHQ |
 | 1.4 | 9 December 2026 | Bulk register: optional Enable Register number rule toggle; Badge examiners: internal auto-resync by NIC & read-only personal details, external→internal NIC auto-sync from Warrant DB; sidebar Leaders & warrants link to `/sign-in` |

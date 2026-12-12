@@ -43,26 +43,37 @@ $issues = is_array($result['issues'] ?? null) ? $result['issues'] : [];
 </head>
 <body class="is-staff">
 <?php include '../components/HeaderNav.php'; ?>
-<div class="container my-4">
-    <div class="ks-page-head">
-        <div>
-            <h2><?php echo ks_icon('shield-check', 'ks-icon', 20); ?> Financial Integrity</h2>
-            <p class="lede">Scan and repair missing or partially posted ledger entries across Invoices, Credit Notes, Payment Vouchers, and Bank Transfers, remove orphaned ledger rows, and recalculate all four account balances.</p>
+<div class="container my-4 finance-hub">
+    <header class="finance-hero">
+        <div class="finance-hero-copy">
+            <p class="finance-eyebrow">Administration</p>
+            <h1><?php echo ks_icon('shield-check', 'ks-icon', 26); ?> Financial Integrity</h1>
+            <p class="lede">Scan and repair missing or partial ledger posts. Manual SQL: <code>sql/finance_integrity_check.sql</code>, <code>sql/finance_erp_integrity_check.sql</code>, COA cutover preview/apply (ROLLBACK by default).</p>
         </div>
-        <div class="ks-page-actions">
-            <a class="btn btn-secondary" href="FinanceAdminTransactions.php">Manage transactions</a>
-            <a class="btn btn-secondary" href="Finance.php">Finance hub</a>
+        <div class="finance-hero-meta">
+            <div>
+                <span class="finance-meta-label">Issues</span>
+                <strong><?php echo count($issues); ?></strong>
+            </div>
+            <div>
+                <span class="finance-meta-label">Mode</span>
+                <strong><?php echo !empty($result['applied']) ? 'Repaired' : 'Scan'; ?></strong>
+            </div>
+            <div>
+                <span class="finance-meta-label">Tools</span>
+                <strong><a href="FinanceCoa.php">COA</a></strong>
+            </div>
         </div>
-    </div>
-
+    </header>
+    <?php include '../components/FinanceNav.php'; ?>
     <?php render_flash($flash); ?>
     <?php if ($error !== ''): ?><div class="alert alert-danger"><?php echo h($error); ?></div><?php endif; ?>
 
     <div class="fin-kpi-grid">
-        <div class="fin-kpi-card is-cash"><div class="lbl">Cash on hand</div><div class="val finance-amount"><?php echo h(finance_lkr($balances['cash_on_hand'])); ?></div><div class="sub">District till balance</div></div>
-        <div class="fin-kpi-card is-bank"><div class="lbl">Bank balance</div><div class="val finance-amount"><?php echo h(finance_lkr($balances['bank'])); ?></div><div class="sub">District bank ledger</div></div>
-        <div class="fin-kpi-card is-nhq"><div class="lbl">Due to NHQ</div><div class="val finance-amount"><?php echo h(finance_lkr($balances['due_to_nhq'])); ?></div><div class="sub">Custodial census liability</div></div>
-        <div class="fin-kpi-card is-cred"><div class="lbl">Due to creditors</div><div class="val finance-amount"><?php echo h(finance_lkr($balances['due_to_creditors'])); ?></div><div class="sub">Open staff credit notes</div></div>
+        <div class="fin-kpi-card is-cash"><div class="fin-kpi-label">Cash on hand</div><div class="fin-kpi-val finance-amount"><?php echo h(finance_lkr($balances['cash_on_hand'])); ?></div><div class="fin-kpi-sub">District till balance</div></div>
+        <div class="fin-kpi-card is-bank"><div class="fin-kpi-label">Bank balance</div><div class="fin-kpi-val finance-amount"><?php echo h(finance_lkr($balances['bank'])); ?></div><div class="fin-kpi-sub">District bank ledger</div></div>
+        <div class="fin-kpi-card is-nhq"><div class="fin-kpi-label">Due to NHQ</div><div class="fin-kpi-val finance-amount"><?php echo h(finance_lkr($balances['due_to_nhq'])); ?></div><div class="fin-kpi-sub">Custodial census liability</div></div>
+        <div class="fin-kpi-card is-cred"><div class="fin-kpi-label">Due to creditors</div><div class="fin-kpi-val finance-amount"><?php echo h(finance_lkr($balances['due_to_creditors'])); ?></div><div class="fin-kpi-sub">Open staff credit notes</div></div>
     </div>
 
     <div class="ks-sheet mb-4">

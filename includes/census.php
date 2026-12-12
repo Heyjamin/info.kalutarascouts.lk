@@ -323,6 +323,12 @@ function census_sync_membership_year(mysqli $conn, int $scId): void
     $stmt->fetch();
     $stmt->close();
     if ($maxYear === null) {
+        $u = $conn->prepare('UPDATE scout SET membership_year = NULL WHERE sc_Id = ?');
+        if ($u) {
+            $u->bind_param('i', $scId);
+            $u->execute();
+            $u->close();
+        }
         return;
     }
     $y = (int) $maxYear;

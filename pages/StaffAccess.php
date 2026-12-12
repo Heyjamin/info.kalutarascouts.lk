@@ -100,6 +100,50 @@ if ($editId <= 0) {
 $editUser = $users[$editId] ?? null;
 $editOverride = $editUser ? access_fetch_override($conn, $editId) : null;
 $editOps = $editUser ? district_ops_fetch($conn, $editId) : district_ops_blank();
+// Overlay finance facility capabilities so Bank-officer grants still show here.
+if ($editUser && function_exists('finance_capability')) {
+    $editCaps = finance_capability($conn, $editId);
+    if (!empty($editCaps['procurement'])) {
+        // Legacy combined capability → show all four until re-saved with split ticks.
+        if (empty($editOps['finance_suppliers']) && empty($editOps['finance_po'])
+            && empty($editOps['finance_grn']) && empty($editOps['finance_stock'])) {
+            $editOps['finance_suppliers'] = true;
+            $editOps['finance_po'] = true;
+            $editOps['finance_grn'] = true;
+            $editOps['finance_stock'] = true;
+        }
+    }
+    if (!empty($editCaps['shop_cashier'])) {
+        $editOps['finance_shop_cashier'] = true;
+    }
+    if (!empty($editCaps['shop_supervisor'])) {
+        $editOps['finance_shop_supervisor'] = true;
+        $editOps['finance_shop_cashier'] = true;
+    }
+    if (
+        !empty($editCaps['collector'])
+        || !empty($editCaps['authorizer'])
+        || !empty($editCaps['dc_approver'])
+        || !empty($editCaps['reconciler'])
+        || !empty($editCaps['procurement'])
+        || !empty($editCaps['shop_cashier'])
+        || !empty($editCaps['shop_supervisor'])
+    ) {
+        $editOps['finance_view'] = true;
+    }
+    if (!empty($editCaps['collector'])) {
+        $editOps['finance_collect'] = true;
+    }
+    if (!empty($editCaps['authorizer'])) {
+        $editOps['finance_authorize'] = true;
+    }
+    if (!empty($editCaps['dc_approver'])) {
+        $editOps['finance_dc'] = true;
+    }
+    if (!empty($editCaps['reconciler'])) {
+        $editOps['finance_reconcile'] = true;
+    }
+}
 $editLevelPrefill = (string) ($editOverride['access_level'] ?? '');
 if ($editLevelPrefill === '' && $editUser) {
     $effPreview = resolve_staff_access($conn, $conn_wdb, $editId, (string) $editUser['role'], (string) $editUser['email']);
@@ -112,12 +156,31 @@ $rows = [];
 foreach ($users as $uid => $u) {
     $detected = access_lookup_leader($conn_wdb, (string) $u['email']);
     $effective = resolve_staff_access($conn, $conn_wdb, $uid, (string) $u['role'], (string) $u['email']);
+    $opsRow = district_ops_fetch($conn, $uid);
+    if (function_exists('finance_capability')) {
+        $capsRow = finance_capability($conn, $uid);
+        if (!empty($capsRow['procurement'])
+            && empty($opsRow['finance_suppliers']) && empty($opsRow['finance_po'])
+            && empty($opsRow['finance_grn']) && empty($opsRow['finance_stock'])) {
+            $opsRow['finance_suppliers'] = true;
+            $opsRow['finance_po'] = true;
+            $opsRow['finance_grn'] = true;
+            $opsRow['finance_stock'] = true;
+        }
+        if (!empty($capsRow['shop_cashier'])) {
+            $opsRow['finance_shop_cashier'] = true;
+        }
+        if (!empty($capsRow['shop_supervisor'])) {
+            $opsRow['finance_shop_supervisor'] = true;
+            $opsRow['finance_shop_cashier'] = true;
+        }
+    }
     $rows[] = [
         'user' => $u,
         'detected' => $detected,
         'effective' => $effective,
         'override' => access_fetch_override($conn, $uid),
-        'ops' => district_ops_fetch($conn, $uid),
+        'ops' => $opsRow,
     ];
 }
 
@@ -133,15 +196,6 @@ foreach ($opsDefs as $key => $meta) {
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Staff access</title>
     <?php portal_styles('../'); ?>
-    <style>
-      .ops-panel { display: none; margin-top: 0.75rem; padding: 0.9rem 1rem; border: 1px solid rgba(74,34,120,.14); border-radius: 12px; background: linear-gradient(180deg,#fcfaff,#f7f2fc); }
-      .ops-panel.is-open { display: block; }
-      .ops-group { margin: 0 0 0.85rem; }
-      .ops-group h4 { margin: 0 0 0.4rem; font-size: 0.82rem; letter-spacing: .04em; text-transform: uppercase; color: #4a2278; }
-      .ops-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 0.35rem 0.85rem; }
-      .ops-grid label { display: flex; gap: 0.45rem; align-items: flex-start; margin: 0; font-size: 0.9rem; font-weight: 500; }
-      .ops-grid input { margin-top: 0.2rem; }
-    </style>
 </head>
 <body class="is-staff">
 <?php include '../components/HeaderNav.php'; ?>
@@ -149,7 +203,7 @@ foreach ($opsDefs as $key => $meta) {
     <div class="ks-page-head">
         <div>
             <h2><?php echo ks_icon('shield', 'ks-icon', 20); ?> Staff access</h2>
-            <p class="lede">Administrators keep full access. District Officials only receive the module operations you assign here.</p>
+            <p class="lede">Administrators keep full access. District Officials only receive the module and facility operations you assign here.</p>
         </div>
     </div>
     <div class="ks-sheet ks-role-guide">
@@ -166,6 +220,7 @@ foreach ($opsDefs as $key => $meta) {
                 <strong>District Official</strong>
                 <ul>
                     <li>Sees all scout groups when a module is assigned, but only the operations you tick below.</li>
+                    <li>Facility ops (Suppliers, POs, GRN, Stock, Scout Shop) are granted separately here.</li>
                     <li>With no operations assigned, they cannot use district modules.</li>
                 </ul>
             </li>
@@ -237,8 +292,8 @@ foreach ($opsDefs as $key => $meta) {
 
                 <div class="col-12">
                     <div class="ops-panel<?php echo $editLevelPrefill === ACCESS_DISTRICT ? ' is-open' : ''; ?>" id="district-ops-panel">
-                        <h3 style="margin:0 0 .55rem;font-size:1.02rem;">Allowed operations</h3>
-                        <p class="hint" style="margin-top:0;">Tick every module this District Official may use. Administrators always have all operations.</p>
+                        <h3 class="ops-panel-title">Allowed operations</h3>
+                        <p class="hint ops-panel-lede">Tick every module and facility this District Official may use. Administrators always have all operations.</p>
                         <?php foreach ($opsByGroup as $group => $items): ?>
                             <div class="ops-group">
                                 <h4><?php echo h($group); ?></h4>

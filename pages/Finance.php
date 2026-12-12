@@ -61,21 +61,21 @@ $kpis = [
         'value' => $balances['cash_on_hand'],
         'meta' => $undep['warning']
             ? ('On hand ~' . (int) $undep['days'] . ' days — deposit or spend via voucher')
-            : 'Receipts, draws, and staff credits',
+            : 'May include census cash until remitted',
         'tone' => $undep['warning'] ? 'is-warn' : '',
         'icon' => 'cash',
     ],
     [
         'label' => 'District bank',
         'value' => $balances['bank'],
-        'meta' => 'Draw headroom ' . finance_lkr($headroom),
+        'meta' => 'Draw headroom ' . finance_lkr($headroom) . ' (bank − Due to NHQ)',
         'tone' => 'is-primary',
         'icon' => 'bank',
     ],
     [
         'label' => 'Due to NHQ',
         'value' => $balances['due_to_nhq'],
-        'meta' => 'Census held for remittance',
+        'meta' => 'Census held for remittance (custodial)',
         'tone' => 'is-warn',
         'icon' => 'nhq',
     ],
@@ -94,7 +94,7 @@ if ($canCollect) {
         'key' => 'collect',
         'label' => 'Collect',
         'icon' => 'invoice',
-        'hint' => 'Record money received, deposits, draws & staff advances',
+        'hint' => 'Issue invoices, bulk census receipts, and staff credit notes',
         'items' => [
             ['href' => 'InvoiceCreate.php', 'title' => 'New invoice', 'desc' => 'Collect census, donation or other cash', 'tone' => 'primary', 'icon' => 'invoice'],
             ['href' => 'CensusBulkCollect.php', 'title' => 'Bulk census CSV', 'desc' => 'Download template, fill, upload many payments', 'tone' => '', 'icon' => 'csv'],
@@ -134,6 +134,8 @@ $workspace['reports'] = [
         ['href' => 'FinanceReportBalanceSheet.php?fy=' . rawurlencode($fy), 'title' => 'Annual Balance Sheet', 'desc' => 'Statement of Financial Position (FY ' . $fy . ')', 'tone' => '', 'icon' => 'scale'],
         ['href' => 'FinanceReportCashBook.php?fy=' . rawurlencode($fy), 'title' => 'Cash Book', 'desc' => 'Two-column Cash & Bank ledger with contra', 'tone' => '', 'icon' => 'book-open'],
         ['href' => 'FinanceReportBankTransactions.php?fy=' . rawurlencode($fy), 'title' => 'Bank Transactions', 'desc' => 'Bank ledger statement & headroom recon', 'tone' => '', 'icon' => 'bank'],
+        ['href' => 'FinanceTrialBalance.php', 'title' => 'Trial balance', 'desc' => 'GAAP COA trial balance as at date', 'tone' => '', 'icon' => 'scale'],
+        ['href' => 'ShopReports.php', 'title' => 'Scout Shop reports', 'desc' => 'Daily sales · P&L · stock · drawer · audit', 'tone' => '', 'icon' => 'annual'],
     ],
 ];
 $canEditBank = finance_can_edit_bank_account($conn_wdb instanceof mysqli ? $conn_wdb : null);
@@ -212,22 +214,7 @@ if ($activeTab !== 'overview' && isset($workspace[$activeTab])) {
         </div>
     </header>
 
-    <nav class="fin-hub-tabs" aria-label="Finance Hub categories">
-        <a class="fin-hub-tab <?php echo $activeTab === 'overview' ? 'is-active' : ''; ?>" href="Finance.php?tab=overview">
-            <?php echo ks_icon('layout-dashboard', 'ks-icon', 16); ?> Overview
-        </a>
-        <?php if ($canCollect): ?>
-            <a class="fin-hub-tab" href="FinanceCashBank.php">
-                <?php echo $finIcon('bank'); ?> Bank Account
-            </a>
-        <?php endif; ?>
-        <?php foreach ($workspace as $tabKey => $grp): ?>
-            <a class="fin-hub-tab <?php echo $activeTab === $tabKey ? 'is-active' : ''; ?>" href="Finance.php?tab=<?php echo rawurlencode($tabKey); ?>">
-                <?php echo $finIcon($grp['icon']); ?> <?php echo h($grp['label']); ?>
-                <span class="fin-hub-count"><?php echo count($grp['items']); ?></span>
-            </a>
-        <?php endforeach; ?>
-    </nav>
+    <?php include __DIR__ . '/../components/FinanceNav.php'; ?>
 
     <?php render_flash($flash); ?>
 
@@ -261,6 +248,65 @@ if ($activeTab !== 'overview' && isset($workspace[$activeTab])) {
                         <span class="dash-kpi-meta"><?php echo h($kpi['meta']); ?></span>
                     </article>
                 <?php endforeach; ?>
+            </div>
+        </section>
+
+        <section class="dash-zone finance-zone" aria-label="Modules">
+            <div class="dash-zone-head">
+                <h2><?php echo ks_icon('layout-grid', 'ks-icon', 18); ?> Modules</h2>
+                <p>Accounting · procurement · assets · inventory · Scout Shop</p>
+            </div>
+            <div class="finance-action-grid">
+                <a class="finance-action" href="FinanceCoa.php">
+                    <span class="finance-action-icon" aria-hidden="true"><?php echo ks_icon('book-open', 'ks-icon', 18); ?></span>
+                    <span class="finance-action-copy">
+                        <strong>Accounting</strong>
+                        <span>COA · journals · trial balance · cutover</span>
+                    </span>
+                    <span class="finance-action-chevron" aria-hidden="true"><?php echo ks_icon('chevron-right', 'ks-icon', 16); ?></span>
+                </a>
+                <a class="finance-action" href="FinanceSuppliers.php">
+                    <span class="finance-action-icon" aria-hidden="true"><?php echo ks_icon('truck', 'ks-icon', 18); ?></span>
+                    <span class="finance-action-copy">
+                        <strong>Procurement</strong>
+                        <span>Suppliers · PO · GRN · GIT · 3-way match</span>
+                    </span>
+                    <span class="finance-action-chevron" aria-hidden="true"><?php echo ks_icon('chevron-right', 'ks-icon', 16); ?></span>
+                </a>
+                <a class="finance-action" href="FinanceAssets.php">
+                    <span class="finance-action-icon" aria-hidden="true"><?php echo ks_icon('building', 'ks-icon', 18); ?></span>
+                    <span class="finance-action-copy">
+                        <strong>Assets &amp; inventory</strong>
+                        <span>Fixed assets · depreciation · consumables</span>
+                    </span>
+                    <span class="finance-action-chevron" aria-hidden="true"><?php echo ks_icon('chevron-right', 'ks-icon', 16); ?></span>
+                </a>
+                <a class="finance-action primary" href="ScoutShop.php">
+                    <span class="finance-action-icon" aria-hidden="true"><?php echo ks_icon('store', 'ks-icon', 18); ?></span>
+                    <span class="finance-action-copy">
+                        <strong>Scout Shop</strong>
+                        <span>Catalog · cashiers · POS · deliveries · reports</span>
+                    </span>
+                    <span class="finance-action-chevron" aria-hidden="true"><?php echo ks_icon('chevron-right', 'ks-icon', 16); ?></span>
+                </a>
+                <?php if ($canCollect): ?>
+                <a class="finance-action" href="FinanceCheques.php">
+                    <span class="finance-action-icon" aria-hidden="true"><?php echo ks_icon('file-check', 'ks-icon', 18); ?></span>
+                    <span class="finance-action-copy">
+                        <strong>Cheques</strong>
+                        <span>Cheque books · clear · void · stop</span>
+                    </span>
+                    <span class="finance-action-chevron" aria-hidden="true"><?php echo ks_icon('chevron-right', 'ks-icon', 16); ?></span>
+                </a>
+                <a class="finance-action" href="FinanceBankImport.php">
+                    <span class="finance-action-icon" aria-hidden="true"><?php echo ks_icon('upload', 'ks-icon', 18); ?></span>
+                    <span class="finance-action-copy">
+                        <strong>Bank import</strong>
+                        <span>CSV / OFX / QIF / MT940 statement lines</span>
+                    </span>
+                    <span class="finance-action-chevron" aria-hidden="true"><?php echo ks_icon('chevron-right', 'ks-icon', 16); ?></span>
+                </a>
+                <?php endif; ?>
             </div>
         </section>
 

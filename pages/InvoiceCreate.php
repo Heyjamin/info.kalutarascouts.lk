@@ -309,7 +309,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             <h2><?php echo ks_icon('receipt', 'ks-icon', 20); ?> New invoice / receipt</h2>
             <p class="lede">Record who paid — scout, leader, well-wisher, or other cash deposit. Census marks membership paid; other purposes do not.</p>
         </div>
-        <a class="btn btn-secondary" href="Finance.php"><?php echo ks_icon('wallet', 'ks-icon', 16); ?> Finance</a>
     </div>
     <?php render_flash($flash); ?>
     <?php render_finance_error($error); ?>
@@ -556,7 +555,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if (otherStaffPick.tomselect) {
       try { otherStaffPick.tomselect.destroy(); } catch (e) {}
     }
-    otherStaffTs = new TomSelect(otherStaffPick, {
+    var otherCfg = {
       valueField: 'id',
       labelField: 'label',
       searchField: ['label', 'name', 'reg', 'nic'],
@@ -588,8 +587,17 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
       },
       onInitialize: function () {
         this.wrapper.classList.add('ks-tomselect');
+      },
+      onDropdownOpen: function () {
+        if (typeof window.ksPinTomSelectDropdown === 'function') {
+          window.ksPinTomSelectDropdown(this);
+        }
       }
-    });
+    };
+    if (typeof window.ksTomSelectSettings === 'function') {
+      otherCfg = window.ksTomSelectSettings(otherCfg);
+    }
+    otherStaffTs = new TomSelect(otherStaffPick, otherCfg);
   }
 
   function syncOtherStaff() {
@@ -608,7 +616,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
   function remoteSelect(el, type, onPick) {
     if (!el || typeof TomSelect === 'undefined') return null;
-    return new TomSelect(el, {
+    var cfg = {
       valueField: 'id',
       labelField: 'label',
       searchField: ['label', 'name', 'reg'],
@@ -646,8 +654,17 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
       },
       onInitialize: function () {
         this.wrapper.classList.add('ks-tomselect');
+      },
+      onDropdownOpen: function () {
+        if (typeof window.ksPinTomSelectDropdown === 'function') {
+          window.ksPinTomSelectDropdown(this);
+        }
       }
-    });
+    };
+    if (typeof window.ksTomSelectSettings === 'function') {
+      cfg = window.ksTomSelectSettings(cfg);
+    }
+    return new TomSelect(el, cfg);
   }
 
   payerRadios.forEach(function (r) { r.addEventListener('change', syncPanels); });

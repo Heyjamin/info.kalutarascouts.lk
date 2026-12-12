@@ -151,15 +151,20 @@ if ($print) {
             <p class="lede">FY <?php echo h($fy); ?> (<?php echo h($dates['start']); ?> to <?php echo h($dates['end']); ?>)</p>
         </div>
         <div class="ks-page-actions">
-            <form method="get" class="d-flex gap-2" style="display:flex;gap:.5rem;flex-wrap:wrap;align-items:center;">
-                <input class="form-control" name="fy" value="<?php echo h($fy); ?>" style="max-width:8rem">
-                <button class="btn btn-secondary" type="submit">Open</button>
-            </form>
             <a class="btn btn-secondary" href="?fy=<?php echo urlencode($fy); ?>&export=csv"><?php echo ks_icon('file-spreadsheet', 'ks-icon', 16); ?> CSV</a>
             <a class="btn btn-secondary" href="?fy=<?php echo urlencode($fy); ?>&print=1" target="_blank"><?php echo ks_icon('printer', 'ks-icon', 16); ?> Print / PDF</a>
-            <a class="btn btn-secondary" href="Finance.php"><?php echo ks_icon('wallet', 'ks-icon', 16); ?> Finance</a>
         </div>
     </div>
+
+    <form method="get" class="ks-sheet ks-filterbar fin-filter-bar mb-3">
+        <div class="ks-filter-field">
+            <label class="form-label" for="annual_fy">Financial year</label>
+            <input class="form-control" id="annual_fy" name="fy" value="<?php echo h($fy); ?>" maxlength="20">
+        </div>
+        <div class="ks-filter-actions">
+            <button class="btn btn-primary" type="submit"><?php echo ks_icon('funnel', 'ks-icon', 16); ?> Open FY</button>
+        </div>
+    </form>
 
     <div class="ks-sheet mb-3">
         <h3>Receipts by type</h3>
