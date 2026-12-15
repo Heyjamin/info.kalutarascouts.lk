@@ -73,7 +73,7 @@ $pageTitles = [
     '/pages/Proficiencies.php' => 'Proficiencies',
     '/pages/AssignAward.php' => 'Assign award',
     '/pages/AssignProficiency.php' => 'Assign proficiency',
-    '/pages/AwardRequest.php' => 'Award request',
+    '/pages/AwardRequest.php' => 'Bulk award request',
     '/pages/AwardRequests.php' => 'Award requests',
     '/pages/AwardRequestReview.php' => 'Review award request',
     '/pages/ScoutAwardRequest.php' => 'Request a badge',
@@ -290,8 +290,8 @@ $noticeCount = count($mastNotices);
                 <?php if ($canEditProgress): ?>
                 <a class="<?php echo $active('/pages/AssignAward.php') || $active('/pages/AssignProficiency.php') || $active('/pages/EditProgress.php') ? 'is-active' : ''; ?>" href="/pages/AssignAward.php" title="Assign award / badge"><?php echo $navIco('assign'); ?> Assign award / badge</a>
                 <?php endif; ?>
-                <?php if ($accessLevel === 'leader'): ?>
-                <a class="<?php echo $active('/pages/AwardRequest.php') || $active('/pages/AwardRequestPrint.php') ? 'is-active' : ''; ?>" href="/pages/AwardRequest.php" title="Award requests"><?php echo $navIco('assign'); ?> Award requests</a>
+                <?php if ($accessLevel === 'leader' || $isPortalAdmin): ?>
+                <a class="<?php echo $active('/pages/AwardRequest.php') ? 'is-active' : ''; ?>" href="/pages/AwardRequest.php" title="Bulk award request"><?php echo $navIco('assign'); ?> Bulk award request</a>
                 <?php endif; ?>
                 <?php if ($accessLevel === 'badge_secretary' || $isPortalAdmin): ?>
                 <a class="<?php echo $active('/pages/AwardRequests.php') || $active('/pages/AwardRequestReview.php') ? 'is-active' : ''; ?>" href="/pages/AwardRequests.php" title="Award requests"><?php echo $navIco('assign'); ?> Award requests</a>

@@ -63,6 +63,8 @@ function ensure_award_request_schema(mysqli $conn): void
           `contact_number` VARCHAR(40) NOT NULL DEFAULT '',
           `email` VARCHAR(150) NOT NULL DEFAULT '',
           `appointment_year` SMALLINT UNSIGNED NOT NULL,
+          `valid_from` DATE NULL DEFAULT NULL,
+          `valid_until` DATE NULL DEFAULT NULL,
           `is_current` TINYINT(1) NOT NULL DEFAULT 1,
           `note` VARCHAR(255) NOT NULL DEFAULT '',
           `appointed_by` VARCHAR(60) NULL DEFAULT NULL,
@@ -73,6 +75,16 @@ function ensure_award_request_schema(mysqli $conn): void
           KEY `idx_bsa_user` (`wdb_user_id`)
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci"
     );
+    if (function_exists('column_exists') && function_exists('table_exists') && table_exists($conn, 'badge_secretary_appointment')) {
+        if (!column_exists($conn, 'badge_secretary_appointment', 'valid_from')) {
+            @$conn->query('ALTER TABLE `badge_secretary_appointment` ADD COLUMN `valid_from` DATE NULL DEFAULT NULL AFTER `appointment_year`');
+            column_exists($conn, 'badge_secretary_appointment', 'valid_from', true);
+        }
+        if (!column_exists($conn, 'badge_secretary_appointment', 'valid_until')) {
+            @$conn->query('ALTER TABLE `badge_secretary_appointment` ADD COLUMN `valid_until` DATE NULL DEFAULT NULL AFTER `valid_from`');
+            column_exists($conn, 'badge_secretary_appointment', 'valid_until', true);
+        }
+    }
     if (function_exists('ensure_examiner_schema')) {
         ensure_examiner_schema($conn);
     }
@@ -84,10 +96,16 @@ function award_request_can_review(): bool
         || (function_exists('access_is_portal_admin') && access_is_portal_admin());
 }
 
+function award_request_can_submit_bulk(): bool
+{
+    return (function_exists('access_is_leader') && access_is_leader())
+        || (function_exists('access_is_portal_admin') && access_is_portal_admin());
+}
+
 function require_award_leader(): void
 {
     require_staff();
-    if (!function_exists('access_is_leader') || !access_is_leader()) {
+    if (!award_request_can_submit_bulk()) {
         access_deny();
     }
 }
@@ -141,24 +159,9 @@ function award_request_can_print(array $row): bool
 /** @return list<string> */
 function award_request_leader_sections(mysqli $conn): array
 {
-    $named = function_exists('access_section_values') ? access_section_values() : [];
-    $named = array_values(array_unique(array_filter(array_map('strval', $named))));
-    if ($named) {
-        return $named;
-    }
-    if (!function_exists('access_scout_scope_sql')) {
-        return [];
-    }
-    $scope = access_scout_scope_sql('', false);
-    $out = [];
-    $res = @$conn->query("SELECT DISTINCT sc_Section FROM scout WHERE {$scope} AND sc_Section IS NOT NULL AND sc_Section <> '' ORDER BY sc_Section");
-    while ($res && ($row = $res->fetch_assoc())) {
-        $out[] = (string) $row['sc_Section'];
-    }
-    if ($res) {
-        $res->free();
-    }
-    return $out;
+    return function_exists('scout_section_names')
+        ? scout_section_names()
+        : ['Supipi', 'Singithi', 'Cub', 'Junior Scout', 'Senior Scout', 'Rover'];
 }
 
 function award_request_section_allowed(mysqli $conn, string $section): bool
@@ -171,23 +174,33 @@ function award_request_section_allowed(mysqli $conn, string $section): bool
     return false;
 }
 
+function award_request_is_district_requester(): bool
+{
+    return function_exists('access_is_portal_admin') && access_is_portal_admin();
+}
+
 /** @return list<array<string,mixed>> */
 function award_request_group_scouts(mysqli $conn, string $section): array
 {
-    if (!function_exists('access_scout_scope_sql') || $section === '') {
+    if ($section === '') {
         return [];
     }
-    $scope = access_scout_scope_sql('s', false);
-    $sql = "SELECT s.sc_RegNo, s.sc_firstName, s.sc_lastName, s.sc_DOB, s.sc_Section
+    $where = [
+        "COALESCE(s.membership_status,'active') = 'active'",
+        'COALESCE(s.sc_status,1) = 1',
+    ];
+    if (!award_request_is_district_requester()) {
+        $scope = function_exists('access_scout_scope_sql') ? access_scout_scope_sql('s', false) : '0=1';
+        $where[] = $scope;
+    }
+    $sql = 'SELECT s.sc_RegNo, s.sc_firstName, s.sc_lastName, s.sc_DOB, s.sc_Section, s.sc_Group
             FROM scout s
-            WHERE {$scope}
-              AND COALESCE(s.membership_status,'active') = 'active'
-              AND COALESCE(s.sc_status,1) = 1
-            ORDER BY s.sc_firstName, s.sc_lastName, s.sc_RegNo";
+            WHERE ' . implode(' AND ', $where) . '
+            ORDER BY s.sc_Group, s.sc_firstName, s.sc_lastName, s.sc_RegNo';
     $rows = [];
     $res = @$conn->query($sql);
     while ($res && ($row = $res->fetch_assoc())) {
-        if (!sections_match((string) ($row['sc_Section'] ?? ''), $section)) {
+        if (!function_exists('sections_match') || !sections_match((string) ($row['sc_Section'] ?? ''), $section)) {
             continue;
         }
         $rows[] = $row;
@@ -303,7 +316,9 @@ function award_request_validate_lines(mysqli $conn, string $kind, string $sectio
             continue;
         }
         if ($source === 'leader' && !award_request_scout_in_group($conn, $reg, $section)) {
-            $errors[] = ['line' => $n, 'message' => $who . ' is not in your Scout group for this section.'];
+            $errors[] = ['line' => $n, 'message' => award_request_is_district_requester()
+                ? $who . ' is not an active scout in the ' . $section . ' section.'
+                : $who . ' is not in your Scout group for this section.'];
             continue;
         }
         if ($source === 'scout' && $reg !== (string) ($_SESSION['scout_reg_no'] ?? '')) {
@@ -924,42 +939,124 @@ function badge_secretary_current(mysqli $conn): ?array
     return $row ?: null;
 }
 
+function badge_secretary_for_user(mysqli $conn, int $userId): ?array
+{
+    if ($userId <= 0) {
+        return null;
+    }
+    ensure_award_request_schema($conn);
+    $stmt = $conn->prepare('SELECT * FROM badge_secretary_appointment WHERE wdb_user_id = ? AND is_current = 1 ORDER BY id DESC LIMIT 1');
+    if (!$stmt) {
+        return null;
+    }
+    $stmt->bind_param('i', $userId);
+    $stmt->execute();
+    $row = $stmt->get_result()->fetch_assoc();
+    $stmt->close();
+    return $row ?: null;
+}
+
+/** open, pending, expired, or none. A row saved before dates existed uses its appointment year. */
+function badge_secretary_period_status(?array $row): string
+{
+    if (!$row || (int) ($row['is_current'] ?? 0) !== 1) {
+        return 'none';
+    }
+    $from = trim((string) ($row['valid_from'] ?? ''));
+    $until = trim((string) ($row['valid_until'] ?? ''));
+    if ($from === '' || $until === '') {
+        $year = (int) ($row['appointment_year'] ?? 0);
+        if ($year >= 2000 && $year <= 2100) {
+            $from = sprintf('%04d-01-01', $year);
+            $until = sprintf('%04d-12-31', $year);
+        }
+    }
+    $today = date('Y-m-d');
+    if ($from !== '' && $today < $from) {
+        return 'pending';
+    }
+    if ($until !== '' && $today > $until) {
+        return 'expired';
+    }
+    return 'open';
+}
+
+function badge_secretary_access_open(mysqli $conn, int $userId): bool
+{
+    return badge_secretary_period_status(badge_secretary_for_user($conn, $userId)) === 'open';
+}
+
+function badge_secretary_period_label(?array $row): string
+{
+    if (!$row) {
+        return '';
+    }
+    $from = trim((string) ($row['valid_from'] ?? ''));
+    $until = trim((string) ($row['valid_until'] ?? ''));
+    if ($from === '' || $until === '') {
+        $year = (int) ($row['appointment_year'] ?? 0);
+        return $year > 0 ? 'Year ' . $year : '';
+    }
+    $fmt = static function (string $d): string {
+        $ts = strtotime($d);
+        return $ts ? date('j M Y', $ts) : $d;
+    };
+    return $fmt($from) . ' – ' . $fmt($until);
+}
+
 function badge_secretary_appoint(mysqli $conn, int $userId, array $fields): array
 {
     ensure_award_request_schema($conn);
     $name = mb_substr(trim((string) ($fields['full_name'] ?? '')), 0, 150);
     $phone = mb_substr(trim((string) ($fields['contact_number'] ?? '')), 0, 40);
     $email = mb_substr(trim((string) ($fields['email'] ?? '')), 0, 150);
-    $year = (int) ($fields['appointment_year'] ?? 0);
+    $from = trim((string) ($fields['valid_from'] ?? ''));
+    $until = trim((string) ($fields['valid_until'] ?? ''));
     $note = mb_substr(trim((string) ($fields['note'] ?? '')), 0, 255);
     if ($userId <= 0 || $name === '') {
         return ['ok' => false, 'error' => 'Enter the Badge Secretary name.'];
     }
-    if ($year < 2000 || $year > 2100) {
-        return ['ok' => false, 'error' => 'Enter the appointment year.'];
+    if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $from) || !preg_match('/^\d{4}-\d{2}-\d{2}$/', $until)) {
+        return ['ok' => false, 'error' => 'Enter the validity start date and end date.'];
     }
+    if ($until < $from) {
+        return ['ok' => false, 'error' => 'The validity end date must be on or after the start date.'];
+    }
+    $year = (int) substr($from, 0, 4);
     $by = current_username();
     $current = badge_secretary_current($conn);
     if ($current && (int) $current['wdb_user_id'] === $userId) {
-        $stmt = $conn->prepare('UPDATE badge_secretary_appointment SET full_name=?, contact_number=?, email=?, appointment_year=?, note=?, appointed_by=? WHERE id=?');
+        $stmt = $conn->prepare('UPDATE badge_secretary_appointment SET full_name=?, contact_number=?, email=?, appointment_year=?, valid_from=?, valid_until=?, note=?, appointed_by=? WHERE id=?');
         if (!$stmt) {
             return ['ok' => false, 'error' => 'Could not update the Badge Secretary.'];
         }
         $id = (int) $current['id'];
-        $stmt->bind_param('sssissi', $name, $phone, $email, $year, $note, $by, $id);
+        $stmt->bind_param('sssissssi', $name, $phone, $email, $year, $from, $until, $note, $by, $id);
         $ok = $stmt->execute();
         $stmt->close();
         return $ok ? ['ok' => true] : ['ok' => false, 'error' => 'Could not update the Badge Secretary.'];
     }
     $conn->query('UPDATE badge_secretary_appointment SET is_current = 0, closed_at = NOW() WHERE is_current = 1');
-    $stmt = $conn->prepare('INSERT INTO badge_secretary_appointment (wdb_user_id, full_name, contact_number, email, appointment_year, is_current, note, appointed_by) VALUES (?,?,?,?,?,1,?,?)');
+    $stmt = $conn->prepare('INSERT INTO badge_secretary_appointment (wdb_user_id, full_name, contact_number, email, appointment_year, valid_from, valid_until, is_current, note, appointed_by) VALUES (?,?,?,?,?,?,?,1,?,?)');
     if (!$stmt) {
         return ['ok' => false, 'error' => 'Could not save the Badge Secretary.'];
     }
-    $stmt->bind_param('isssiss', $userId, $name, $phone, $email, $year, $note, $by);
+    $stmt->bind_param('isssissss', $userId, $name, $phone, $email, $year, $from, $until, $note, $by);
     $ok = $stmt->execute();
     $stmt->close();
     return $ok ? ['ok' => true] : ['ok' => false, 'error' => 'Could not save the Badge Secretary.'];
+}
+
+function badge_secretary_login_blocked(array $access): bool
+{
+    return !empty($access['badge_secretary_expired']) && (string) ($access['level'] ?? '') === ACCESS_NONE;
+}
+
+function badge_secretary_block_session(): void
+{
+    $_SESSION = [
+        'login_notice' => 'This Badge Secretary appointment is outside its validity period. Sign-in stays closed until an administrator extends the dates in Staff access.',
+    ];
 }
 
 function badge_secretary_close_user(mysqli $conn, int $userId): void

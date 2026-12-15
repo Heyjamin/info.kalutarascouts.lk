@@ -63,13 +63,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $error = 'Choose a section in your Scout group.';
     } else {
         $acc = staff_access();
+        $adminRequester = function_exists('access_is_portal_admin') && access_is_portal_admin();
         $result = award_request_submit($conn, [
             'request_kind' => $kind,
             'section_name' => $section,
             'source' => 'leader',
             'requester_label' => current_username(),
-            'group_name' => (string) ($acc['group_names'][0] ?? ''),
-            'wdb_group_id' => (int) ($acc['group_ids'][0] ?? 0),
+            'group_name' => $adminRequester ? '' : (string) ($acc['group_names'][0] ?? ''),
+            'wdb_group_id' => $adminRequester ? 0 : (int) ($acc['group_ids'][0] ?? 0),
         ], $postedLines, $replaceId);
         if (!empty($result['ok'])) {
             flash_set('success', 'Request ' . $result['reference'] . ' submitted. You can print it now.');
@@ -87,10 +88,24 @@ $badges = $ready ? award_request_catalog($conn, $kind, $section) : [];
 $examiners = $ready ? award_request_examiner_map($conn, $kind, $badges) : [];
 $scoutJson = [];
 foreach ($scouts as $s) {
+    $name = trim((string) $s['sc_firstName'] . ' ' . (string) $s['sc_lastName']);
+    $reg = (string) $s['sc_RegNo'];
+    $group = trim((string) ($s['sc_Group'] ?? ''));
+    $scoutSection = trim((string) ($s['sc_Section'] ?? ''));
+    $label = $name . ' · ' . $reg;
+    if ($group !== '') {
+        $label .= ' · ' . $group;
+    }
+    if ($scoutSection !== '') {
+        $label .= ' · ' . $scoutSection;
+    }
     $scoutJson[] = [
-        'reg' => (string) $s['sc_RegNo'],
-        'name' => trim((string) $s['sc_firstName'] . ' ' . (string) $s['sc_lastName']),
+        'reg' => $reg,
+        'name' => $name,
         'dob' => date_input_value($s['sc_DOB'] ?? ''),
+        'group' => $group,
+        'section' => $scoutSection,
+        'label' => $label,
     ];
 }
 $badgeJson = [];
@@ -98,6 +113,7 @@ foreach ($badges as $b) {
     $badgeJson[] = ['id' => (int) $b['id'], 'name' => (string) $b['name']];
 }
 $mine = award_request_list($conn, 'leader');
+$isAdminRequester = function_exists('access_is_portal_admin') && access_is_portal_admin();
 ?>
 <!DOCTYPE html>
 <html lang="en">
@@ -113,7 +129,9 @@ $mine = award_request_list($conn, 'leader');
     <div class="ks-page-head">
         <div>
             <h2><?php echo ks_icon('badge-check', 'ks-icon', 20); ?> Award request</h2>
-            <p class="lede">Choose the award type and section, add scouts from your Scout group, then submit. Age and pathway checks run before the request is saved.</p>
+            <p class="lede"><?php echo $isAdminRequester
+                ? 'Choose the award type and section, then add any active scout in that section. The list covers every Scout group. Age and pathway checks run before the request is saved.'
+                : 'Choose the award type and section, then add scouts from your own Scout group. Age and pathway checks run before the request is saved.'; ?></p>
         </div>
     </div>
     <?php render_flash($flash); ?>
@@ -122,15 +140,15 @@ $mine = award_request_list($conn, 'leader');
         <div class="alert alert-danger"><ul class="mb-0"><?php foreach ($rowErrors as $rowError): ?><li><?php echo h($rowError['message']); ?></li><?php endforeach; ?></ul></div>
     <?php endif; ?>
 
-    <form method="get" class="ks-sheet ks-filterbar mb-3">
-        <div class="ks-filter-field">
+    <form method="get" class="ks-sheet award-request-filters mb-3">
+        <div>
             <label class="form-label" for="request_kind">Award type</label>
             <select class="form-select" id="request_kind" name="request_kind">
                 <option value="progress"<?php echo $kind === 'progress' ? ' selected' : ''; ?>>Progress award</option>
                 <option value="proficiency"<?php echo $kind === 'proficiency' ? ' selected' : ''; ?>>Proficiency badge</option>
             </select>
         </div>
-        <div class="ks-filter-field">
+        <div>
             <label class="form-label" for="section_name">Section</label>
             <select class="form-select" id="section_name" name="section_name">
                 <?php foreach ($sections as $sec): ?>
@@ -138,35 +156,36 @@ $mine = award_request_list($conn, 'leader');
                 <?php endforeach; ?>
             </select>
         </div>
-        <div class="ks-filter-actions">
-            <button class="btn btn-secondary" type="submit">Show scouts</button>
-        </div>
+        <button class="btn btn-secondary" type="submit">Show scouts</button>
     </form>
 
     <?php if (!$sections): ?>
-        <div class="alert alert-warning">Your sign-in is not linked to a Scout group, so there are no scouts to request for.</div>
+        <div class="alert alert-warning"><?php echo $isAdminRequester
+            ? 'There are no active scouts to request for.'
+            : 'Your sign-in is not linked to a Scout group, so there are no scouts to request for.'; ?></div>
     <?php elseif ($ready): ?>
         <form method="post" class="ks-sheet mb-4" id="award-request-form">
             <?php echo csrf_field(); ?>
             <input type="hidden" name="request_kind" value="<?php echo h($kind); ?>">
             <input type="hidden" name="section_name" value="<?php echo h($section); ?>">
             <input type="hidden" name="replace_id" value="<?php echo (int) $replaceId; ?>">
-            <div class="row g-3 align-items-end mb-3">
-                <div class="col-md-8">
-                    <label class="form-label" for="scout_pick">Add a scout from your group</label>
+            <div class="award-request-add mb-3">
+                <div>
+                    <label class="form-label" for="scout_pick"><?php echo $isAdminRequester ? 'Add a scout from any group' : 'Add a scout from your group'; ?></label>
                     <select class="form-select" id="scout_pick">
-                        <option value="">Choose a scout…</option>
+                        <option value=""><?php echo $scoutJson ? 'Choose a scout…' : 'No scouts in this section'; ?></option>
                         <?php foreach ($scoutJson as $s): ?>
-                            <option value="<?php echo h($s['reg']); ?>"><?php echo h($s['name'] . ' · ' . $s['reg']); ?></option>
+                            <option value="<?php echo h($s['reg']); ?>"><?php echo h($s['label']); ?></option>
                         <?php endforeach; ?>
                     </select>
                 </div>
-                <div class="col-md-4">
-                    <button class="btn btn-secondary" type="button" id="add_scout">Add to request</button>
-                </div>
+                <button class="btn btn-secondary" type="button" id="add_scout">Add to request</button>
+                <p class="hint award-request-add-note"><?php echo $isAdminRequester
+                    ? count($scoutJson) . ' active scouts in ' . $section . ', from every Scout group. Each name shows the group and section.'
+                    : count($scoutJson) . ' scouts in your Scout group for ' . $section . '.'; ?></p>
             </div>
             <div class="table-responsive">
-                <table class="table table-sm mb-0" id="request_table">
+                <table class="table table-sm mb-0 award-request-table" id="request_table">
                     <thead>
                     <tr>
                         <th>Scout</th>
@@ -185,8 +204,9 @@ $mine = award_request_list($conn, 'leader');
         </form>
     <?php endif; ?>
 
-    <div class="ks-sheet p-0">
-        <h3 class="p-3 mb-0">Your requests</h3>
+    <div class="ks-sheet p-0 award-request-history">
+        <h3 class="award-request-history-title">Your requests</h3>
+        <div class="table-responsive">
         <table class="table table-striped mb-0">
             <thead><tr><th>Reference</th><th>Type</th><th>Section</th><th>Status</th><th>Submitted</th><th></th></tr></thead>
             <tbody>
@@ -209,6 +229,7 @@ $mine = award_request_list($conn, 'leader');
             <?php endforeach; endif; ?>
             </tbody>
         </table>
+        </div>
     </div>
 </div>
 <?php include '../components/Footer.php'; ?>
@@ -262,7 +283,7 @@ $mine = award_request_list($conn, 'leader');
     var tr = document.createElement('tr');
     tr.innerHTML = '<td></td><td></td><td class="age-cell"></td><td></td><td></td><td></td>';
     var name = document.createElement('div');
-    name.textContent = scout.name + ' · ' + scout.reg;
+    name.textContent = scout.label || (scout.name + ' · ' + scout.reg);
     var reg = document.createElement('input');
     reg.type = 'hidden';
     reg.name = 'reg[]';

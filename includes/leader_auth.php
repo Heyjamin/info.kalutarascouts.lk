@@ -268,6 +268,11 @@ function leader_attempt(mysqli $conn, mysqli $conn_wdb, string $nicInput, string
 
     leader_login_clear($conn, $nic);
     leader_start_session($conn, $conn_wdb, $person, $nic);
+    if (!isset($_SESSION['user_id']) && !empty($_SESSION['login_notice'])) {
+        $notice = (string) $_SESSION['login_notice'];
+        unset($_SESSION['login_notice']);
+        return ['ok' => false, 'error' => $notice];
+    }
     return ['ok' => true, 'error' => ''];
 }
 
@@ -298,7 +303,11 @@ function leader_start_session(mysqli $conn, mysqli $conn_wdb, array $person, str
     unset($_SESSION['staff_graph_photo'], $_SESSION['staff_graph_checked'], $_SESSION['staff_access']);
     csrf_token();
     if (function_exists('staff_access_refresh')) {
-        staff_access_refresh();
+        $access = staff_access_refresh();
+        if (function_exists('badge_secretary_login_blocked') && badge_secretary_login_blocked($access)) {
+            badge_secretary_block_session();
+            return;
+        }
     }
     if (function_exists('log_portal_login')) {
         log_portal_login($conn, 'staff', (string) $_SESSION['username'], null, $fullName);

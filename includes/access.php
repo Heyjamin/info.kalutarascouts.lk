@@ -490,6 +490,14 @@ function resolve_staff_access(mysqli $conn, mysqli $conn_wdb, int $userId, strin
     }
 
     $override = access_fetch_override($conn, $userId);
+    if ($override && (string) ($override['access_level'] ?? '') === ACCESS_BADGE_SECRETARY
+        && $userId > 0
+        && function_exists('badge_secretary_access_open')
+        && !badge_secretary_access_open($conn, $userId)) {
+        $result['badge_secretary_expired'] = true;
+        $result['badge_secretary_user_id'] = $userId;
+        $override = null;
+    }
     if ($override) {
         $level = (string) ($override['access_level'] ?? '');
         if (isset(access_level_labels()[$level])) {
@@ -497,6 +505,9 @@ function resolve_staff_access(mysqli $conn, mysqli $conn_wdb, int $userId, strin
             $result['source'] = 'override';
             if ($level === ACCESS_DISTRICT || $level === ACCESS_BADGE_SECRETARY) {
                 $result = access_clear_leader_scope($result);
+                if ($level === ACCESS_BADGE_SECRETARY && $userId > 0) {
+                    $result['badge_secretary_user_id'] = $userId;
+                }
                 if ($level === ACCESS_DISTRICT && $userId > 0) {
                     $result['district_ops'] = district_ops_fetch($conn, $userId);
                 }
@@ -517,6 +528,21 @@ function resolve_staff_access(mysqli $conn, mysqli $conn_wdb, int $userId, strin
                 $result['section_code'] = access_section_code($sec);
             }
         }
+    }
+
+    if (($result['level'] ?? '') === ACCESS_BADGE_SECRETARY && $userId > 0) {
+        $result['badge_secretary_user_id'] = $userId;
+    }
+    if (($result['level'] ?? '') === ACCESS_BADGE_SECRETARY
+        && function_exists('badge_secretary_access_open')
+        && ($userId <= 0 || !badge_secretary_access_open($conn, $userId))) {
+        $result['badge_secretary_expired'] = true;
+        $result['level'] = (!empty($result['group_ids']) || !empty($result['group_names'])) ? ACCESS_LEADER : ACCESS_NONE;
+        $result['source'] = 'appointment-ended';
+        if ($result['level'] === ACCESS_NONE) {
+            $result = access_clear_leader_scope($result);
+        }
+        return $result;
     }
 
     // District officials (from warrant posts) also ignore any section on a group warrant.
@@ -583,12 +609,21 @@ function staff_access_refresh(): array
 /** Effective access of the signed-in staff member (cached in the session for a few minutes). */
 function staff_access(): array
 {
+    global $conn;
     if (($_SESSION['auth_type'] ?? '') !== 'staff') {
         return ['level' => ACCESS_NONE, 'source' => 'none', 'leader_id' => 0, 'group_ids' => [], 'group_names' => [],
             'section_code' => '', 'section_name' => '', 'posts' => [], 'district_ops' => district_ops_blank(), 'computed_at' => 0];
     }
     $cached = $_SESSION['staff_access'] ?? null;
     if (is_array($cached) && isset($cached['level']) && (time() - (int) ($cached['computed_at'] ?? 0)) < ACCESS_CACHE_SECONDS) {
+        $checkId = (int) ($cached['badge_secretary_user_id'] ?? 0);
+        if ($checkId > 0 && $conn instanceof mysqli && function_exists('badge_secretary_access_open')) {
+            $open = badge_secretary_access_open($conn, $checkId);
+            $wasSecretary = ($cached['level'] ?? '') === ACCESS_BADGE_SECRETARY;
+            if ($wasSecretary !== $open || (!empty($cached['badge_secretary_expired']) && $open)) {
+                return staff_access_refresh();
+            }
+        }
         return $cached;
     }
     return staff_access_refresh();

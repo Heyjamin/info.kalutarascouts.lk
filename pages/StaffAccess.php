@@ -58,12 +58,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $bsName = request_string('bs_full_name', 150);
         $bsPhone = request_string('bs_contact', 40);
         $bsEmail = request_string('bs_email', 150);
-        $bsYear = request_int('bs_year', (int) date('Y'));
+        $bsFrom = request_string('bs_valid_from', 10);
+        $bsUntil = request_string('bs_valid_until', 10);
         $bsNote = request_string('bs_note', 255);
+        $bsDatesOk = preg_match('/^\d{4}-\d{2}-\d{2}$/', $bsFrom) && preg_match('/^\d{4}-\d{2}-\d{2}$/', $bsUntil) && $bsUntil >= $bsFrom;
         if ($level === '') {
             $error = 'Choose an access level.';
-        } elseif ($level === ACCESS_BADGE_SECRETARY && $bsName === '') {
-            $error = 'Enter the Badge Secretary name and appointment year.';
+        } elseif ($level === ACCESS_BADGE_SECRETARY && ($bsName === '' || !$bsDatesOk)) {
+            $error = 'Enter the Badge Secretary name and a validity period. The end date must be on or after the start date.';
         } elseif ($level === ACCESS_LEADER && !$validGroup) {
             $error = 'Choose the scout group this leader may see.';
         } elseif ($level === ACCESS_DISTRICT && !array_filter($opsPayload)) {
@@ -94,7 +96,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                             'full_name' => $bsName,
                             'contact_number' => $bsPhone,
                             'email' => $bsEmail !== '' ? $bsEmail : (string) $users[$uid]['email'],
-                            'appointment_year' => $bsYear,
+                            'valid_from' => $bsFrom,
+                            'valid_until' => $bsUntil,
                             'note' => $bsNote,
                         ]);
                         if (empty($appointed['ok'])) {
@@ -257,6 +260,7 @@ foreach ($opsDefs as $key => $meta) {
                     <li>Sees every scout's progress, proficiency badges and awards.</li>
                     <li>Can assign, edit and remove awards and proficiency badges for any scout.</li>
                     <li>Reviews award requests from scout leaders and scouts, and approves them onto the scout record.</li>
+                    <li>The appointment has a start and end date. After the end date that sign-in is closed until an administrator extends it.</li>
                 </ul>
             </li>
             <li>
@@ -277,10 +281,16 @@ foreach ($opsDefs as $key => $meta) {
     </div>
     <?php render_flash($flash); ?>
     <?php if ($error !== ''): ?><div class="alert alert-danger"><?php echo h($error); ?></div><?php endif; ?>
-    <?php $secretaryNow = badge_secretary_current($conn); if ($secretaryNow): ?>
+    <?php $secretaryNow = badge_secretary_current($conn); if ($secretaryNow):
+        $bsStatus = badge_secretary_period_status($secretaryNow);
+        $bsStatusLabel = $bsStatus === 'open' ? 'Active' : ($bsStatus === 'pending' ? 'Not started' : 'Ended');
+        ?>
         <div class="ks-sheet mb-3">
             <strong>Current Badge Secretary</strong>
-            <p class="mb-0"><?php echo h($secretaryNow['appointment_year'] . ' · ' . $secretaryNow['full_name']); ?><?php if ($secretaryNow['contact_number'] !== ''): ?> · <?php echo h($secretaryNow['contact_number']); ?><?php endif; ?><?php if ($secretaryNow['email'] !== ''): ?> · <?php echo h($secretaryNow['email']); ?><?php endif; ?></p>
+            <p class="mb-0"><?php echo h($secretaryNow['full_name']); ?> · <?php echo h(badge_secretary_period_label($secretaryNow)); ?> · <?php echo h($bsStatusLabel); ?><?php if ($secretaryNow['contact_number'] !== ''): ?> · <?php echo h($secretaryNow['contact_number']); ?><?php endif; ?><?php if ($secretaryNow['email'] !== ''): ?> · <?php echo h($secretaryNow['email']); ?><?php endif; ?></p>
+            <?php if ($bsStatus !== 'open'): ?>
+                <p class="hint mb-0 mt-1">This sign-in is closed. Open Set access for this person and save a new end date to extend the appointment.</p>
+            <?php endif; ?>
         </div>
     <?php endif; ?>
 
@@ -312,23 +322,39 @@ foreach ($opsDefs as $key => $meta) {
                 ?>
                 <div class="col-12" data-secretary-only>
                     <h3 class="ops-panel-title">Badge Secretary profile</h3>
-                    <p class="hint">Used when this person is the Badge Secretary for the year. Saving a new secretary closes the previous appointment.</p>
+                    <p class="hint">Choose the person and the dates they may sign in as Badge Secretary. Saving a new secretary closes the previous appointment. To extend someone, keep the same person and set a later end date.</p>
                     <div class="row g-3">
                         <div class="col-md-4">
                             <label class="form-label" for="bs_full_name">Name</label>
                             <input class="form-control" id="bs_full_name" name="bs_full_name" maxlength="150" value="<?php echo h($bsForUser['full_name'] ?? $editUser['full_name']); ?>">
                         </div>
-                        <div class="col-md-3">
+                        <div class="col-md-4">
                             <label class="form-label" for="bs_contact">Contact number</label>
                             <input class="form-control" id="bs_contact" name="bs_contact" maxlength="40" value="<?php echo h($bsForUser['contact_number'] ?? ''); ?>">
                         </div>
-                        <div class="col-md-3">
+                        <div class="col-md-4">
                             <label class="form-label" for="bs_email">Email</label>
                             <input class="form-control" id="bs_email" name="bs_email" maxlength="150" value="<?php echo h($bsForUser['email'] ?? $editUser['email']); ?>">
                         </div>
-                        <div class="col-md-2">
-                            <label class="form-label" for="bs_year">Year</label>
-                            <input class="form-control" id="bs_year" name="bs_year" inputmode="numeric" value="<?php echo h((string) ($bsForUser['appointment_year'] ?? date('Y'))); ?>">
+                        <?php
+                        $bsFromValue = trim((string) ($bsForUser['valid_from'] ?? ''));
+                        $bsUntilValue = trim((string) ($bsForUser['valid_until'] ?? ''));
+                        if ($bsFromValue === '' || $bsUntilValue === '') {
+                            $bsYearValue = (int) ($bsForUser['appointment_year'] ?? date('Y'));
+                            if ($bsYearValue < 2000) {
+                                $bsYearValue = (int) date('Y');
+                            }
+                            $bsFromValue = $bsFromValue !== '' ? $bsFromValue : sprintf('%04d-01-01', $bsYearValue);
+                            $bsUntilValue = $bsUntilValue !== '' ? $bsUntilValue : sprintf('%04d-12-31', $bsYearValue);
+                        }
+                        ?>
+                        <div class="col-md-3">
+                            <label class="form-label" for="bs_valid_from">Valid from</label>
+                            <input class="form-control" type="date" id="bs_valid_from" name="bs_valid_from" value="<?php echo h($bsFromValue); ?>">
+                        </div>
+                        <div class="col-md-3">
+                            <label class="form-label" for="bs_valid_until">Valid until</label>
+                            <input class="form-control" type="date" id="bs_valid_until" name="bs_valid_until" value="<?php echo h($bsUntilValue); ?>">
                         </div>
                         <div class="col-12">
                             <label class="form-label" for="bs_note">Appointment note</label>

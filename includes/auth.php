@@ -164,7 +164,11 @@ function staff_attempt(mysqli $conn_wdb, string $username, string $password): bo
     global $conn;
     unset($_SESSION['staff_access']);
     if (function_exists('staff_access_refresh')) {
-        staff_access_refresh();
+        $access = staff_access_refresh();
+        if (badge_secretary_login_blocked($access)) {
+            badge_secretary_block_session();
+            return false;
+        }
     }
     if (isset($conn) && $conn instanceof mysqli && function_exists('log_portal_login')) {
         log_portal_login($conn, 'staff', (string) $_SESSION['username'], (int) $id, (string) $fullName);
@@ -194,6 +198,11 @@ function require_staff()
 {
     require_login();
     if (($_SESSION['auth_type'] ?? '') !== 'staff') {
+        header('Location: /pages/Login.php');
+        exit();
+    }
+    if (function_exists('staff_access') && badge_secretary_login_blocked(staff_access())) {
+        badge_secretary_block_session();
         header('Location: /pages/Login.php');
         exit();
     }

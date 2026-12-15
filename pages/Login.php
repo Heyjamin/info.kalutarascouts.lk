@@ -10,6 +10,10 @@ if (($_SESSION['auth_type'] ?? '') === 'staff' && isset($_SESSION['user_id'])) {
 $mode = (($_POST['mode'] ?? $_GET['mode'] ?? '') === 'leader') ? 'leader' : 'staff';
 
 $errors = [];
+if (!empty($_SESSION['login_notice'])) {
+    $errors['login'] = (string) $_SESSION['login_notice'];
+    unset($_SESSION['login_notice']);
+}
 $username = '';
 $nicValue = '';
 
@@ -45,7 +49,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 header('Location: /index.php');
                 exit();
             }
-            $errors['login'] = 'Those sign-in details were not recognised, or the account is not active. Check the username and password, then try again.';
+            $errors['login'] = trim((string) ($_SESSION['login_notice'] ?? ''));
+            unset($_SESSION['login_notice']);
+            if ($errors['login'] === '') {
+                $errors['login'] = 'Those sign-in details were not recognised, or the account is not active. Check the username and password, then try again.';
+            }
         }
     }
 }
