@@ -245,6 +245,7 @@ $leaderFee = census_fee_for_year($conn, $year, 'leader');
         </div>
         <div class="ks-page-actions">
             <a class="btn btn-secondary" href="CensusUnpaid.php"><?php echo ks_icon('circle-alert', 'ks-icon', 16); ?> Unpaid list</a>
+            <a class="btn btn-secondary" href="CensusMembersForm.php"><?php echo ks_icon('file-spreadsheet', 'ks-icon', 16); ?> Members form</a>
         </div>
     </div>
 

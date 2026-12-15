@@ -18,6 +18,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $cy = $ptype === 'nhq_census' ? request_int('census_year', $year) : null;
         $creditNoteId = $ptype === 'staff_credit_settle' ? request_int('credit_note_id', 0) : null;
         $payFrom = request_enum('pay_from', ['cash', 'bank'], 'cash');
+        $bankAccountId = $payFrom === 'bank' ? request_int('bank_account_id', 0) : 0;
         $payMethod = $payFrom === 'bank'
             ? request_enum('pay_method', ['cash', 'bank_transfer', 'cheque'], 'bank_transfer')
             : 'cash';
@@ -64,7 +65,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     if ($payeeRaw['name'] === '') {
                         $error = 'Selected leader has no name on record.';
                     } else {
-                        $result = finance_request_withdrawal($conn, $amount, $date, $desc, $ptype, $cy, $payeeRaw, $creditNoteId, $payFrom);
+                        $result = finance_request_withdrawal($conn, $amount, $date, $desc, $ptype, $cy, $payeeRaw, $creditNoteId, $payFrom, $bankAccountId);
                         if (!empty($result['ok'])) {
                             $wdId = (int) $result['id'];
                             $msg = 'Payment request #' . $wdId . ' submitted for authorization.';
@@ -92,7 +93,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 }
             }
         } else {
-            $result = finance_request_withdrawal($conn, $amount, $date, $desc, $ptype, $cy, $payeeRaw, $creditNoteId, $payFrom);
+            $result = finance_request_withdrawal($conn, $amount, $date, $desc, $ptype, $cy, $payeeRaw, $creditNoteId, $payFrom, $bankAccountId);
             if (!empty($result['ok'])) {
                 $wdId = (int) $result['id'];
                 $msg = 'Payment request #' . $wdId . ' submitted for authorization.';
@@ -321,7 +322,16 @@ $prefill = static function (string $key, string $fromNote = '') use ($posted, $s
                         <span class="form-check-label">Bank account</span>
                     </label>
                 </div>
-                <p class="hint mb-0 mt-1">Cash on hand is the default. Select bank only to deduct the district bank balance instead.</p>
+                <p class="hint mb-0 mt-1">Cash on hand is the default. Bank deducts a current or savings account. The primary account is selected unless you choose another.</p>
+                <div class="mt-2" id="pay_bank_wrap" <?php echo $payFromPosted === 'bank' ? '' : 'hidden'; ?>>
+                    <label class="form-label" for="bank_account_id">Bank account</label>
+                    <select class="form-select" id="bank_account_id" name="bank_account_id">
+                        <?php foreach (finance_bank_accounts($conn, 'district', true) as $b): ?>
+                            <?php if (!finance_bank_is_spendable($b)) { continue; } ?>
+                            <option value="<?php echo (int) $b['id']; ?>"<?php echo (int) $b['is_primary'] === 1 ? ' selected' : ''; ?>><?php echo h(finance_bank_label($b)); ?></option>
+                        <?php endforeach; ?>
+                    </select>
+                </div>
             </div>
             <div class="col-md-6" id="pay_method_wrap" <?php echo $payFromPosted === 'bank' ? '' : 'hidden'; ?>>
                 <span class="form-label d-block">Bank pay method</span>
@@ -673,10 +683,12 @@ $prefill = static function (string $key, string $fromNote = '') use ($posted, $s
   var payFromBank = document.getElementById('pay_from_bank');
   var payFromCash = document.getElementById('pay_from_cash');
   var payMethodWrap = document.getElementById('pay_method_wrap');
+  var payBankWrap = document.getElementById('pay_bank_wrap');
   var chequeBookWrap = document.getElementById('cheque_book_wrap');
   function syncPayMethod() {
     var fromBank = !!(payFromBank && payFromBank.checked);
     if (payMethodWrap) payMethodWrap.hidden = !fromBank;
+    if (payBankWrap) payBankWrap.hidden = !fromBank;
     var chequeOn = false;
     document.querySelectorAll('input[name="pay_method"]').forEach(function (r) {
       if (r.checked && r.value === 'cheque') chequeOn = true;

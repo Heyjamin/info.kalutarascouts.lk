@@ -73,6 +73,10 @@ $pageTitles = [
     '/pages/Proficiencies.php' => 'Proficiencies',
     '/pages/AssignAward.php' => 'Assign award',
     '/pages/AssignProficiency.php' => 'Assign proficiency',
+    '/pages/AwardRequest.php' => 'Award request',
+    '/pages/AwardRequests.php' => 'Award requests',
+    '/pages/AwardRequestReview.php' => 'Review award request',
+    '/pages/ScoutAwardRequest.php' => 'Request a badge',
     '/pages/BadgeExaminers.php' => 'Badge examiners',
     '/pages/Events.php' => 'Events',
     '/pages/EventAttendance.php' => 'Event attendance',
@@ -89,6 +93,7 @@ $pageTitles = [
     '/pages/CensusUnpaid.php' => 'Census unpaid',
     '/pages/InvoiceCreate.php' => 'New invoice',
     '/pages/CensusBulkCollect.php' => 'Bulk census collect',
+    '/pages/CensusMembersForm.php' => 'Members information form',
     '/pages/FinanceCashBank.php' => 'Cash & Bank',
     '/pages/FinanceCreditNotes.php' => 'Staff credit notes',
     '/pages/CreditNoteView.php' => 'Credit note',
@@ -101,6 +106,8 @@ $pageTitles = [
     '/pages/FinanceReportBankTransactions.php' => 'Bank Transactions Report',
     '/pages/FinanceAdminTransactions.php' => 'Manage Finance Transactions',
     '/pages/FinanceIntegrity.php' => 'Financial Integrity',
+    '/pages/SystemBackup.php' => 'System backup',
+    '/pages/ShopBankStatement.php' => 'Shop bank statement',
     '/pages/FinanceCoa.php' => 'Chart of Accounts',
     '/pages/FinanceJournal.php' => 'General Journal',
     '/pages/FinanceTrialBalance.php' => 'Trial Balance',
@@ -266,6 +273,9 @@ $noticeCount = count($mastNotices);
             <?php endif; ?>
             <?php if ($canViewScouts): ?>
             <a class="<?php echo $active('/pages/Scout.php') || $active('/pages/UpdateScout.php') || $active('/pages/IssuePin.php') || $active('/pages/BulkRegisterScouts.php') ? 'is-active' : ''; ?>" href="/pages/Scout.php" title="Scout records"><?php echo $navIco('scouts'); ?> Scout records</a>
+            <?php if ($accessLevel === 'leader'): ?>
+            <a class="<?php echo $active('/pages/CensusMembersForm.php') ? 'is-active' : ''; ?>" href="/pages/CensusMembersForm.php" title="Census form"><?php echo $navIco('scouts'); ?> Census form</a>
+            <?php endif; ?>
             <?php endif; ?>
             <?php if ($canWrite): ?>
                 <div class="sidebar-label">Membership</div>
@@ -279,6 +289,12 @@ $noticeCount = count($mastNotices);
                 <?php endif; ?>
                 <?php if ($canEditProgress): ?>
                 <a class="<?php echo $active('/pages/AssignAward.php') || $active('/pages/AssignProficiency.php') || $active('/pages/EditProgress.php') ? 'is-active' : ''; ?>" href="/pages/AssignAward.php" title="Assign award / badge"><?php echo $navIco('assign'); ?> Assign award / badge</a>
+                <?php endif; ?>
+                <?php if ($accessLevel === 'leader'): ?>
+                <a class="<?php echo $active('/pages/AwardRequest.php') || $active('/pages/AwardRequestPrint.php') ? 'is-active' : ''; ?>" href="/pages/AwardRequest.php" title="Award requests"><?php echo $navIco('assign'); ?> Award requests</a>
+                <?php endif; ?>
+                <?php if ($accessLevel === 'badge_secretary' || $isPortalAdmin): ?>
+                <a class="<?php echo $active('/pages/AwardRequests.php') || $active('/pages/AwardRequestReview.php') ? 'is-active' : ''; ?>" href="/pages/AwardRequests.php" title="Award requests"><?php echo $navIco('assign'); ?> Award requests</a>
                 <?php endif; ?>
                 <?php if ($canExaminers): ?>
                 <a class="<?php echo $active('/pages/BadgeExaminers.php') ? 'is-active' : ''; ?>" href="/pages/BadgeExaminers.php" title="Badge examiners"><?php echo $navIco('examiner'); ?> Badge examiners</a>
@@ -319,6 +335,7 @@ $noticeCount = count($mastNotices);
                 <div class="sidebar-label">Administration</div>
                 <a class="<?php echo $active('/pages/StaffAccess.php') ? 'is-active' : ''; ?>" href="/pages/StaffAccess.php" title="Staff access"><?php echo $navIco('examiner'); ?> Staff access</a>
                 <a class="<?php echo $active('/pages/Integrity.php') ? 'is-active' : ''; ?>" href="/pages/Integrity.php" title="System integrity"><?php echo $navIco('integrity'); ?> System integrity</a>
+                <a class="<?php echo $active('/pages/SystemBackup.php') ? 'is-active' : ''; ?>" href="/pages/SystemBackup.php" title="System backup"><?php echo $navIco('integrity'); ?> System backup</a>
             <?php endif; ?>
             <?php if ($isPortalAdmin || ($accessLevel === 'district' && $canDashboard)): ?>
             <div class="sidebar-label">District</div>
@@ -422,6 +439,7 @@ $noticeCount = count($mastNotices);
                 </button>
                 <div class="mast-dropdown mast-dropdown-right" hidden>
                     <a class="mast-dropdown-item" href="/pages/MyProfile.php">My profile</a>
+                    <a class="mast-dropdown-item" href="/pages/ScoutAwardRequest.php">Request a badge</a>
                     <a class="mast-dropdown-item" href="/pages/MyDetails.php">Update my details</a>
                     <a class="mast-dropdown-item is-danger" href="/pages/Logout.php">Sign out</a>
                 </div>

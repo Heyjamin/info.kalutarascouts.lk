@@ -90,7 +90,8 @@ if ($print) {
     ?>
     <section class="fp-section">
         <p style="margin:0 0 0.55rem;font-size:11px;color:#475569;">
-            All amounts in Sri Lankan Rupees (LKR) · <strong>C</strong> = Contra entry between Cash on Hand and District Bank
+            All amounts in Sri Lankan Rupees (LKR) · <strong>C</strong> = contra between cash and the primary bank · <strong>T</strong> = transfer to another bank account or fixed deposit
+            <?php $cbPrintBank = finance_bank_primary($conn); if ($cbPrintBank): ?> · <?php echo h(finance_bank_label($cbPrintBank)); ?><?php endif; ?>
         </p>
         <table class="fp-table" style="font-size:11px;">
             <thead>
@@ -190,7 +191,7 @@ if ($print) {
     <div class="ks-page-head">
         <div>
             <h2><?php echo ks_icon('book-open', 'ks-icon', 20); ?> Cash Book Report</h2>
-            <p class="lede">Two-column Cash &amp; Bank Book (<?php echo h($from); ?> to <?php echo h($to); ?>) · <strong>C</strong> marks contra entries between Cash and Bank.</p>
+            <p class="lede">Two-column Cash &amp; primary bank book (<?php echo h($from); ?> to <?php echo h($to); ?>)<?php $cbBank = finance_bank_primary($conn); if ($cbBank): ?> · <?php echo h(finance_bank_label($cbBank)); ?><?php endif; ?>. <strong>C</strong> marks cash and bank contra. <strong>T</strong> marks a transfer to another bank account or a fixed deposit.</p>
         </div>
         <div class="ks-page-actions">
             <a class="btn btn-secondary" href="FinanceReportCashBook.php?<?php echo h($qs); ?>&amp;export=csv"><?php echo ks_icon('download', 'ks-icon', 16); ?> Export CSV</a>
@@ -265,7 +266,7 @@ if ($print) {
                                 <?php echo h($e['description'] !== '' ? $e['description'] : $e['type_label']); ?>
                                 <div class="hint mb-0"><?php echo h($e['type_label']); ?><?php echo $e['recorded_by'] !== '' ? ' · ' . h($e['recorded_by']) : ''; ?></div>
                             </td>
-                            <td class="text-center"><?php if ($e['contra'] !== ''): ?><span class="fin-contra-pill" title="Contra entry">C</span><?php endif; ?></td>
+                            <td class="text-center"><?php if ($e['contra'] !== ''): ?><span class="fin-contra-pill" title="<?php echo $e['contra'] === 'T' ? 'Transfer between bank accounts' : 'Contra entry'; ?>"><?php echo h($e['contra']); ?></span><?php endif; ?></td>
                             <td class="text-end finance-amount"><?php echo h($fmtOpt($e['cash_dr'])); ?></td>
                             <td class="text-end finance-amount"><?php echo h($fmtOpt($e['cash_cr'])); ?></td>
                             <td class="text-end finance-amount"><?php echo h($fmtBal($e['cash_bal'])); ?></td>

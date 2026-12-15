@@ -42,7 +42,8 @@ $censusHistory = function_exists('census_scout_payment_history') ? census_scout_
             <h2><?php echo ks_icon('user-round', 'ks-icon', 20); ?> My profile</h2>
         </div>
         <div class="ks-page-actions">
-            <a class="btn btn-primary" href="MyDetails.php"><?php echo ks_icon('pen-line', 'ks-icon', 16); ?> Update my details</a>
+            <a class="btn btn-primary" href="ScoutAwardRequest.php"><?php echo ks_icon('badge-check', 'ks-icon', 16); ?> Request a badge</a>
+            <a class="btn btn-secondary" href="MyDetails.php"><?php echo ks_icon('pen-line', 'ks-icon', 16); ?> Update my details</a>
             <button class="btn btn-secondary" onclick="window.print()"><?php echo ks_icon('printer', 'ks-icon', 16); ?> Print</button>
         </div>
     </div>

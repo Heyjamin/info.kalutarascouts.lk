@@ -6,6 +6,28 @@ ensure_finance_coa_schema($conn);
 
 $flash = flash_pull();
 $error = '';
+$canEditShopBank = finance_can_shop_supervisor($conn) || role_is_admin(app_role());
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && $canEditShopBank) {
+    $guardError = null;
+    if (!form_guard('shop-bank', $guardError)) {
+        $error = $guardError ?? 'Security check failed.';
+    } else {
+        $saved = finance_bank_save_shop($conn, [
+            'bank_name' => request_string('bank_name', 120),
+            'branch_name' => request_string('branch_name', 120),
+            'account_name' => request_string('account_name', 150),
+            'account_number' => request_string('account_number', 80),
+            'notes' => request_string('notes', 255),
+        ]);
+        if (!empty($saved['ok'])) {
+            flash_set('success', 'Shop bank account saved.');
+            header('Location: ShopAccounts.php');
+            exit();
+        }
+        $error = $saved['error'] ?? 'Could not save the shop bank account.';
+    }
+}
+$shopBank = finance_bank_shop($conn);
 $asAt = request_string('as_at', 12, 'GET') ?: date('Y-m-d');
 if (!valid_date($asAt)) {
     $asAt = date('Y-m-d');
@@ -84,6 +106,35 @@ $kpis = [
                 <span class="dash-kpi-meta"><?php echo h($k['code']); ?><?php echo $row ? ' · ' . h($row['name']) : ''; ?></span>
             </article>
         <?php endforeach; ?>
+    </div>
+
+    <?php
+    $shopCash = (float) (($byCode['1050']['balance'] ?? 0));
+    $shopBankBal = (float) (($byCode['1150']['balance'] ?? 0));
+    $shopStock = (float) (($byCode['1250']['balance'] ?? 0));
+    $shopFund = round($shopCash + $shopBankBal + $shopStock, 2);
+    ?>
+    <div class="ks-sheet mb-3">
+        <h3 style="margin-top:0;">Statement of shop assets</h3>
+        <p class="hint">Shop cash, shop bank, and shop inventory are assets of the Scout Shop fund. They stay off the district Bank Balance card.</p>
+        <table class="table table-sm">
+            <tr><td>Shop cash</td><td class="finance-amount"><?php echo h(finance_lkr($shopCash)); ?></td></tr>
+            <tr><td>Shop bank<?php if ($shopBank): ?> — <?php echo h(finance_bank_label($shopBank)); ?><?php endif; ?></td><td class="finance-amount"><?php echo h(finance_lkr($shopBankBal)); ?></td></tr>
+            <tr><td>Shop inventory</td><td class="finance-amount"><?php echo h(finance_lkr($shopStock)); ?></td></tr>
+            <tr><th>Scout Shop fund</th><th class="finance-amount"><?php echo h(finance_lkr($shopFund)); ?></th></tr>
+        </table>
+        <p><a href="ShopBankStatement.php">Shop bank ledger</a></p>
+        <?php if ($canEditShopBank): ?>
+        <form method="post" class="row g-3">
+            <?php echo csrf_field(); ?>
+            <div class="col-md-4"><label class="form-label" for="bank_name">Bank</label><input class="form-control" id="bank_name" name="bank_name" required maxlength="120" value="<?php echo h((string) ($shopBank['bank_name'] ?? '')); ?>"></div>
+            <div class="col-md-4"><label class="form-label" for="branch_name">Branch</label><input class="form-control" id="branch_name" name="branch_name" maxlength="120" value="<?php echo h((string) ($shopBank['branch_name'] ?? '')); ?>"></div>
+            <div class="col-md-4"><label class="form-label" for="account_name">Account name</label><input class="form-control" id="account_name" name="account_name" required maxlength="150" value="<?php echo h((string) ($shopBank['account_name'] ?? '')); ?>"></div>
+            <div class="col-md-4"><label class="form-label" for="account_number">Account number</label><input class="form-control" id="account_number" name="account_number" required maxlength="80" value="<?php echo h((string) ($shopBank['account_number'] ?? '')); ?>"></div>
+            <div class="col-md-8"><label class="form-label" for="notes">Notes</label><input class="form-control" id="notes" name="notes" maxlength="255" value="<?php echo h((string) ($shopBank['notes'] ?? '')); ?>"></div>
+            <div class="col-12"><button class="btn btn-primary" type="submit">Save shop bank</button></div>
+        </form>
+        <?php endif; ?>
     </div>
 
     <div class="ks-sheet p-0 ks-table-card">

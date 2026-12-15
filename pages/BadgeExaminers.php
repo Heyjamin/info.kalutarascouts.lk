@@ -167,6 +167,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         }
     }
 
+    if (isset($_POST['save_examiner_signature'])) {
+        $eid = request_int('examiner_id', 0);
+        $result = examiner_save_signature($conn, $eid, $_FILES['examiner_signature'] ?? []);
+        flash_set(!empty($result['ok']) ? 'success' : 'danger', !empty($result['ok']) ? 'Examiner signature saved. Only the Badge Secretary sees it on a request.' : ($result['error'] ?? 'Could not save the signature.'));
+        header('Location: BadgeExaminers.php?edit=' . $eid);
+        exit();
+    }
+
     if (isset($_POST['toggle_examiner_id'])) {
         $eid = request_int('toggle_examiner_id', 0);
         $active = request_int('set_active', 0) === 1;
@@ -936,6 +944,30 @@ $externalProfIds = $externalFailed ? request_id_list('proficiency_ids') : [];
             })();
             </script>
             <?php endif; ?>
+
+            <form method="post" enctype="multipart/form-data" class="row g-3" style="margin-bottom:1.25rem;">
+                <?php echo csrf_field(); ?>
+                <input type="hidden" name="examiner_id" value="<?php echo (int) $editExaminer['id']; ?>">
+                <input type="hidden" name="save_examiner_signature" value="1">
+                <div class="col-12">
+                    <h4 class="examiner-subhead">Signature for award requests</h4>
+                    <p class="hint">Stored so the Badge Secretary can compare it with the signature on the scout’s paper. Scout leaders and scouts cannot see this image.</p>
+                </div>
+                <div class="col-md-4">
+                    <?php if (examiner_signature_file($conn, (int) $editExaminer['id'])): ?>
+                        <img src="ExaminerSignature.php?id=<?php echo (int) $editExaminer['id']; ?>" alt="Stored signature" style="max-height:72px;max-width:220px;background:#fff;border:1px solid #ddd;padding:4px;">
+                    <?php else: ?>
+                        <span class="text-muted">No signature yet</span>
+                    <?php endif; ?>
+                </div>
+                <div class="col-md-5">
+                    <label class="form-label" for="examiner_signature">Signature image</label>
+                    <input class="form-control" type="file" id="examiner_signature" name="examiner_signature" accept="image/jpeg,image/png,image/webp">
+                </div>
+                <div class="col-md-3 d-flex align-items-end">
+                    <button class="btn btn-primary" type="submit">Save signature</button>
+                </div>
+            </form>
 
             <?php if (!$editIsExternal): ?>
             <form method="post" id="examiner-awards" data-examiner-form class="row g-3" style="margin-bottom:1.25rem;">

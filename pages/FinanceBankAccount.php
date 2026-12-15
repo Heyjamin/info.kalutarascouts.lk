@@ -55,7 +55,7 @@ $showUnlock = $canEditBank && $accountConfigured && $wantEdit && !$editUnlocked;
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $guardError = null;
-    $do = request_enum('do', ['unlock', 'cancel_edit', 'account', 'officer_save', 'officer_clear'], 'account');
+    $do = request_enum('do', ['unlock', 'cancel_edit', 'account', 'officer_save', 'officer_clear', 'set_primary'], 'account');
     if (!form_guard('finance-bank-account', $guardError)) {
         $error = $guardError ?? 'Security check failed.';
         if ($do === 'unlock' || $do === 'account') {
@@ -126,6 +126,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 foreach ($bankKeys as $k) {
                     finance_setting_set($conn, $k, $after[$k], $by, true);
                 }
+                finance_bank_apply_settings_to_primary($conn);
                 $changed = [];
                 foreach ($bankKeys as $k) {
                     if ((string) $before[$k] !== (string) $after[$k]) {
@@ -151,6 +152,23 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 }
                 header('Location: FinanceBankAccount.php#bank');
                 exit();
+            }
+        }
+    } elseif ($do === 'set_primary') {
+        if (!$isPortalAdmin) {
+            $error = 'Only a portal administrator can change the primary bank account.';
+        } else {
+            $password = (string) ($_POST['confirm_password'] ?? '');
+            if (!staff_verify_current_password($conn_wdb instanceof mysqli ? $conn_wdb : null, $password)) {
+                $error = 'Password required to change the primary bank account.';
+            } else {
+                $result = finance_bank_set_primary($conn, request_int('bank_account_id', 0));
+                if (!empty($result['ok'])) {
+                    flash_set('success', 'Primary bank account updated. Existing balances stay on their own accounts.');
+                    header('Location: FinanceBankAccount.php#primary');
+                    exit();
+                }
+                $error = $result['error'] ?? 'Could not change the primary account.';
             }
         }
     } elseif ($do === 'officer_save' || $do === 'officer_clear') {
@@ -330,6 +348,43 @@ $fieldLabels = [
             <h2><?php echo ks_icon('landmark', 'ks-icon', 18); ?> District bank account</h2>
             <p>Printed on invoices, payment vouchers and finance reports</p>
         </div>
+
+        <?php
+        $primaryNow = finance_bank_primary($conn);
+        $switchable = array_values(array_filter(finance_bank_accounts($conn, 'district', true), 'finance_bank_is_spendable'));
+        $nhqNow = finance_account_balance($conn, 'due_to_nhq');
+        ?>
+        <section class="ks-sheet mb-3" id="primary">
+            <h3 style="margin-top:0;">Primary bank account</h3>
+            <p class="hint">The dashboard Bank Balance card, cash book, and default payments use this account. Changing it does not move money.</p>
+            <?php if ($nhqNow > 0.009): ?>
+                <div class="alert alert-warning">Due to NHQ is <?php echo h(finance_lkr($nhqNow)); ?>. That reserve follows the primary account. Switch primary only when the census money sits in the account you are choosing.</div>
+            <?php endif; ?>
+            <p><strong><?php echo h($primaryNow ? finance_bank_label($primaryNow) : 'Not set'); ?></strong></p>
+            <?php if ($isPortalAdmin && count($switchable) > 1): ?>
+            <form method="post" class="row g-3 align-items-end" data-finance-form>
+                <?php echo csrf_field(); ?>
+                <input type="hidden" name="do" value="set_primary">
+                <div class="col-md-5">
+                    <label class="form-label" for="primary_account">Set as primary</label>
+                    <select class="form-select" id="primary_account" name="bank_account_id">
+                        <?php foreach ($switchable as $b): ?>
+                            <option value="<?php echo (int) $b['id']; ?>"<?php echo (int) $b['is_primary'] === 1 ? ' selected' : ''; ?>><?php echo h(finance_bank_label($b)); ?></option>
+                        <?php endforeach; ?>
+                    </select>
+                </div>
+                <div class="col-md-4">
+                    <label class="form-label" for="primary_password">Your password</label>
+                    <input type="password" class="form-control" id="primary_password" name="confirm_password" required autocomplete="current-password">
+                </div>
+                <div class="col-md-3">
+                    <button class="btn btn-primary" type="submit">Set primary</button>
+                </div>
+            </form>
+            <?php elseif (!$isPortalAdmin): ?>
+                <p class="hint">A portal administrator changes the primary account from this page.</p>
+            <?php endif; ?>
+        </section>
 
         <?php if (!$canEditBank): ?>
             <div class="alert alert-secondary mb-3">The <strong>Edit bank details</strong> action is shown only to <strong>ADC Admin</strong>. Other administrators can view the locked account<?php echo $isPortalAdmin ? ' and manage finance officers' : ''; ?>.</div>

@@ -30,7 +30,7 @@ $error = '';
     <?php render_finance_error($error); ?>
 
     <div class="ks-sheet">
-        <p class="hint mb-0">Choose a report from the Shop report tabs. The Finance Hub bar stays available for other modules.</p>
+        <p class="hint mb-0">Choose a report from the Shop report tabs. The shop bank ledger is on <a href="ShopBankStatement.php">Shop bank statement</a>.</p>
     </div>
 </div>
 <?php include '../components/Footer.php'; ?>

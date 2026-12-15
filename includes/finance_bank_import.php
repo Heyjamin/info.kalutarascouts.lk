@@ -52,6 +52,17 @@ function ensure_finance_bank_import_schema(mysqli $conn): void
     ] as $sql) {
         @$conn->query($sql);
     }
+    if (!column_exists($conn, 'finance_bank_import', 'bank_account_id')) {
+        if ($conn->query('ALTER TABLE `finance_bank_import` ADD COLUMN `bank_account_id` INT UNSIGNED NULL DEFAULT NULL AFTER `account_label`')) {
+            column_exists($conn, 'finance_bank_import', 'bank_account_id', true);
+        }
+    }
+    if (function_exists('finance_bank_primary') && column_exists($conn, 'finance_bank_import', 'bank_account_id')) {
+        $primary = finance_bank_primary($conn);
+        if ($primary) {
+            $conn->query('UPDATE finance_bank_import SET bank_account_id = ' . (int) $primary['id'] . ' WHERE bank_account_id IS NULL OR bank_account_id = 0');
+        }
+    }
 }
 
 function finance_bank_import_dedupe_hash(string $date, float $amount, string $desc): string
@@ -299,7 +310,8 @@ function finance_bank_import_save(
     string $format = 'csv',
     string $sourceName = 'upload',
     string $accountLabel = '',
-    string $notes = ''
+    string $notes = '',
+    int $bankAccountId = 0
 ): array {
     ensure_finance_bank_import_schema($conn);
     if (!$lines) {
@@ -313,13 +325,19 @@ function finance_bank_import_save(
     $sourceName = substr(trim($sourceName), 0, 160);
     $accountLabel = substr(trim($accountLabel), 0, 120);
     $notes = substr(trim($notes), 0, 255);
+    if ($bankAccountId <= 0 && function_exists('finance_bank_primary')) {
+        $primary = finance_bank_primary($conn);
+        $bankAccountId = (int) ($primary['id'] ?? 0);
+    }
+    $bankCol = column_exists($conn, 'finance_bank_import', 'bank_account_id') ? ', bank_account_id' : '';
+    $bankVal = $bankCol !== '' ? ',' . (int) $bankAccountId : '';
     $conn->query(
-        'INSERT INTO finance_bank_import (source_name, format, account_label, line_count, notes, recorded_by) VALUES ('
+        'INSERT INTO finance_bank_import (source_name, format, account_label, line_count, notes, recorded_by' . $bankCol . ') VALUES ('
         . '\'' . $conn->real_escape_string($sourceName) . '\','
         . '\'' . $conn->real_escape_string($format) . '\','
         . '\'' . $conn->real_escape_string($accountLabel) . '\',0,'
         . '\'' . $conn->real_escape_string($notes) . '\','
-        . '\'' . $conn->real_escape_string($by) . '\')'
+        . '\'' . $conn->real_escape_string($by) . '\'' . $bankVal . ')'
     );
     $importId = (int) $conn->insert_id;
     $inserted = 0;
@@ -419,14 +437,29 @@ function finance_bank_import_suggest_match(mysqli $conn, int $lineId): array
     if ($date && valid_date($date) && table_exists($conn, 'finance_ledger_entry')) {
         $from = date('Y-m-d', strtotime($date . ' -5 days'));
         $to = date('Y-m-d', strtotime($date . ' +5 days'));
+        $opsCode = 'bank';
+        $imp = @$conn->query(
+            'SELECT i.bank_account_id FROM finance_bank_import i
+             INNER JOIN finance_bank_import_line l ON l.import_id = i.id
+             WHERE l.id = ' . (int) $lineId . ' LIMIT 1'
+        );
+        if ($imp && ($impRow = $imp->fetch_assoc()) && function_exists('finance_bank_get')) {
+            $acct = finance_bank_get($conn, (int) ($impRow['bank_account_id'] ?? 0));
+            if ($acct && trim((string) ($acct['ops_code'] ?? '')) !== '') {
+                $opsCode = (string) $acct['ops_code'];
+            }
+        }
+        if ($imp) {
+            $imp->free();
+        }
         $q = $conn->prepare(
             "SELECT id, entry_date, amount, description FROM finance_ledger_entry
-             WHERE account_code = 'bank' AND entry_date BETWEEN ? AND ?
+             WHERE account_code = ? AND entry_date BETWEEN ? AND ?
              AND ABS(amount - ?) < 0.02
              ORDER BY ABS(DATEDIFF(entry_date, ?)) ASC LIMIT 5"
         );
         if ($q) {
-            $q->bind_param('ssds', $from, $to, $amount, $date);
+            $q->bind_param('sssds', $opsCode, $from, $to, $amount, $date);
             $q->execute();
             $r = $q->get_result();
             while ($r && ($row = $r->fetch_assoc())) {
@@ -533,7 +566,8 @@ function finance_bank_import_from_content(
     string $formatHint = 'auto',
     array $csvMap = [],
     string $sourceName = 'upload',
-    string $accountLabel = ''
+    string $accountLabel = '',
+    int $bankAccountId = 0
 ): array {
     if ($formatHint === 'csv' || ($formatHint === 'auto' && strpos($content, ',') !== false && preg_match('/date/i', substr($content, 0, 200)))) {
         $map = $csvMap ?: [
@@ -556,6 +590,8 @@ function finance_bank_import_from_content(
         $parsed['lines'] ?? [],
         $format,
         $sourceName,
-        $accountLabel
+        $accountLabel,
+        '',
+        $bankAccountId
     );
 }

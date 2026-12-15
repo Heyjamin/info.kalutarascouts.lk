@@ -73,6 +73,21 @@ if ($print) {
                 </tr>
             <?php endforeach; ?>
         </table>
+        <h3>Assets at this date</h3>
+        <table class="fp-table">
+            <tbody>
+            <tr><td>Cash on hand</td><td class="num finance-amount"><?php echo h(finance_lkr($balances['cash_on_hand'])); ?></td></tr>
+            <?php foreach (finance_bank_accounts($conn, 'district', false) as $b): ?>
+                <tr><td><?php echo h(finance_bank_kind_label((string) $b['account_kind']) . ' — ' . finance_bank_label($b) . ((int) $b['is_primary'] === 1 ? ' (primary)' : '') . (($b['fd_maturity'] ?? '') ? ' · matures ' . $b['fd_maturity'] : '')); ?></td><td class="num finance-amount"><?php echo h(finance_lkr(finance_bank_balance_of($conn, $b))); ?></td></tr>
+            <?php endforeach; ?>
+            <tr><td>Shop cash</td><td class="num finance-amount"><?php echo h(finance_lkr(finance_coa_signed_balance($conn, '1050', date('Y-m-d'), false))); ?></td></tr>
+            <tr><td>Shop bank</td><td class="num finance-amount"><?php echo h(finance_lkr(finance_coa_signed_balance($conn, '1150', date('Y-m-d'), false))); ?></td></tr>
+            <tr><td>Shop inventory</td><td class="num finance-amount"><?php echo h(finance_lkr(finance_coa_signed_balance($conn, '1250', date('Y-m-d'), false))); ?></td></tr>
+            <tr><td>Due to NHQ</td><td class="num finance-amount"><?php echo h(finance_lkr($balances['due_to_nhq'])); ?></td></tr>
+            <tr><td>Due to creditors</td><td class="num finance-amount"><?php echo h(finance_lkr($balances['due_to_creditors'])); ?></td></tr>
+            <tr><td>Primary headroom</td><td class="num finance-amount"><?php echo h(finance_lkr($summary['headroom'])); ?></td></tr>
+            </tbody>
+        </table>
         <?php finance_print_bank_strip($conn); ?>
     </section>
     <?php
@@ -118,6 +133,17 @@ if ($print) {
             <?php endforeach; ?>
         </table>
         <p class="hint">FY in view: <?php echo h($fy); ?>.</p>
+        <h3>Asset schedule</h3>
+        <table class="table table-sm">
+            <tbody>
+            <?php foreach (finance_bank_accounts($conn, 'district', false) as $b): ?>
+                <tr><th><?php echo h(finance_bank_kind_label((string) $b['account_kind']) . ' — ' . finance_bank_label($b) . ((int) $b['is_primary'] === 1 ? ' (primary)' : '')); ?></th><td class="finance-amount"><?php echo h(finance_lkr(finance_bank_balance_of($conn, $b))); ?></td></tr>
+            <?php endforeach; ?>
+            <tr><th>Shop cash</th><td class="finance-amount"><?php echo h(finance_lkr(finance_coa_signed_balance($conn, '1050', date('Y-m-d'), false))); ?></td></tr>
+            <tr><th>Shop bank</th><td class="finance-amount"><?php echo h(finance_lkr(finance_coa_signed_balance($conn, '1150', date('Y-m-d'), false))); ?></td></tr>
+            <tr><th>Shop inventory</th><td class="finance-amount"><?php echo h(finance_lkr(finance_coa_signed_balance($conn, '1250', date('Y-m-d'), false))); ?></td></tr>
+            </tbody>
+        </table>
     </div>
 </div>
 <?php include '../components/Footer.php'; ?>

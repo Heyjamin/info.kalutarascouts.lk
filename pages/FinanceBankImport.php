@@ -30,6 +30,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $canAct) {
     } elseif ($action === 'upload') {
         $format = request_enum('format', ['auto', 'csv', 'ofx', 'qif', 'mt940'], 'auto');
         $accountLabel = request_string('account_label', 120);
+        $bankAccountId = request_int('bank_account_id', 0);
         $content = '';
         $sourceName = 'paste';
         if (!empty($_FILES['import_file']['tmp_name']) && is_uploaded_file($_FILES['import_file']['tmp_name'])) {
@@ -41,7 +42,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $canAct) {
         if (trim($content) === '') {
             $error = 'Upload a file or paste statement content.';
         } else {
-            $result = finance_bank_import_from_content($conn, $content, $format, [], $sourceName, $accountLabel);
+            $result = finance_bank_import_from_content($conn, $content, $format, [], $sourceName, $accountLabel, $bankAccountId);
             if (!empty($result['ok'])) {
                 flash_set('success', 'Imported ' . (int) ($result['inserted'] ?? 0) . ' lines'
                     . (!empty($result['skipped']) ? ' (skipped ' . (int) $result['skipped'] . ')' : '') . '.');
@@ -123,6 +124,12 @@ foreach ($lines as $ln) {
                 </select>
             </div>
             <div class="col-md-4">
+                <label class="form-label" for="bank_account_id">Bank account</label>
+                <select class="form-select mb-2" id="bank_account_id" name="bank_account_id">
+                    <?php foreach (finance_bank_accounts($conn, 'district', true) as $b): ?>
+                        <option value="<?php echo (int) $b['id']; ?>"<?php echo (int) $b['is_primary'] === 1 ? ' selected' : ''; ?>><?php echo h(finance_bank_label($b)); ?></option>
+                    <?php endforeach; ?>
+                </select>
                 <label class="form-label" for="account_label">Account label</label>
                 <input class="form-control" id="account_label" name="account_label" maxlength="120" placeholder="District bank">
             </div>

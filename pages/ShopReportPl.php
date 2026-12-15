@@ -29,7 +29,7 @@ $pl = shop_report_pl($conn, $from, $to);
         <div class="finance-hero-copy">
             <p class="finance-eyebrow">Shop reports</p>
             <h1><?php echo ks_icon('trending-up', 'ks-icon', 26); ?> Profit &amp; loss</h1>
-            <p class="lede">Shop sales performance for a date range.</p>
+            <p class="lede">Shop sales, cost of goods sold, and shop expenses<?php $plBank = finance_bank_shop($conn); if ($plBank && trim((string) $plBank['bank_name']) !== ''): ?> · bank <?php echo h(finance_bank_label($plBank)); ?><?php endif; ?>.</p>
         </div>
         <div class="finance-hero-meta">
             <div><span class="finance-meta-label">From</span><strong><?php echo h($from); ?></strong></div>

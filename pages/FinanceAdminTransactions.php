@@ -98,7 +98,7 @@ if ($actType !== '' && $actMode !== '' && $actId > 0) {
             $lr = $ls->get_result();
             while ($lr && ($lrow = $lr->fetch_assoc())) {
                 $selectedLineCount++;
-                if (in_array((string) $lrow['line_type'], ['census_scout', 'census_leader'], true)) {
+                if (in_array((string) $lrow['line_type'], ['census_scout', 'census_leader', 'census_recruit'], true)) {
                     $selectedHasCensus = true;
                 }
             }

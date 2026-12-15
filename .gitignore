@@ -46,3 +46,10 @@ yarn-error.log*
 # Uploads / user-generated (uncomment if you add these folders)
 # /uploads/
 # /tmp/
+
+# SQL backups created by administrators
+/storage/backups/*.sql
+
+# Examiner signatures (served only to the Badge Secretary)
+/storage/examiner-signatures/*
+!/storage/examiner-signatures/.htaccess

@@ -53,6 +53,21 @@ function ensure_finance_cheques_schema(mysqli $conn): void
     ] as $sql) {
         @$conn->query($sql);
     }
+    if (!column_exists($conn, 'finance_cheque_book', 'bank_account_id')) {
+        if ($conn->query('ALTER TABLE `finance_cheque_book` ADD COLUMN `bank_account_id` INT UNSIGNED NULL DEFAULT NULL AFTER `bank_account_label`')) {
+            column_exists($conn, 'finance_cheque_book', 'bank_account_id', true);
+        }
+    }
+    if (function_exists('finance_bank_primary') && column_exists($conn, 'finance_cheque_book', 'bank_account_id')) {
+        $primary = finance_bank_primary($conn);
+        $shop = finance_bank_shop($conn);
+        if ($primary) {
+            $conn->query('UPDATE finance_cheque_book SET bank_account_id = ' . (int) $primary['id'] . ' WHERE scope = \'district\' AND (bank_account_id IS NULL OR bank_account_id = 0)');
+        }
+        if ($shop) {
+            $conn->query('UPDATE finance_cheque_book SET bank_account_id = ' . (int) $shop['id'] . ' WHERE scope = \'shop\' AND (bank_account_id IS NULL OR bank_account_id = 0)');
+        }
+    }
 }
 
 function finance_cheque_books_list(mysqli $conn, ?string $scope = null, bool $activeOnly = true): array
@@ -104,7 +119,8 @@ function finance_cheque_book_create(
     string $bankLabel,
     int $startNo,
     int $endNo,
-    string $scope = 'district'
+    string $scope = 'district',
+    int $bankAccountId = 0
 ): array {
     ensure_finance_cheques_schema($conn);
     $bookName = substr(trim($bookName), 0, 120);
@@ -133,6 +149,22 @@ function finance_cheque_book_create(
     }
     $id = (int) $stmt->insert_id;
     $stmt->close();
+    if ($bankAccountId <= 0 && function_exists('finance_bank_primary')) {
+        $linked = $scope === 'shop' ? finance_bank_shop($conn) : finance_bank_primary($conn);
+        $bankAccountId = (int) ($linked['id'] ?? 0);
+        if ($bankLabel === '' && $linked) {
+            $bankLabel = mb_substr(finance_bank_label($linked), 0, 120);
+            $fix = $conn->prepare('UPDATE finance_cheque_book SET bank_account_label = ? WHERE id = ?');
+            if ($fix) {
+                $fix->bind_param('si', $bankLabel, $id);
+                $fix->execute();
+                $fix->close();
+            }
+        }
+    }
+    if ($bankAccountId > 0 && column_exists($conn, 'finance_cheque_book', 'bank_account_id')) {
+        $conn->query('UPDATE finance_cheque_book SET bank_account_id = ' . (int) $bankAccountId . ' WHERE id = ' . (int) $id);
+    }
     finance_audit($conn, 'cheque_book.create', 'cheque_book', $id, [
         'book_name' => $bookName,
         'scope' => $scope,

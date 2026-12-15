@@ -4,18 +4,30 @@ require_finance_view($conn);
 
 $fy = request_string('fy', 20) ?: finance_fy_label_for_date($conn, date('Y-m-d'));
 $fyDates = finance_fy_dates($conn, $fy);
-$from = request_date('from', 'GET') ?: $fyDates['start'];
-$to = request_date('to', 'GET') ?: $fyDates['end'];
+$fromRaw = request_string('from', 10, 'GET');
+$toRaw = request_string('to', 10, 'GET');
+$from = valid_date($fromRaw) ? $fromRaw : $fyDates['start'];
+$to = valid_date($toRaw) ? $toRaw : $fyDates['end'];
 if ($to < $from) {
     $to = $from;
 }
-$export = request_enum('export', ['', 'csv'], '');
+$export = request_enum('export', ['', 'csv'], '', 'GET');
 $print = isset($_GET['print']);
 
-$rep = finance_bank_transactions_report($conn, $from, $to);
+$bankAccountId = request_int('bank_account_id', 0, 'GET');
+$rep = finance_bank_transactions_report($conn, $from, $to, $bankAccountId);
 $entries = $rep['entries'];
 $byCat = $rep['by_category'];
-$bankInfo = finance_bank_account_get($conn);
+$acct = $rep['account'] ?? null;
+$bankInfo = $acct ? [
+    'bank_name' => (string) ($acct['bank_name'] ?? ''),
+    'branch_name' => (string) ($acct['branch_name'] ?? ''),
+    'account_name' => (string) ($acct['account_name'] ?? ''),
+    'account_number' => (string) ($acct['account_number'] ?? ''),
+] : finance_bank_account_get($conn);
+$bankAccountId = (int) ($acct['id'] ?? $bankAccountId);
+$isFixedDeposit = is_array($acct) && (string) ($acct['account_kind'] ?? '') === 'fixed_deposit';
+$accountKindLabel = $isFixedDeposit ? 'Fixed deposit' : ucfirst(str_replace('_', ' ', is_array($acct) ? (string) ($acct['account_kind'] ?? 'current') : 'current'));
 
 $fmtOpt = static function (float $v): string {
     return abs($v) < 0.005 ? '' : number_format($v, 2);
@@ -36,6 +48,15 @@ if ($export === 'csv') {
             'Bank', (string) ($bankInfo['bank_name'] ?? ''),
             'Branch', (string) ($bankInfo['branch_name'] ?? ''),
             'Account', (string) ($bankInfo['account_number'] ?? ''),
+            'Kind', $accountKindLabel,
+        ]);
+    }
+    if ($isFixedDeposit && $acct) {
+        fputcsv($out, [
+            'Certificate', (string) ($acct['fd_reference'] ?? ''),
+            'Annual rate %', (string) ($acct['fd_rate'] ?? ''),
+            'Start', (string) ($acct['fd_start'] ?? ''),
+            'Maturity', (string) ($acct['fd_maturity'] ?? ''),
         ]);
     }
     fputcsv($out, []);
@@ -63,12 +84,14 @@ if ($export === 'csv') {
     fputcsv($out, ['Less: Total Withdrawals, Remittances & Charges (Out)', number_format($rep['total_out'], 2, '.', '')]);
     fputcsv($out, ['Closing Bank Balance C/F', number_format($rep['closing_bank'], 2, '.', '')]);
     fputcsv($out, ['Less: Custodial Due to NHQ (as at ' . $to . ')', number_format($rep['due_to_nhq_as_at'], 2, '.', '')]);
-    fputcsv($out, ['Unrestricted Bank Headroom', number_format($rep['unrestricted_headroom'], 2, '.', '')]);
+    if ($rep['unrestricted_headroom'] !== null) {
+        fputcsv($out, ['Unrestricted Bank Headroom', number_format((float) $rep['unrestricted_headroom'], 2, '.', '')]);
+    }
     fclose($out);
     exit();
 }
 
-$qs = 'fy=' . rawurlencode($fy) . '&from=' . rawurlencode($from) . '&to=' . rawurlencode($to);
+$qs = 'fy=' . rawurlencode($fy) . '&from=' . rawurlencode($from) . '&to=' . rawurlencode($to) . '&bank_account_id=' . (int) $bankAccountId;
 
 if ($print) {
     $periodLabel = finance_print_fmt_date($from) . ' – ' . finance_print_fmt_date($to);
@@ -81,7 +104,18 @@ if ($print) {
     ]);
     ?>
     <section class="fp-section">
-        <?php finance_print_bank_strip($conn); ?>
+        <div class="fp-bank">
+            <strong><?php echo h((string) ($bankInfo['bank_name'] ?? 'District bank')); ?></strong>
+            <?php if (!empty($bankInfo['branch_name'])): ?> · <?php echo h((string) $bankInfo['branch_name']); ?><?php endif; ?>
+            <?php if (!empty($bankInfo['account_name'])): ?> · <?php echo h((string) $bankInfo['account_name']); ?><?php endif; ?>
+            <?php if (!empty($bankInfo['account_number'])): ?> · A/C <?php echo h((string) $bankInfo['account_number']); ?><?php endif; ?>
+            · <?php echo h($accountKindLabel); ?>
+            <?php if ($isFixedDeposit && $acct): ?>
+                <div>Certificate <?php echo h((string) ($acct['fd_reference'] ?? '')); ?>
+                    · <?php echo h((string) ($acct['fd_rate'] ?? '')); ?>% per year
+                    · <?php echo h((string) ($acct['fd_start'] ?? '')); ?> to <?php echo h((string) ($acct['fd_maturity'] ?? '')); ?></div>
+            <?php endif; ?>
+        </div>
         <table class="fp-table" style="font-size:11px;margin-top:0.65rem;">
             <thead>
             <tr>
@@ -165,7 +199,7 @@ if ($print) {
                     <tr><td>Less: Total Bank Outflows</td><td class="num finance-amount"><?php echo h($fmtBal(-$rep['total_out'])); ?></td></tr>
                     <tr style="font-weight:700;"><td>Closing Bank Balance C/F</td><td class="num finance-amount"><?php echo h($fmtBal($rep['closing_bank'])); ?></td></tr>
                     <tr><td>Less: Custodial Due to NHQ</td><td class="num finance-amount"><?php echo h($fmtBal(-$rep['due_to_nhq_as_at'])); ?></td></tr>
-                    <tr style="font-weight:700;"><td>Unrestricted Bank Headroom</td><td class="num finance-amount"><?php echo h($fmtBal($rep['unrestricted_headroom'])); ?></td></tr>
+                    <?php if ($rep['unrestricted_headroom'] !== null): ?><tr style="font-weight:700;"><td>Unrestricted Bank Headroom</td><td class="num finance-amount"><?php echo h($fmtBal((float) $rep['unrestricted_headroom'])); ?></td></tr><?php endif; ?>
                     </tbody>
                 </table>
             </div>
@@ -212,6 +246,14 @@ if ($print) {
 
     <form method="get" class="ks-sheet ks-filterbar fin-filter-bar mb-3">
         <div class="ks-filter-field">
+            <label class="form-label" for="bank_account_id">Account</label>
+            <select class="form-select" id="bank_account_id" name="bank_account_id">
+                <?php foreach (finance_bank_accounts($conn, 'district', false) as $b): ?>
+                    <option value="<?php echo (int) $b['id']; ?>"<?php echo (int) $b['id'] === $bankAccountId ? ' selected' : ''; ?>><?php echo h(finance_bank_label($b) . ' · ' . finance_bank_kind_label((string) $b['account_kind'])); ?></option>
+                <?php endforeach; ?>
+            </select>
+        </div>
+        <div class="ks-filter-field">
             <label class="form-label" for="bt_from">From date</label>
             <input type="date" class="form-control" id="bt_from" name="from" value="<?php echo h($from); ?>" required>
         </div>
@@ -235,7 +277,16 @@ if ($print) {
             <?php if (!empty($bankInfo['branch_name'])): ?><span>Branch: <strong><?php echo h((string) $bankInfo['branch_name']); ?></strong></span><?php endif; ?>
             <?php if (!empty($bankInfo['account_name'])): ?><span>Account: <strong><?php echo h((string) $bankInfo['account_name']); ?></strong></span><?php endif; ?>
             <?php if (!empty($bankInfo['account_number'])): ?><span>A/C No.: <strong><?php echo h((string) $bankInfo['account_number']); ?></strong></span><?php endif; ?>
+            <span><?php echo h($accountKindLabel); ?></span>
         </div>
+        <?php if ($isFixedDeposit && $acct): ?>
+            <div class="fin-bank-strip mb-3">
+                <span>Certificate: <strong><?php echo h((string) ($acct['fd_reference'] ?? '')); ?></strong></span>
+                <span>Annual rate: <strong><?php echo h((string) ($acct['fd_rate'] ?? '')); ?>%</strong></span>
+                <span>Start: <strong><?php echo h((string) ($acct['fd_start'] ?? '')); ?></strong></span>
+                <span>Maturity: <strong><?php echo h((string) ($acct['fd_maturity'] ?? '')); ?></strong></span>
+            </div>
+        <?php endif; ?>
     <?php endif; ?>
 
     <div class="fin-kpi-grid">
@@ -338,7 +389,7 @@ if ($print) {
                     <tr><td>Less: Total Withdrawals, Remittances &amp; Charges (Out)</td><td class="text-end finance-amount"><?php echo h($fmtBal(-$rep['total_out'])); ?></td></tr>
                     <tr class="fw-bold"><td>Closing Bank Balance C/F</td><td class="text-end finance-amount"><?php echo h($fmtBal($rep['closing_bank'])); ?></td></tr>
                     <tr><td>Less: Custodial Due to NHQ (as at <?php echo h($to); ?>)</td><td class="text-end finance-amount"><?php echo h($fmtBal(-$rep['due_to_nhq_as_at'])); ?></td></tr>
-                    <tr class="fw-bold"><td>Unrestricted Bank Headroom</td><td class="text-end finance-amount"><?php echo h($fmtBal($rep['unrestricted_headroom'])); ?></td></tr>
+                    <?php if ($rep['unrestricted_headroom'] !== null): ?><tr class="fw-bold"><td>Unrestricted Bank Headroom</td><td class="text-end finance-amount"><?php echo h($fmtBal((float) $rep['unrestricted_headroom'])); ?></td></tr><?php endif; ?>
                     </tbody>
                 </table>
             </div>

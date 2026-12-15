@@ -93,7 +93,17 @@ function finance_admin_reverse_active_ledger(
  */
 function finance_recalculate_all_accounts(mysqli $conn): void
 {
-    $accounts = ['cash_on_hand', 'bank', 'due_to_nhq', 'due_to_creditors'];
+    $accounts = [];
+    $res = @$conn->query('SELECT code FROM finance_account WHERE is_active = 1');
+    while ($res && ($row = $res->fetch_assoc())) {
+        $accounts[] = (string) $row['code'];
+    }
+    if ($res) {
+        $res->free();
+    }
+    if ($accounts === []) {
+        $accounts = ['cash_on_hand', 'bank', 'due_to_nhq', 'due_to_creditors'];
+    }
     foreach ($accounts as $code) {
         $stmt = $conn->prepare(
             'SELECT id, direction, amount FROM finance_ledger_entry WHERE account_code = ? ORDER BY entry_date ASC, id ASC'
@@ -175,7 +185,7 @@ function finance_admin_update_invoice(mysqli $conn, int $id, array $data, string
         $lr = $ls->get_result();
         while ($lr && ($lrow = $lr->fetch_assoc())) {
             $lineCount++;
-            if (in_array((string) $lrow['line_type'], ['census_scout', 'census_leader'], true)) {
+            if (in_array((string) $lrow['line_type'], ['census_scout', 'census_leader', 'census_recruit'], true)) {
                 $hasCensus = true;
             }
         }
@@ -212,6 +222,10 @@ function finance_admin_update_invoice(mysqli $conn, int $id, array $data, string
             if ($u1) { $u1->bind_param('si', $newDate, $id); $u1->execute(); $u1->close(); }
             $u2 = $conn->prepare('UPDATE leader_census_payment SET paid_date=? WHERE invoice_id=?');
             if ($u2) { $u2->bind_param('si', $newDate, $id); $u2->execute(); $u2->close(); }
+            if (table_exists($conn, 'census_recruit_payment')) {
+                $u3 = $conn->prepare('UPDATE census_recruit_payment SET paid_date=? WHERE invoice_id=?');
+                if ($u3) { $u3->bind_param('si', $newDate, $id); $u3->execute(); $u3->close(); }
+            }
         }
 
         // Append-only ledger correction: reverse active posts, then re-post (skip void invoices).
@@ -223,7 +237,7 @@ function finance_admin_update_invoice(mysqli $conn, int $id, array $data, string
                 $ls2->execute();
                 $lr2 = $ls2->get_result();
                 while ($lr2 && ($ln = $lr2->fetch_assoc())) {
-                    if (in_array((string) $ln['line_type'], ['census_scout', 'census_leader'], true)) {
+                    if (in_array((string) $ln['line_type'], ['census_scout', 'census_leader', 'census_recruit'], true)) {
                         $censusTotal += round((float) $ln['line_total'], 2);
                     }
                 }
@@ -1025,7 +1039,7 @@ function finance_integrity_run(mysqli $conn, bool $apply = false): array
                 }
                 $issues[] = ['category' => 'Invoice', 'ref' => $no, 'issue' => 'Missing cash_on_hand receipt entry (' . finance_lkr($amt) . ')', 'fixed' => $fixed];
             }
-            $cs = $conn->prepare("SELECT COALESCE(SUM(line_total), 0) FROM finance_invoice_line WHERE invoice_id = ? AND line_type IN ('census_scout','census_leader')");
+            $cs = $conn->prepare("SELECT COALESCE(SUM(line_total), 0) FROM finance_invoice_line WHERE invoice_id = ? AND line_type IN ('census_scout','census_leader','census_recruit')");
             $censusTotal = 0.0;
             if ($cs) {
                 $cs->bind_param('i', $id);

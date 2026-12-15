@@ -34,6 +34,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $del->execute();
         $del->close();
         district_ops_clear($conn, $uid);
+        badge_secretary_close_user($conn, $uid);
         log_scout_activity($conn, null, 'access.clear', 'Cleared access override for ' . $users[$uid]['username']);
         flash_set('success', 'Override removed. ' . $users[$uid]['full_name'] . ' now follows the warrant record.');
         header('Location: StaffAccess.php');
@@ -54,8 +55,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         foreach (district_ops_keys() as $opKey) {
             $opsPayload[$opKey] = isset($_POST['ops'][$opKey]);
         }
+        $bsName = request_string('bs_full_name', 150);
+        $bsPhone = request_string('bs_contact', 40);
+        $bsEmail = request_string('bs_email', 150);
+        $bsYear = request_int('bs_year', (int) date('Y'));
+        $bsNote = request_string('bs_note', 255);
         if ($level === '') {
             $error = 'Choose an access level.';
+        } elseif ($level === ACCESS_BADGE_SECRETARY && $bsName === '') {
+            $error = 'Enter the Badge Secretary name and appointment year.';
         } elseif ($level === ACCESS_LEADER && !$validGroup) {
             $error = 'Choose the scout group this leader may see.';
         } elseif ($level === ACCESS_DISTRICT && !array_filter($opsPayload)) {
@@ -71,7 +79,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             if ($stmt) {
                 $stmt->bind_param('isisss', $uid, $level, $gidVal, $secVal, $note, $by);
                 if ($stmt->execute()) {
-                    $stmt->close();
                     if ($level === ACCESS_DISTRICT) {
                         district_ops_save($conn, $uid, $opsPayload, $by);
                     } else {
@@ -82,13 +89,33 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                         'section' => $secVal,
                         'ops' => $level === ACCESS_DISTRICT ? array_keys(array_filter($opsPayload)) : [],
                     ]);
-                    flash_set('success', 'Access saved for ' . $users[$uid]['full_name'] . '. It applies from their next sign-in (or within a few minutes).');
-                    header('Location: StaffAccess.php');
-                    exit();
+                    if ($level === ACCESS_BADGE_SECRETARY) {
+                        $appointed = badge_secretary_appoint($conn, $uid, [
+                            'full_name' => $bsName,
+                            'contact_number' => $bsPhone,
+                            'email' => $bsEmail !== '' ? $bsEmail : (string) $users[$uid]['email'],
+                            'appointment_year' => $bsYear,
+                            'note' => $bsNote,
+                        ]);
+                        if (empty($appointed['ok'])) {
+                            $error = $appointed['error'] ?? 'Access was saved, but the Badge Secretary profile was not.';
+                        }
+                    } else {
+                        badge_secretary_close_user($conn, $uid);
+                    }
+                    if ($error === '') {
+                        flash_set('success', 'Access saved for ' . $users[$uid]['full_name'] . '. It applies from their next sign-in (or within a few minutes).');
+                        header('Location: StaffAccess.php');
+                        exit();
+                    }
+                    $stmt->close();
+                } else {
+                    $stmt->close();
+                    $error = 'Could not save the access setting.';
                 }
-                $stmt->close();
+            } else {
+                $error = 'Could not save the access setting.';
             }
-            $error = 'Could not save the access setting.';
         }
     }
 }
@@ -229,6 +256,7 @@ foreach ($opsDefs as $key => $meta) {
                 <ul>
                     <li>Sees every scout's progress, proficiency badges and awards.</li>
                     <li>Can assign, edit and remove awards and proficiency badges for any scout.</li>
+                    <li>Reviews award requests from scout leaders and scouts, and approves them onto the scout record.</li>
                 </ul>
             </li>
             <li>
@@ -236,6 +264,7 @@ foreach ($opsDefs as $key => $meta) {
                 <ul>
                     <li>Sees the dashboard and scout records of their own scout group and section only.</li>
                     <li>Can mark event attendance for those scouts.</li>
+                    <li>Can submit a bulk progress or proficiency request for scouts in their own group. They cannot record the pass themselves.</li>
                 </ul>
             </li>
             <li>
@@ -248,6 +277,12 @@ foreach ($opsDefs as $key => $meta) {
     </div>
     <?php render_flash($flash); ?>
     <?php if ($error !== ''): ?><div class="alert alert-danger"><?php echo h($error); ?></div><?php endif; ?>
+    <?php $secretaryNow = badge_secretary_current($conn); if ($secretaryNow): ?>
+        <div class="ks-sheet mb-3">
+            <strong>Current Badge Secretary</strong>
+            <p class="mb-0"><?php echo h($secretaryNow['appointment_year'] . ' · ' . $secretaryNow['full_name']); ?><?php if ($secretaryNow['contact_number'] !== ''): ?> · <?php echo h($secretaryNow['contact_number']); ?><?php endif; ?><?php if ($secretaryNow['email'] !== ''): ?> · <?php echo h($secretaryNow['email']); ?><?php endif; ?></p>
+        </div>
+    <?php endif; ?>
 
     <?php if ($editUser): ?>
         <form method="post" class="ks-sheet" id="staff-access-form">
@@ -270,6 +305,36 @@ foreach ($opsDefs as $key => $meta) {
                 <div class="col-md-6">
                     <label class="form-label">Note</label>
                     <input class="form-control" name="note" maxlength="200" value="<?php echo h($editOverride['note'] ?? ''); ?>" placeholder="Why this override">
+                </div>
+                <?php
+                $bsCurrent = badge_secretary_current($conn);
+                $bsForUser = ($bsCurrent && (int) $bsCurrent['wdb_user_id'] === (int) $editId) ? $bsCurrent : null;
+                ?>
+                <div class="col-12" data-secretary-only>
+                    <h3 class="ops-panel-title">Badge Secretary profile</h3>
+                    <p class="hint">Used when this person is the Badge Secretary for the year. Saving a new secretary closes the previous appointment.</p>
+                    <div class="row g-3">
+                        <div class="col-md-4">
+                            <label class="form-label" for="bs_full_name">Name</label>
+                            <input class="form-control" id="bs_full_name" name="bs_full_name" maxlength="150" value="<?php echo h($bsForUser['full_name'] ?? $editUser['full_name']); ?>">
+                        </div>
+                        <div class="col-md-3">
+                            <label class="form-label" for="bs_contact">Contact number</label>
+                            <input class="form-control" id="bs_contact" name="bs_contact" maxlength="40" value="<?php echo h($bsForUser['contact_number'] ?? ''); ?>">
+                        </div>
+                        <div class="col-md-3">
+                            <label class="form-label" for="bs_email">Email</label>
+                            <input class="form-control" id="bs_email" name="bs_email" maxlength="150" value="<?php echo h($bsForUser['email'] ?? $editUser['email']); ?>">
+                        </div>
+                        <div class="col-md-2">
+                            <label class="form-label" for="bs_year">Year</label>
+                            <input class="form-control" id="bs_year" name="bs_year" inputmode="numeric" value="<?php echo h((string) ($bsForUser['appointment_year'] ?? date('Y'))); ?>">
+                        </div>
+                        <div class="col-12">
+                            <label class="form-label" for="bs_note">Appointment note</label>
+                            <input class="form-control" id="bs_note" name="bs_note" maxlength="255" value="<?php echo h($bsForUser['note'] ?? ''); ?>">
+                        </div>
+                    </div>
                 </div>
                 <div class="col-md-6" data-leader-only>
                     <label class="form-label">Scout group (leaders only)</label>
@@ -378,11 +443,13 @@ foreach ($opsDefs as $key => $meta) {
   var level = document.getElementById('access_level');
   var opsPanel = document.getElementById('district-ops-panel');
   var leaderBlocks = document.querySelectorAll('[data-leader-only]');
+  var secretaryBlocks = document.querySelectorAll('[data-secretary-only]');
   function sync() {
     if (!level) return;
     var v = level.value;
     if (opsPanel) opsPanel.classList.toggle('is-open', v === 'district');
     leaderBlocks.forEach(function (el) { el.style.display = v === 'leader' ? '' : 'none'; });
+    secretaryBlocks.forEach(function (el) { el.style.display = v === 'badge_secretary' ? '' : 'none'; });
   }
   if (level) {
     level.addEventListener('change', sync);

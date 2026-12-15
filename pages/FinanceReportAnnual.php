@@ -3,7 +3,7 @@ require_once __DIR__ . '/../includes/bootstrap.php';
 require_finance_view($conn);
 
 $fy = request_string('fy', 20) ?: finance_fy_label_for_date($conn, date('Y-m-d'));
-$export = request_enum('export', ['', 'csv'], '');
+$export = request_enum('export', ['', 'csv'], '', 'GET');
 $print = isset($_GET['print']);
 $report = finance_report_summary($conn, $fy);
 $dates = finance_fy_dates($conn, $fy);
@@ -34,6 +34,22 @@ if ($export === 'csv') {
     fputcsv($out, ['bank', 'withdrawals', $report['withdrawals']]);
     fputcsv($out, ['bank', 'charges', $report['bank_charges'] ?? 0]);
     fputcsv($out, ['bank', 'interest', $report['bank_interest'] ?? 0]);
+    foreach (finance_bank_accounts($conn, 'district', false) as $b) {
+        $mov = finance_bank_movement($conn, $b, (string) $report['start'], (string) $report['end']);
+        fputcsv($out, ['account', $mov['label'], $mov['closing']]);
+            fputcsv($out, ['account_move', $mov['label'] . ' opening', $mov['opening']]);
+        fputcsv($out, ['account_move', $mov['label'] . ' deposits', $mov['deposits']]);
+        fputcsv($out, ['account_move', $mov['label'] . ' transfers in', $mov['transfers_in']]);
+        fputcsv($out, ['account_move', $mov['label'] . ' transfers out', $mov['transfers_out']]);
+        fputcsv($out, ['account_move', $mov['label'] . ' vouchers', $mov['vouchers']]);
+        fputcsv($out, ['account_move', $mov['label'] . ' nhq', $mov['nhq']]);
+        fputcsv($out, ['account_move', $mov['label'] . ' interest', $mov['interest']]);
+        fputcsv($out, ['account_move', $mov['label'] . ' charges', $mov['charges']]);
+        fputcsv($out, ['account_move', $mov['label'] . ' closing', $mov['closing']]);
+    }
+    fputcsv($out, ['shop', 'cash', finance_coa_signed_balance($conn, '1050', (string) $report['end'], false)]);
+    fputcsv($out, ['shop', 'bank', finance_coa_signed_balance($conn, '1150', (string) $report['end'], false)]);
+    fputcsv($out, ['shop', 'inventory', finance_coa_signed_balance($conn, '1250', (string) $report['end'], false)]);
     fputcsv($out, ['bank', 'nhq', $report['nhq']]);
     foreach ($vouchers as $v) {
         fputcsv($out, ['voucher', $v['voucher_no'], $v['amount']]);
@@ -70,17 +86,7 @@ if ($print) {
                 </table>
             </div>
             <div class="fp-card">
-                <h3>Bank movements</h3>
-                <table class="fp-table">
-                    <tbody>
-                        <tr><td>Deposits from cash</td><td class="num finance-amount"><?php echo h(finance_lkr($report['deposits'])); ?></td></tr>
-                        <tr><td>General withdrawals</td><td class="num finance-amount"><?php echo h(finance_lkr($report['withdrawals'])); ?></td></tr>
-                        <tr><td>Bank charges</td><td class="num finance-amount"><?php echo h(finance_lkr($report['bank_charges'] ?? 0)); ?></td></tr>
-                        <tr><td>Bank interest</td><td class="num finance-amount"><?php echo h(finance_lkr($report['bank_interest'] ?? 0)); ?></td></tr>
-                        <tr><td>NHQ remittances</td><td class="num finance-amount"><?php echo h(finance_lkr($report['nhq'])); ?></td></tr>
-                    </tbody>
-                </table>
-                <h3 style="margin-top:0.9rem;">Balances now</h3>
+                <h3>Balances now</h3>
                 <table class="fp-table">
                     <tbody>
                         <tr><td>Cash on hand</td><td class="num finance-amount"><?php echo h(finance_lkr($report['balances']['cash_on_hand'])); ?></td></tr>
@@ -90,6 +96,34 @@ if ($print) {
                 </table>
             </div>
         </div>
+    </section>
+
+    <section class="fp-section">
+        <h2 class="fp-section-title">Bank account movements</h2>
+        <table class="fp-table">
+            <thead><tr><th>Account</th><th class="num">Opening</th><th class="num">Cash in / placed</th><th class="num">Transfers in</th><th class="num">Transfers out / matured</th><th class="num">Payments</th><th class="num">NHQ</th><th class="num">Charges</th><th class="num">Interest</th><th class="num">Closing</th></tr></thead>
+            <tbody>
+            <?php foreach (finance_bank_accounts($conn, 'district', false) as $b):
+                $mov = finance_bank_movement($conn, $b, (string) $dates['start'], (string) $dates['end']);
+                $isFd = ($mov['kind'] ?? '') === 'fixed_deposit'; ?>
+                <tr>
+                    <td><?php echo h($mov['label'] . ' · ' . $mov['kind_label']); ?></td>
+                    <td class="num finance-amount"><?php echo h(finance_lkr($mov['opening'])); ?></td>
+                    <td class="num finance-amount"><?php echo h(finance_lkr($isFd ? $mov['transfers_in'] : $mov['deposits'])); ?></td>
+                    <td class="num finance-amount"><?php echo h(finance_lkr($isFd ? 0 : $mov['transfers_in'])); ?></td>
+                    <td class="num finance-amount"><?php echo h(finance_lkr($mov['transfers_out'])); ?></td>
+                    <td class="num finance-amount"><?php echo h(finance_lkr($mov['vouchers'] + $mov['draws'])); ?></td>
+                    <td class="num finance-amount"><?php echo h(finance_lkr($mov['nhq'])); ?></td>
+                    <td class="num finance-amount"><?php echo h(finance_lkr($mov['charges'])); ?></td>
+                    <td class="num finance-amount"><?php echo h(finance_lkr($mov['interest'])); ?></td>
+                    <td class="num finance-amount"><?php echo h(finance_lkr($mov['closing'])); ?></td>
+                </tr>
+            <?php endforeach; ?>
+            <tr><td>Shop cash</td><td class="num" colspan="8"></td><td class="num finance-amount"><?php echo h(finance_lkr(finance_coa_signed_balance($conn, '1050', (string) $dates['end'], false))); ?></td></tr>
+            <tr><td>Shop bank</td><td class="num" colspan="8"></td><td class="num finance-amount"><?php echo h(finance_lkr(finance_coa_signed_balance($conn, '1150', (string) $dates['end'], false))); ?></td></tr>
+            <tr><td>Shop inventory</td><td class="num" colspan="8"></td><td class="num finance-amount"><?php echo h(finance_lkr(finance_coa_signed_balance($conn, '1250', (string) $dates['end'], false))); ?></td></tr>
+            </tbody>
+        </table>
     </section>
 
     <section class="fp-section">
@@ -173,18 +207,16 @@ if ($print) {
                 <tr><td><?php echo h($k); ?></td><td class="finance-amount"><?php echo h(finance_lkr($v)); ?></td></tr>
             <?php endforeach; ?>
         </table>
-        <h3>Bank movements</h3>
+        <h3>Account movements and closing balances</h3>
         <table class="table table-sm">
-            <tr><td>Deposits from cash</td><td class="finance-amount"><?php echo h(finance_lkr($report['deposits'])); ?></td></tr>
-            <tr><td>General withdrawals</td><td class="finance-amount"><?php echo h(finance_lkr($report['withdrawals'])); ?></td></tr>
-            <tr><td>Bank charges</td><td class="finance-amount"><?php echo h(finance_lkr($report['bank_charges'] ?? 0)); ?></td></tr>
-            <tr><td>Bank interest</td><td class="finance-amount"><?php echo h(finance_lkr($report['bank_interest'] ?? 0)); ?></td></tr>
-            <tr><td>NHQ remittances</td><td class="finance-amount"><?php echo h(finance_lkr($report['nhq'])); ?></td></tr>
-        </table>
-        <h3>Balances now</h3>
-        <table class="table table-sm">
-            <tr><td>Cash</td><td class="finance-amount"><?php echo h(finance_lkr($report['balances']['cash_on_hand'])); ?></td></tr>
-            <tr><td>Bank</td><td class="finance-amount"><?php echo h(finance_lkr($report['balances']['bank'])); ?></td></tr>
+            <tr><td>Cash on hand</td><td class="finance-amount"><?php echo h(finance_lkr($report['balances']['cash_on_hand'])); ?></td></tr>
+            <?php foreach (finance_bank_accounts($conn, 'district', false) as $b):
+                $mov = finance_bank_movement($conn, $b, (string) $dates['start'], (string) $dates['end']); ?>
+                <tr><td><?php echo h($mov['kind_label'] . ' — ' . $mov['label']); ?> (in <?php echo h(finance_lkr($mov['deposits'] + $mov['transfers_in'] + $mov['interest'])); ?>, out <?php echo h(finance_lkr($mov['draws'] + $mov['vouchers'] + $mov['nhq'] + $mov['transfers_out'] + $mov['charges'])); ?>)</td><td class="finance-amount"><?php echo h(finance_lkr($mov['closing'])); ?></td></tr>
+            <?php endforeach; ?>
+            <tr><td>Shop cash</td><td class="finance-amount"><?php echo h(finance_lkr(finance_coa_signed_balance($conn, '1050', (string) $dates['end'], false))); ?></td></tr>
+            <tr><td>Shop bank</td><td class="finance-amount"><?php echo h(finance_lkr(finance_coa_signed_balance($conn, '1150', (string) $dates['end'], false))); ?></td></tr>
+            <tr><td>Shop inventory</td><td class="finance-amount"><?php echo h(finance_lkr(finance_coa_signed_balance($conn, '1250', (string) $dates['end'], false))); ?></td></tr>
             <tr><td>Due to NHQ</td><td class="finance-amount"><?php echo h(finance_lkr($report['balances']['due_to_nhq'])); ?></td></tr>
         </table>
         <h3>Payment voucher register</h3>

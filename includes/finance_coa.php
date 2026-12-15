@@ -90,6 +90,7 @@ function finance_coa_seed_chart(mysqli $conn): void
         ['1010', 'Cash on hand (district)', 'asset', 'debit', '1000-A', 3, 1, 'cash_on_hand', 12],
         ['1050', 'Shop cash', 'asset', 'debit', '1000-A', 3, 1, null, 13],
         ['1110', 'District bank', 'asset', 'debit', '1000-A', 3, 1, 'bank', 14],
+        ['1120', 'Fixed deposits', 'asset', 'debit', '1000-A', 2, 0, null, 14],
         ['1150', 'Shop bank', 'asset', 'debit', '1000-A', 3, 1, null, 15],
         ['1200', 'Inventory (programme)', 'asset', 'debit', '1000-A', 3, 1, null, 16],
         ['1250', 'Shop inventory', 'asset', 'debit', '1000-A', 3, 1, null, 17],
@@ -173,6 +174,7 @@ function finance_coa_descriptions(): array
         '1010' => 'District till / undeposited cash from invoices, credit notes, and cash draws.',
         '1050' => 'Scout Shop till cash from POS cash tenders and drawer float.',
         '1110' => 'District scout bank account (deposits, draws, charges, interest, bank vouchers).',
+        '1120' => 'Fixed deposits held at the bank. Each certificate has its own postable account under this heading.',
         '1150' => 'Shop bank / safe deposits and shop-bank POS tenders.',
         '1200' => 'Non-shop consumable stock held for programme use.',
         '1250' => 'Merchandise stock for Scout Shop sales (COGS credits this).',
@@ -427,7 +429,7 @@ function finance_coa_bridge_ops_entry(
     ];
     $counter = $counterMap[$entryType] ?? '3010';
 
-    $asset = in_array($opsAccount, ['cash_on_hand', 'bank'], true);
+    $asset = $opsAccount === 'cash_on_hand' || $opsAccount === 'bank' || str_starts_with($opsAccount, 'bank_');
     $liab = in_array($opsAccount, ['due_to_nhq', 'due_to_creditors'], true);
 
     if ($asset) {

@@ -14,7 +14,7 @@ $issued = finance_print_fmt_date((string) ($inv['invoice_date'] ?? ''));
 $payerType = (string) ($inv['payer_type'] ?? 'other');
 $hasCensusLine = false;
 foreach ($lines as $ln) {
-    if (in_array((string) ($ln['line_type'] ?? ''), ['census_scout', 'census_leader'], true)) {
+    if (in_array((string) ($ln['line_type'] ?? ''), ['census_scout', 'census_leader', 'census_recruit'], true)) {
         $hasCensusLine = true;
         break;
     }

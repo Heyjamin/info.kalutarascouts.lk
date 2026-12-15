@@ -3,12 +3,25 @@ require_once __DIR__ . '/../includes/bootstrap.php';
 require_finance_view($conn);
 
 $fy = request_string('fy', 20) ?: finance_fy_label_for_date($conn, date('Y-m-d'));
-$export = request_enum('export', ['', 'csv'], '');
+$export = request_enum('export', ['', 'csv'], '', 'GET');
 $print = isset($_GET['print']);
 $bs = finance_balance_sheet($conn, $fy);
 $open = $bs['opening'];
 $close = $bs['closing'];
 $notes = $bs['notes'];
+$shopNote = 'Scout Shop bank';
+if (is_array($notes['shop_account'] ?? null)) {
+    $sa = $notes['shop_account'];
+    $shopBits = array_filter([
+        trim((string) ($sa['bank_name'] ?? '')),
+        trim((string) ($sa['branch_name'] ?? '')),
+        trim((string) ($sa['account_name'] ?? '')),
+        trim((string) ($sa['account_number'] ?? '')),
+    ]);
+    if ($shopBits) {
+        $shopNote = implode(' · ', $shopBits);
+    }
+}
 
 $fmtAmt = static function (float $v): string {
     return $v < 0 ? '(' . number_format(abs($v), 2) . ')' : number_format($v, 2);
@@ -25,8 +38,18 @@ if ($export === 'csv') {
     fputcsv($out, []);
     fputcsv($out, ['Section', 'Line Item', 'Note', 'Opening (' . $bs['start'] . ') LKR', 'Closing (' . $bs['end'] . ') LKR']);
     fputcsv($out, ['ASSETS - Current Assets', 'Cash on Hand', '1', number_format($open['cash_on_hand'], 2, '.', ''), number_format($close['cash_on_hand'], 2, '.', '')]);
-    fputcsv($out, ['ASSETS - Current Assets', 'Cash at Bank', '2', number_format($open['bank'], 2, '.', ''), number_format($close['bank'], 2, '.', '')]);
+    foreach ($close['bank_lines'] as $line) {
+        $name = $line['label'] . ((int) ($line['is_primary'] ?? 0) === 1 ? ' (operating account)' : '');
+        fputcsv($out, ['ASSETS - Current Assets', 'Cash at bank — ' . $name, '2', number_format((float) $line['opening'], 2, '.', ''), number_format((float) $line['closing'], 2, '.', '')]);
+    }
+    foreach ($close['fd_lines'] as $line) {
+        fputcsv($out, ['ASSETS - Fixed deposits', $line['label'], '2A', number_format((float) $line['opening'], 2, '.', ''), number_format((float) $line['closing'], 2, '.', '')]);
+    }
+    fputcsv($out, ['ASSETS - Scout Shop', 'Shop cash', '6', number_format($open['shop']['cash'], 2, '.', ''), number_format($close['shop']['cash'], 2, '.', '')]);
+    fputcsv($out, ['ASSETS - Scout Shop', 'Shop bank', '6', number_format($open['shop']['bank'], 2, '.', ''), number_format($close['shop']['bank'], 2, '.', '')]);
+    fputcsv($out, ['ASSETS - Scout Shop', 'Shop inventory', '6', number_format($open['shop']['inventory'], 2, '.', ''), number_format($close['shop']['inventory'], 2, '.', '')]);
     fputcsv($out, ['ASSETS', 'TOTAL ASSETS', '', number_format($open['total_assets'], 2, '.', ''), number_format($close['total_assets'], 2, '.', '')]);
+    fputcsv($out, ['FUNDS', 'Scout Shop fund', '6', number_format($open['shop_fund'], 2, '.', ''), number_format($close['shop_fund'], 2, '.', '')]);
     fputcsv($out, []);
     fputcsv($out, ['FUNDS & LIABILITIES - Accumulated Fund', 'Opening Accumulated Fund', '3', number_format($open['accumulated_fund'], 2, '.', ''), number_format($close['opening_fund'], 2, '.', '')]);
     fputcsv($out, ['FUNDS & LIABILITIES - Accumulated Fund', 'Net Surplus / (Deficit) for the Year', '3', '0.00', number_format($close['net_surplus'], 2, '.', '')]);
@@ -37,6 +60,10 @@ if ($export === 'csv') {
     fputcsv($out, ['FUNDS & LIABILITIES', 'TOTAL FUNDS & LIABILITIES', '', number_format($open['total_funds_and_liabilities'], 2, '.', ''), number_format($close['total_funds_and_liabilities'], 2, '.', '')]);
     fputcsv($out, []);
     fputcsv($out, ['NOTES TO THE FINANCIAL STATEMENTS', 'Item', '', 'Amount (LKR)']);
+    fputcsv($out, ['Note 6', 'Scout Shop bank', $shopNote, '']);
+    fputcsv($out, ['Note 6', 'Shop sales', '', number_format($notes['shop_sales'], 2, '.', '')]);
+    fputcsv($out, ['Note 6', 'Shop cost of goods sold', '', number_format($notes['shop_cogs'], 2, '.', '')]);
+    fputcsv($out, ['Note 6', 'Shop expenses', '', number_format($notes['shop_expenses'], 2, '.', '')]);
     fputcsv($out, ['Note 3', 'Unrestricted Receipts (Donations & Other)', '', number_format($notes['unrestricted_receipts'], 2, '.', '')]);
     fputcsv($out, ['Note 3', 'Bank Interest Received', '', number_format($notes['bank_interest'], 2, '.', '')]);
     fputcsv($out, ['Note 3', 'Operating Payments (General & Other Vouchers)', '', number_format($notes['operating_payments'], 2, '.', '')]);
@@ -79,11 +106,40 @@ if ($print) {
                 <td class="num finance-amount"><?php echo h($fmtAmt($open['cash_on_hand'])); ?></td>
                 <td class="num finance-amount"><?php echo h($fmtAmt($close['cash_on_hand'])); ?></td>
             </tr>
+            <?php foreach ($close['bank_lines'] as $line): ?>
             <tr>
-                <td>Cash at Bank</td>
+                <td>Cash at bank — <?php echo h($line['label']); ?><?php echo (int) ($line['is_primary'] ?? 0) === 1 ? ' (operating account)' : ''; ?></td>
                 <td style="text-align:center;">2</td>
-                <td class="num finance-amount"><?php echo h($fmtAmt($open['bank'])); ?></td>
-                <td class="num finance-amount"><?php echo h($fmtAmt($close['bank'])); ?></td>
+                <td class="num finance-amount"><?php echo h($fmtAmt((float) $line['opening'])); ?></td>
+                <td class="num finance-amount"><?php echo h($fmtAmt((float) $line['closing'])); ?></td>
+            </tr>
+            <?php endforeach; ?>
+            <?php if ($close['fd_lines']): ?>
+            <tr><th colspan="4" style="background:#f8fafc;">Fixed deposits</th></tr>
+            <?php foreach ($close['fd_lines'] as $line): ?>
+            <tr>
+                <td><?php echo h($line['label']); ?></td>
+                <td style="text-align:center;">2A</td>
+                <td class="num finance-amount"><?php echo h($fmtAmt((float) $line['opening'])); ?></td>
+                <td class="num finance-amount"><?php echo h($fmtAmt((float) $line['closing'])); ?></td>
+            </tr>
+            <?php endforeach; ?>
+            <?php endif; ?>
+            <tr><th colspan="4" style="background:#f8fafc;">Scout Shop (separately operated)</th></tr>
+            <tr>
+                <td>Shop cash</td><td style="text-align:center;">6</td>
+                <td class="num finance-amount"><?php echo h($fmtAmt($open['shop']['cash'])); ?></td>
+                <td class="num finance-amount"><?php echo h($fmtAmt($close['shop']['cash'])); ?></td>
+            </tr>
+            <tr>
+                <td>Shop bank</td><td style="text-align:center;">6</td>
+                <td class="num finance-amount"><?php echo h($fmtAmt($open['shop']['bank'])); ?></td>
+                <td class="num finance-amount"><?php echo h($fmtAmt($close['shop']['bank'])); ?></td>
+            </tr>
+            <tr>
+                <td>Shop inventory</td><td style="text-align:center;">6</td>
+                <td class="num finance-amount"><?php echo h($fmtAmt($open['shop']['inventory'])); ?></td>
+                <td class="num finance-amount"><?php echo h($fmtAmt($close['shop']['inventory'])); ?></td>
             </tr>
             <tr style="font-weight:700;border-top:2px solid #0f172a;border-bottom:3px double #0f172a;">
                 <td>TOTAL ASSETS</td>
@@ -110,6 +166,12 @@ if ($print) {
                 <td></td>
                 <td class="num finance-amount"><?php echo h($fmtAmt($open['accumulated_fund'])); ?></td>
                 <td class="num finance-amount"><?php echo h($fmtAmt($close['accumulated_fund'])); ?></td>
+            </tr>
+            <tr>
+                <td>Scout Shop fund</td>
+                <td style="text-align:center;">6</td>
+                <td class="num finance-amount"><?php echo h($fmtAmt($open['shop_fund'])); ?></td>
+                <td class="num finance-amount"><?php echo h($fmtAmt($close['shop_fund'])); ?></td>
             </tr>
 
             <tr><th colspan="4" style="background:#f1f5f9;">Current Liabilities</th></tr>
@@ -149,11 +211,24 @@ if ($print) {
             </thead>
             <tbody>
             <tr><td>Note 1</td><td>Cash on Hand held by District Treasurer / Collectors</td><td class="num finance-amount"><?php echo h($fmtAmt($close['cash_on_hand'])); ?></td></tr>
-            <tr><td>Note 2</td><td>Cash at District Bank Account (Unrestricted Headroom: LKR <?php echo h($fmtAmt(max(0.0, $close['bank'] - $close['due_to_nhq']))); ?>)</td><td class="num finance-amount"><?php echo h($fmtAmt($close['bank'])); ?></td></tr>
+            <tr><td>Note 2</td><td>Operating bank headroom (primary balance minus Due to NHQ): LKR <?php echo h($fmtAmt(max(0.0, $close['bank'] - $close['due_to_nhq']))); ?></td><td class="num finance-amount"><?php echo h($fmtAmt($close['bank'])); ?></td></tr>
+            <?php foreach ($close['bank_lines'] as $line): ?>
+            <tr><td>Note 2</td><td><?php echo h($line['bank_name'] . ' ' . $line['branch_name'] . ' · ' . $line['account_name'] . ' · ' . $line['account_number'] . ' · ' . $line['kind_label'] . ((int) ($line['is_primary'] ?? 0) === 1 ? ' · primary' : '')); ?></td><td class="num finance-amount"><?php echo h($fmtAmt((float) $line['closing'])); ?></td></tr>
+            <?php endforeach; ?>
+            <?php foreach ($close['fd_lines'] as $line): ?>
+            <tr><td>Note 2A</td><td><?php echo h($line['label'] . ' · ' . ($line['fd_reference'] ?? '') . ' · ' . ($line['fd_rate'] !== null && $line['fd_rate'] !== '' ? $line['fd_rate'] . '%' : '') . ' · ' . ($line['fd_start'] ?? '') . ' to ' . ($line['fd_maturity'] ?? '') . ' · placed ' . number_format((float) ($line['transfers_in'] ?? 0), 2) . ' · interest ' . number_format((float) ($line['interest'] ?? 0), 2) . ' · matured ' . number_format((float) ($line['transfers_out'] ?? 0), 2)); ?></td><td class="num finance-amount"><?php echo h($fmtAmt((float) $line['closing'])); ?></td></tr>
+            <?php endforeach; ?>
             <tr><td>Note 3a</td><td>Unrestricted Receipts (Donations &amp; Other Deposits) in FY</td><td class="num finance-amount"><?php echo h($fmtAmt($notes['unrestricted_receipts'])); ?></td></tr>
             <tr><td>Note 3b</td><td>Bank Interest Earned in FY</td><td class="num finance-amount"><?php echo h($fmtAmt($notes['bank_interest'])); ?></td></tr>
+            <?php foreach ($notes['interest_lines'] as $line): ?>
+            <tr><td>Note 3b</td><td><?php echo h($line['label']); ?></td><td class="num finance-amount"><?php echo h($fmtAmt((float) $line['amount'])); ?></td></tr>
+            <?php endforeach; ?>
             <tr><td>Note 3c</td><td>Operating Payments (General &amp; Other Payment Vouchers) in FY</td><td class="num finance-amount"><?php echo h($fmtAmt(-$notes['operating_payments'])); ?></td></tr>
             <tr><td>Note 3d</td><td>Bank Charges in FY</td><td class="num finance-amount"><?php echo h($fmtAmt(-$notes['bank_charges'])); ?></td></tr>
+            <?php foreach ($notes['charge_lines'] as $line): ?>
+            <tr><td>Note 3d</td><td><?php echo h($line['label']); ?></td><td class="num finance-amount"><?php echo h($fmtAmt(-(float) $line['amount'])); ?></td></tr>
+            <?php endforeach; ?>
+            <tr><td>Note 6</td><td>Scout Shop bank: <?php echo h($shopNote); ?>. Sales <?php echo h($fmtAmt($notes['shop_sales'])); ?> · COGS <?php echo h($fmtAmt($notes['shop_cogs'])); ?> · expenses <?php echo h($fmtAmt($notes['shop_expenses'])); ?> · result <?php echo h($fmtAmt($notes['shop_pnl'])); ?>. Bank balances are the ledger balances. Fixed deposits are carried at the amount recorded in the books. Interest is recognised when it is recorded. Inter-account transfers are not income.</td><td class="num finance-amount"><?php echo h($fmtAmt($close['shop_fund'])); ?></td></tr>
             <tr><td>Note 4</td><td>Custodial Census Collected in FY: LKR <?php echo h($fmtAmt($notes['census_receipts'])); ?> · Remitted to NHQ: LKR <?php echo h($fmtAmt($notes['nhq_remitted'])); ?></td><td class="num finance-amount"><?php echo h($fmtAmt($close['due_to_nhq'])); ?></td></tr>
             <tr><td>Note 5</td><td>Outstanding Staff Credit Notes (Personal Advances)</td><td class="num finance-amount"><?php echo h($fmtAmt($close['due_to_creditors'])); ?></td></tr>
             </tbody>
@@ -232,11 +307,40 @@ if ($print) {
                     <td class="text-end finance-amount"><?php echo h($fmtAmt($open['cash_on_hand'])); ?></td>
                     <td class="text-end finance-amount"><?php echo h($fmtAmt($close['cash_on_hand'])); ?></td>
                 </tr>
+                <?php foreach ($close['bank_lines'] as $line): ?>
                 <tr>
-                    <td>Cash at Bank</td>
+                    <td>Cash at bank — <?php echo h($line['label']); ?><?php echo (int) ($line['is_primary'] ?? 0) === 1 ? ' (operating account)' : ''; ?></td>
                     <td class="text-center">2</td>
-                    <td class="text-end finance-amount"><?php echo h($fmtAmt($open['bank'])); ?></td>
-                    <td class="text-end finance-amount"><?php echo h($fmtAmt($close['bank'])); ?></td>
+                    <td class="text-end finance-amount"><?php echo h($fmtAmt((float) $line['opening'])); ?></td>
+                    <td class="text-end finance-amount"><?php echo h($fmtAmt((float) $line['closing'])); ?></td>
+                </tr>
+                <?php endforeach; ?>
+                <?php if ($close['fd_lines']): ?>
+                <tr class="fin-sec-row"><th colspan="4">Fixed deposits</th></tr>
+                <?php foreach ($close['fd_lines'] as $line): ?>
+                <tr>
+                    <td><?php echo h($line['label']); ?><?php if (($line['fd_reference'] ?? '') !== ''): ?> · <?php echo h($line['fd_reference']); ?><?php endif; ?></td>
+                    <td class="text-center">2A</td>
+                    <td class="text-end finance-amount"><?php echo h($fmtAmt((float) $line['opening'])); ?></td>
+                    <td class="text-end finance-amount"><?php echo h($fmtAmt((float) $line['closing'])); ?></td>
+                </tr>
+                <?php endforeach; ?>
+                <?php endif; ?>
+                <tr class="fin-sec-row"><th colspan="4">Scout Shop (separately operated)</th></tr>
+                <tr>
+                    <td>Shop cash</td><td class="text-center">6</td>
+                    <td class="text-end finance-amount"><?php echo h($fmtAmt($open['shop']['cash'])); ?></td>
+                    <td class="text-end finance-amount"><?php echo h($fmtAmt($close['shop']['cash'])); ?></td>
+                </tr>
+                <tr>
+                    <td>Shop bank</td><td class="text-center">6</td>
+                    <td class="text-end finance-amount"><?php echo h($fmtAmt($open['shop']['bank'])); ?></td>
+                    <td class="text-end finance-amount"><?php echo h($fmtAmt($close['shop']['bank'])); ?></td>
+                </tr>
+                <tr>
+                    <td>Shop inventory</td><td class="text-center">6</td>
+                    <td class="text-end finance-amount"><?php echo h($fmtAmt($open['shop']['inventory'])); ?></td>
+                    <td class="text-end finance-amount"><?php echo h($fmtAmt($close['shop']['inventory'])); ?></td>
                 </tr>
                 <tr class="fin-total-row">
                     <td>TOTAL ASSETS</td>
@@ -263,6 +367,12 @@ if ($print) {
                     <td></td>
                     <td class="text-end finance-amount"><?php echo h($fmtAmt($open['accumulated_fund'])); ?></td>
                     <td class="text-end finance-amount"><?php echo h($fmtAmt($close['accumulated_fund'])); ?></td>
+                </tr>
+                <tr>
+                    <td>Scout Shop fund<?php if (abs($close['shop_surplus']) > 0.009): ?> (movement <?php echo h($fmtAmt($close['shop_surplus'])); ?>)<?php endif; ?></td>
+                    <td class="text-center">6</td>
+                    <td class="text-end finance-amount"><?php echo h($fmtAmt($open['shop_fund'])); ?></td>
+                    <td class="text-end finance-amount"><?php echo h($fmtAmt($close['shop_fund'])); ?></td>
                 </tr>
 
                 <tr class="fin-sec-row"><th colspan="4">Current Liabilities</th></tr>
@@ -302,13 +412,26 @@ if ($print) {
                 <thead><tr><th style="width:90px;">Note</th><th>Particulars</th><th class="text-end finance-amount" style="width:200px;">Amount (LKR)</th></tr></thead>
                 <tbody>
                 <tr><td>Note 1</td><td>Cash on Hand held by District Treasurer / Collectors</td><td class="text-end finance-amount"><?php echo h($fmtAmt($close['cash_on_hand'])); ?></td></tr>
-                <tr><td>Note 2</td><td>Cash at District Bank (Unrestricted Headroom: LKR <?php echo h($fmtAmt(max(0.0, $close['bank'] - $close['due_to_nhq']))); ?>)</td><td class="text-end finance-amount"><?php echo h($fmtAmt($close['bank'])); ?></td></tr>
+                <tr><td>Note 2</td><td>Operating bank headroom (primary balance minus Due to NHQ): LKR <?php echo h($fmtAmt(max(0.0, $close['bank'] - $close['due_to_nhq']))); ?></td><td class="text-end finance-amount"><?php echo h($fmtAmt($close['bank'])); ?></td></tr>
+                <?php foreach ($close['bank_lines'] as $line): ?>
+                <tr><td>Note 2</td><td><?php echo h(trim($line['bank_name'] . ' ' . $line['branch_name'] . ' · ' . $line['account_name'] . ' · ' . $line['account_number'] . ' · ' . $line['kind_label'] . ((int) ($line['is_primary'] ?? 0) === 1 ? ' · primary' : ''))); ?></td><td class="text-end finance-amount"><?php echo h($fmtAmt((float) $line['closing'])); ?></td></tr>
+                <?php endforeach; ?>
+                <?php foreach ($close['fd_lines'] as $line): ?>
+                <tr><td>Note 2A</td><td><?php echo h($line['label'] . ' · cert ' . ($line['fd_reference'] ?? '') . ' · ' . ($line['fd_start'] ?? '') . ' to ' . ($line['fd_maturity'] ?? '') . ' · placed ' . number_format((float) ($line['transfers_in'] ?? 0), 2) . ' · interest ' . number_format((float) ($line['interest'] ?? 0), 2) . ' · matured ' . number_format((float) ($line['transfers_out'] ?? 0), 2)); ?></td><td class="text-end finance-amount"><?php echo h($fmtAmt((float) $line['closing'])); ?></td></tr>
+                <?php endforeach; ?>
                 <tr><td>Note 3a</td><td>Unrestricted Receipts (Donations &amp; Other Deposits) during FY</td><td class="text-end finance-amount"><?php echo h($fmtAmt($notes['unrestricted_receipts'])); ?></td></tr>
                 <tr><td>Note 3b</td><td>Bank Interest Earned during FY</td><td class="text-end finance-amount"><?php echo h($fmtAmt($notes['bank_interest'])); ?></td></tr>
+                <?php foreach ($notes['interest_lines'] as $line): ?>
+                <tr><td>Note 3b</td><td><?php echo h($line['label']); ?></td><td class="text-end finance-amount"><?php echo h($fmtAmt((float) $line['amount'])); ?></td></tr>
+                <?php endforeach; ?>
                 <tr><td>Note 3c</td><td>Operating Payments (General &amp; Other Vouchers) during FY</td><td class="text-end finance-amount"><?php echo h($fmtAmt(-$notes['operating_payments'])); ?></td></tr>
                 <tr><td>Note 3d</td><td>Bank Charges during FY</td><td class="text-end finance-amount"><?php echo h($fmtAmt(-$notes['bank_charges'])); ?></td></tr>
+                <?php foreach ($notes['charge_lines'] as $line): ?>
+                <tr><td>Note 3d</td><td><?php echo h($line['label']); ?></td><td class="text-end finance-amount"><?php echo h($fmtAmt(-(float) $line['amount'])); ?></td></tr>
+                <?php endforeach; ?>
                 <tr><td>Note 4</td><td>Custodial Census Collected: LKR <?php echo h($fmtAmt($notes['census_receipts'])); ?> · Remitted to NHQ: LKR <?php echo h($fmtAmt($notes['nhq_remitted'])); ?></td><td class="text-end finance-amount"><?php echo h($fmtAmt($close['due_to_nhq'])); ?></td></tr>
                 <tr><td>Note 5</td><td>Outstanding Staff Credit Notes (Personal Advances)</td><td class="text-end finance-amount"><?php echo h($fmtAmt($close['due_to_creditors'])); ?></td></tr>
+                <tr><td>Note 6</td><td>Scout Shop bank: <?php echo h($shopNote); ?>. Sales <?php echo h($fmtAmt($notes['shop_sales'])); ?> · COGS <?php echo h($fmtAmt($notes['shop_cogs'])); ?> · expenses <?php echo h($fmtAmt($notes['shop_expenses'])); ?> · ledger result <?php echo h($fmtAmt($notes['shop_pnl'])); ?>. Bank balances are the ledger balances. Fixed deposits are carried at the amount recorded. Interest is recognised when recorded. Inter-account transfers are not income.</td><td class="text-end finance-amount"><?php echo h($fmtAmt($close['shop_fund'])); ?></td></tr>
                 </tbody>
             </table>
         </div>

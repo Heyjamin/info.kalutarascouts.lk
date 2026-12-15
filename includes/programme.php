@@ -898,7 +898,7 @@ function scout_award_passed_on(mysqli $conn, string $reg, string $name): ?string
  *
  * @param list<array<string,mixed>> $catalog
  */
-function award_sequence_error(mysqli $conn, string $reg, array $item, string $date, array $catalog): ?string
+function award_sequence_error(mysqli $conn, string $reg, array $item, string $date, array $catalog, array $extraPasses = []): ?string
 {
     if ((int) ($item['sort_order'] ?? 0) <= 0) {
         return null;
@@ -936,6 +936,17 @@ function award_sequence_error(mysqli $conn, string $reg, array $item, string $da
     $chain = [];
     foreach ($earlier as $row) {
         $held = scout_award_passed_on($conn, $reg, (string) $row['sca_Name']);
+        if ($held === null) {
+            foreach ($extraPasses as $extra) {
+                if (strcasecmp(trim((string) ($extra['name'] ?? '')), trim((string) $row['sca_Name'])) === 0) {
+                    $candidate = (string) ($extra['date'] ?? '');
+                    if ($candidate !== '') {
+                        $held = $candidate;
+                        break;
+                    }
+                }
+            }
+        }
         if ($held === null) {
             $missingLabels[] = '"' . $row['sca_Name'] . '" (step ' . (int) $row['sort_order'] . ')';
             continue;
@@ -1144,7 +1155,7 @@ function save_section_award_rules(mysqli $conn, array $orders, array $services):
 /**
  * @return array{error:?string,age:string,age_years:?float,scout:array<string,mixed>,item:array<string,mixed>}
  */
-function validate_award_assignment(mysqli $conn, string $reg, int $awardId, string $date): array
+function validate_award_assignment(mysqli $conn, string $reg, int $awardId, string $date, array $extraPasses = []): array
 {
     ensure_programme_schema($conn);
     $out = ['error' => null, 'age' => '', 'age_years' => null, 'scout' => [], 'item' => []];
@@ -1189,7 +1200,7 @@ function validate_award_assignment(mysqli $conn, string $reg, int $awardId, stri
         return $out;
     }
 
-    $sequenceError = award_sequence_error($conn, $reg, $item, $date, fetch_award_catalog($conn, true));
+    $sequenceError = award_sequence_error($conn, $reg, $item, $date, fetch_award_catalog($conn, true), $extraPasses);
     if ($sequenceError !== null) {
         $out['error'] = $sequenceError;
         return $out;

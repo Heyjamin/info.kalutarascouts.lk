@@ -103,6 +103,11 @@ function ensure_examiner_schema(mysqli $conn): void
             column_exists($conn, 'badge_examiner', 'photo_path', true);
         }
     }
+    if (!column_exists($conn, 'badge_examiner', 'signature_path')) {
+        if ($conn->query('ALTER TABLE `badge_examiner` ADD COLUMN `signature_path` VARCHAR(200) NULL DEFAULT NULL AFTER `photo_path`')) {
+            column_exists($conn, 'badge_examiner', 'signature_path', true);
+        }
+    }
 
     $conn->query("CREATE TABLE IF NOT EXISTS `portal_login_log` (
         `id` BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,

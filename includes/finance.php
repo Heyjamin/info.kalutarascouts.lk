@@ -45,7 +45,7 @@ function ensure_finance_schema(mysqli $conn): void
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci",
         "CREATE TABLE IF NOT EXISTS `finance_invoice_line` (
           `id` INT UNSIGNED NOT NULL AUTO_INCREMENT, `invoice_id` INT UNSIGNED NOT NULL,
-          `line_type` ENUM('census_scout','census_leader','donation','other') NOT NULL,
+          `line_type` ENUM('census_scout','census_leader','census_recruit','donation','other') NOT NULL,
           `census_year` SMALLINT UNSIGNED NULL, `description` VARCHAR(255) NOT NULL,
           `qty` DECIMAL(10,2) NOT NULL DEFAULT 1, `unit_amount` DECIMAL(12,2) NOT NULL DEFAULT 0,
           `line_total` DECIMAL(12,2) NOT NULL DEFAULT 0, `sc_Id` INT UNSIGNED NULL,
@@ -289,10 +289,10 @@ function ensure_finance_schema(mysqli $conn): void
 
     // Widen enums for existing installs.
     @$conn->query("ALTER TABLE `finance_ledger_entry` MODIFY `entry_type` ENUM(
-        'invoice_receipt','bank_deposit','bank_withdrawal','nhq_payment','opening','reversal','adjustment','cash_draw','cash_payment','staff_credit','staff_credit_settle','bank_charge','bank_interest'
+        'invoice_receipt','bank_deposit','bank_withdrawal','nhq_payment','opening','reversal','adjustment','cash_draw','cash_payment','staff_credit','staff_credit_settle','bank_charge','bank_interest','account_transfer'
     ) NOT NULL");
     @$conn->query("ALTER TABLE `finance_bank_transfer` MODIFY `transfer_kind` ENUM(
-        'deposit','cash_draw','bank_charge','bank_interest'
+        'deposit','cash_draw','bank_charge','bank_interest','account_transfer','opening'
     ) NOT NULL DEFAULT 'deposit'");
     @$conn->query("ALTER TABLE `finance_withdrawal` MODIFY `purpose_type` ENUM(
         'general','nhq_census','other_payment','staff_credit_settle'
@@ -300,6 +300,10 @@ function ensure_finance_schema(mysqli $conn): void
     @$conn->query("ALTER TABLE `finance_payment_voucher` MODIFY `purpose_type` ENUM(
         'general','nhq_census','other_payment','staff_credit_settle'
     ) NOT NULL DEFAULT 'general'");
+
+    if (function_exists('ensure_finance_bank_accounts')) {
+        ensure_finance_bank_accounts($conn);
+    }
 }
 
 function table_exists(mysqli $conn, string $table): bool
@@ -1254,9 +1258,10 @@ function finance_account_balance(mysqli $conn, string $code): float
 
 function finance_balances(mysqli $conn): array
 {
+    $bankCode = function_exists('finance_bank_primary_ops') ? finance_bank_primary_ops($conn) : 'bank';
     return [
         'cash_on_hand' => finance_account_balance($conn, 'cash_on_hand'),
-        'bank' => finance_account_balance($conn, 'bank'),
+        'bank' => finance_account_balance($conn, $bankCode),
         'due_to_nhq' => finance_account_balance($conn, 'due_to_nhq'),
         'due_to_creditors' => finance_account_balance($conn, 'due_to_creditors'),
     ];
@@ -1354,6 +1359,12 @@ function finance_ledger_post(
         return 0;
     }
     $id = (int) $conn->insert_id;
+    if ($id > 0 && function_exists('finance_bank_id_for_ops') && column_exists($conn, 'finance_ledger_entry', 'bank_account_id')) {
+        $taggedBank = finance_bank_id_for_ops($conn, $account);
+        if ($taggedBank > 0) {
+            $conn->query('UPDATE finance_ledger_entry SET bank_account_id = ' . (int) $taggedBank . ' WHERE id = ' . (int) $id);
+        }
+    }
     $upd = $conn->prepare('UPDATE finance_account SET current_balance = ? WHERE code = ?');
     if ($upd) {
         $upd->bind_param('ds', $bal, $account);
@@ -1376,9 +1387,19 @@ function finance_ledger_post(
     return $id;
 }
 
-function finance_deposit_to_bank(mysqli $conn, float $amount, string $date, string $description): array
+function finance_deposit_to_bank(mysqli $conn, float $amount, string $date, string $description, int $bankAccountId = 0): array
 {
     ensure_finance_schema($conn);
+    $resolved = function_exists('finance_bank_resolve') ? finance_bank_resolve($conn, $bankAccountId, true) : ['ok' => true, 'account' => ['id' => 0, 'ops_code' => 'bank', 'coa_code' => '1110']];
+    if (empty($resolved['ok'])) {
+        return $resolved;
+    }
+    $bankAccount = $resolved['account'];
+    $bankOps = (string) ($bankAccount['ops_code'] ?? 'bank');
+    $bankCoa = (string) ($bankAccount['coa_code'] ?? '1110');
+    if ($bankCoa === '') {
+        $bankCoa = '1110';
+    }
     $amount = round($amount, 2);
     $cash = finance_account_balance($conn, 'cash_on_hand');
     if ($amount <= 0) {
@@ -1396,7 +1417,7 @@ function finance_deposit_to_bank(mysqli $conn, float $amount, string $date, stri
         finance_coa_bridge_suppress();
     }
     $cashId = finance_ledger_post($conn, 'cash_on_hand', 'out', $amount, 'bank_deposit', $description, $date, 'bank_transfer', null);
-    $bankId = finance_ledger_post($conn, 'bank', 'in', $amount, 'bank_deposit', $description, $date, 'bank_transfer', null);
+    $bankId = finance_ledger_post($conn, $bankOps, 'in', $amount, 'bank_deposit', $description, $date, 'bank_transfer', null);
     if (function_exists('finance_coa_bridge_resume')) {
         finance_coa_bridge_resume();
     }
@@ -1420,11 +1441,14 @@ function finance_deposit_to_bank(mysqli $conn, float $amount, string $date, stri
     $tid = (int) $stmt->insert_id;
     $stmt->close();
     $conn->query('UPDATE finance_ledger_entry SET ref_id = ' . (int) $tid . ' WHERE id IN (' . (int) $cashId . ',' . (int) $bankId . ')');
+    if ((int) ($bankAccount['id'] ?? 0) > 0 && column_exists($conn, 'finance_bank_transfer', 'bank_account_id')) {
+        $conn->query('UPDATE finance_bank_transfer SET bank_account_id = ' . (int) $bankAccount['id'] . ' WHERE id = ' . (int) $tid);
+    }
     $conn->commit();
     if (function_exists('finance_coa_bridge_pair')) {
-        finance_coa_bridge_pair($conn, $date, '1110', '1010', $amount, $description, 'bridge', 'bank_transfer', $tid);
+        finance_coa_bridge_pair($conn, $date, $bankCoa, '1010', $amount, $description, 'bridge', 'bank_transfer', $tid);
     }
-    finance_audit($conn, 'bank.deposit', 'bank_transfer', $tid, ['amount' => $amount, 'description' => $description]);
+    finance_audit($conn, 'bank.deposit', 'bank_transfer', $tid, ['amount' => $amount, 'description' => $description, 'bank_account_id' => (int) ($bankAccount['id'] ?? 0)]);
     return ['ok' => true, 'id' => $tid];
 }
 
@@ -1432,9 +1456,19 @@ function finance_deposit_to_bank(mysqli $conn, float $amount, string $date, stri
  * Draw cash from the district bank into cash on hand (ATM / counter withdrawal for spending).
  * Does not create a payment voucher — spend cash later via payment voucher approval.
  */
-function finance_draw_cash_from_bank(mysqli $conn, float $amount, string $date, string $description): array
+function finance_draw_cash_from_bank(mysqli $conn, float $amount, string $date, string $description, int $bankAccountId = 0): array
 {
     ensure_finance_schema($conn);
+    $resolved = function_exists('finance_bank_resolve') ? finance_bank_resolve($conn, $bankAccountId, true) : ['ok' => true, 'account' => ['id' => 0, 'ops_code' => 'bank', 'coa_code' => '1110', 'is_primary' => 1]];
+    if (empty($resolved['ok'])) {
+        return $resolved;
+    }
+    $bankAccount = $resolved['account'];
+    $bankOps = (string) ($bankAccount['ops_code'] ?? 'bank');
+    $bankCoa = (string) ($bankAccount['coa_code'] ?? '1110');
+    if ($bankCoa === '') {
+        $bankCoa = '1110';
+    }
     $amount = round($amount, 2);
     if ($amount <= 0) {
         return ['ok' => false, 'error' => 'Enter a positive amount.'];
@@ -1443,19 +1477,21 @@ function finance_draw_cash_from_bank(mysqli $conn, float $amount, string $date, 
     if ($description === '') {
         return ['ok' => false, 'error' => 'Enter the purpose of this cash draw.'];
     }
-    $bank = finance_account_balance($conn, 'bank');
+    $bank = finance_account_balance($conn, $bankOps);
     if ($amount > $bank + 0.0001) {
         return ['ok' => false, 'error' => 'Not enough bank balance (' . finance_lkr($bank) . ').'];
     }
-    $headroom = finance_unrestricted_headroom($conn);
-    if ($amount > $headroom + 0.0001) {
-        return ['ok' => false, 'error' => 'This would use bank funds reserved as Due to NHQ. Unrestricted headroom is ' . finance_lkr($headroom) . '.'];
+    if ((int) ($bankAccount['is_primary'] ?? 1) === 1) {
+        $headroom = finance_unrestricted_headroom($conn);
+        if ($amount > $headroom + 0.0001) {
+            return ['ok' => false, 'error' => 'This would use bank funds reserved as Due to NHQ. Unrestricted headroom is ' . finance_lkr($headroom) . '.'];
+        }
     }
     $conn->begin_transaction();
     if (function_exists('finance_coa_bridge_suppress')) {
         finance_coa_bridge_suppress();
     }
-    $bankId = finance_ledger_post($conn, 'bank', 'out', $amount, 'cash_draw', $description, $date, 'bank_transfer', null);
+    $bankId = finance_ledger_post($conn, $bankOps, 'out', $amount, 'cash_draw', $description, $date, 'bank_transfer', null);
     $cashId = finance_ledger_post($conn, 'cash_on_hand', 'in', $amount, 'cash_draw', $description, $date, 'bank_transfer', null);
     if (function_exists('finance_coa_bridge_resume')) {
         finance_coa_bridge_resume();
@@ -1480,20 +1516,29 @@ function finance_draw_cash_from_bank(mysqli $conn, float $amount, string $date, 
     $tid = (int) $stmt->insert_id;
     $stmt->close();
     $conn->query('UPDATE finance_ledger_entry SET ref_id = ' . (int) $tid . ' WHERE id IN (' . (int) $cashId . ',' . (int) $bankId . ')');
+    if ((int) ($bankAccount['id'] ?? 0) > 0 && column_exists($conn, 'finance_bank_transfer', 'bank_account_id')) {
+        $conn->query('UPDATE finance_bank_transfer SET bank_account_id = ' . (int) $bankAccount['id'] . ' WHERE id = ' . (int) $tid);
+    }
     $conn->commit();
     if (function_exists('finance_coa_bridge_pair')) {
-        finance_coa_bridge_pair($conn, $date, '1010', '1110', $amount, $description, 'bridge', 'bank_transfer', $tid);
+        finance_coa_bridge_pair($conn, $date, '1010', $bankCoa, $amount, $description, 'bridge', 'bank_transfer', $tid);
     }
-    finance_audit($conn, 'bank.cash_draw', 'bank_transfer', $tid, ['amount' => $amount, 'description' => $description]);
+    finance_audit($conn, 'bank.cash_draw', 'bank_transfer', $tid, ['amount' => $amount, 'description' => $description, 'bank_account_id' => (int) ($bankAccount['id'] ?? 0)]);
     return ['ok' => true, 'id' => $tid];
 }
 
 /**
  * Deduct a bank charge / fee from the district bank account (statement debit).
  */
-function finance_record_bank_charge(mysqli $conn, float $amount, string $date, string $description): array
+function finance_record_bank_charge(mysqli $conn, float $amount, string $date, string $description, int $bankAccountId = 0): array
 {
     ensure_finance_schema($conn);
+    $resolved = function_exists('finance_bank_resolve') ? finance_bank_resolve($conn, $bankAccountId, false) : ['ok' => true, 'account' => ['id' => 0, 'ops_code' => 'bank']];
+    if (empty($resolved['ok'])) {
+        return $resolved;
+    }
+    $bankAccount = $resolved['account'];
+    $bankOps = (string) ($bankAccount['ops_code'] ?? 'bank');
     $amount = round($amount, 2);
     if ($amount <= 0) {
         return ['ok' => false, 'error' => 'Enter a positive amount.'];
@@ -1502,14 +1547,14 @@ function finance_record_bank_charge(mysqli $conn, float $amount, string $date, s
     if ($description === '') {
         return ['ok' => false, 'error' => 'Enter what this bank charge is for.'];
     }
-    $bank = finance_account_balance($conn, 'bank');
+    $bank = finance_account_balance($conn, $bankOps);
     if ($amount > $bank + 0.0001) {
         return ['ok' => false, 'error' => 'Not enough bank balance (' . finance_lkr($bank) . ').'];
     }
     $conn->begin_transaction();
     $bankId = finance_ledger_post(
         $conn,
-        'bank',
+        $bankOps,
         'out',
         $amount,
         'bank_charge',
@@ -1542,17 +1587,26 @@ function finance_record_bank_charge(mysqli $conn, float $amount, string $date, s
     }
     $tid = (int) $conn->insert_id;
     $conn->query('UPDATE finance_ledger_entry SET ref_id = ' . (int) $tid . ' WHERE id = ' . (int) $bankId);
+    if ((int) ($bankAccount['id'] ?? 0) > 0 && column_exists($conn, 'finance_bank_transfer', 'bank_account_id')) {
+        $conn->query('UPDATE finance_bank_transfer SET bank_account_id = ' . (int) $bankAccount['id'] . ' WHERE id = ' . (int) $tid);
+    }
     $conn->commit();
-    finance_audit($conn, 'bank.charge', 'bank_transfer', $tid, ['amount' => $amount, 'description' => $description]);
+    finance_audit($conn, 'bank.charge', 'bank_transfer', $tid, ['amount' => $amount, 'description' => $description, 'bank_account_id' => (int) ($bankAccount['id'] ?? 0)]);
     return ['ok' => true, 'id' => $tid];
 }
 
 /**
  * Credit bank interest into the district bank account (statement credit).
  */
-function finance_record_bank_interest(mysqli $conn, float $amount, string $date, string $description): array
+function finance_record_bank_interest(mysqli $conn, float $amount, string $date, string $description, int $bankAccountId = 0): array
 {
     ensure_finance_schema($conn);
+    $resolved = function_exists('finance_bank_resolve') ? finance_bank_resolve($conn, $bankAccountId, false) : ['ok' => true, 'account' => ['id' => 0, 'ops_code' => 'bank']];
+    if (empty($resolved['ok'])) {
+        return $resolved;
+    }
+    $bankAccount = $resolved['account'];
+    $bankOps = (string) ($bankAccount['ops_code'] ?? 'bank');
     $amount = round($amount, 2);
     if ($amount <= 0) {
         return ['ok' => false, 'error' => 'Enter a positive amount.'];
@@ -1564,7 +1618,7 @@ function finance_record_bank_interest(mysqli $conn, float $amount, string $date,
     $conn->begin_transaction();
     $bankId = finance_ledger_post(
         $conn,
-        'bank',
+        $bankOps,
         'in',
         $amount,
         'bank_interest',
@@ -1597,8 +1651,11 @@ function finance_record_bank_interest(mysqli $conn, float $amount, string $date,
     }
     $tid = (int) $conn->insert_id;
     $conn->query('UPDATE finance_ledger_entry SET ref_id = ' . (int) $tid . ' WHERE id = ' . (int) $bankId);
+    if ((int) ($bankAccount['id'] ?? 0) > 0 && column_exists($conn, 'finance_bank_transfer', 'bank_account_id')) {
+        $conn->query('UPDATE finance_bank_transfer SET bank_account_id = ' . (int) $bankAccount['id'] . ' WHERE id = ' . (int) $tid);
+    }
     $conn->commit();
-    finance_audit($conn, 'bank.interest', 'bank_transfer', $tid, ['amount' => $amount, 'description' => $description]);
+    finance_audit($conn, 'bank.interest', 'bank_transfer', $tid, ['amount' => $amount, 'description' => $description, 'bank_account_id' => (int) ($bankAccount['id'] ?? 0)]);
     return ['ok' => true, 'id' => $tid];
 }
 
@@ -2008,7 +2065,8 @@ function finance_request_withdrawal(
     ?int $censusYear = null,
     array $payeeRaw = [],
     ?int $creditNoteId = null,
-    string $payFrom = 'cash'
+    string $payFrom = 'cash',
+    int $bankAccountId = 0
 ): array {
     ensure_finance_schema($conn);
     $amount = round($amount, 2);
@@ -2075,14 +2133,24 @@ function finance_request_withdrawal(
         $creditNoteId = null;
     }
 
+    $payBank = null;
     if ($payFrom === 'bank') {
-        $bank = finance_account_balance($conn, 'bank');
+        $resolvedBank = function_exists('finance_bank_resolve')
+            ? finance_bank_resolve($conn, $bankAccountId, true)
+            : ['ok' => true, 'account' => ['id' => 0, 'ops_code' => 'bank', 'is_primary' => 1]];
+        if (empty($resolvedBank['ok'])) {
+            return $resolvedBank;
+        }
+        $payBank = $resolvedBank['account'];
+        $bank = finance_account_balance($conn, (string) ($payBank['ops_code'] ?? 'bank'));
         if ($amount > $bank + 0.0001) {
             return ['ok' => false, 'error' => 'Not enough bank balance (' . finance_lkr($bank) . ').'];
         }
-        $headroom = finance_unrestricted_headroom($conn);
-        if ($amount > $headroom + 0.0001) {
-            return ['ok' => false, 'error' => 'This would use bank funds reserved as Due to NHQ. Unrestricted headroom is ' . finance_lkr($headroom) . '.'];
+        if ((int) ($payBank['is_primary'] ?? 1) === 1) {
+            $headroom = finance_unrestricted_headroom($conn);
+            if ($amount > $headroom + 0.0001) {
+                return ['ok' => false, 'error' => 'This would use bank funds reserved as Due to NHQ. Unrestricted headroom is ' . finance_lkr($headroom) . '.'];
+            }
         }
     } else {
         $cash = finance_cash_spendable($conn);
@@ -2100,10 +2168,13 @@ function finance_request_withdrawal(
     $bankSql = $payee['bank_details'] === '' ? 'NULL' : ("'" . $esc($payee['bank_details']) . "'");
     $hasCnCol = column_exists($conn, 'finance_withdrawal', 'credit_note_id');
     $hasPayFrom = column_exists($conn, 'finance_withdrawal', 'pay_from');
+    $hasBankCol = column_exists($conn, 'finance_withdrawal', 'bank_account_id');
+    $bankIdSql = ($payBank && (int) ($payBank['id'] ?? 0) > 0) ? (string) (int) $payBank['id'] : 'NULL';
     $sql = 'INSERT INTO finance_withdrawal
         (request_date, amount, description, purpose_type, census_year'
         . ($hasCnCol ? ', credit_note_id' : '')
-        . ($hasPayFrom ? ', pay_from' : '') . ',
+        . ($hasPayFrom ? ', pay_from' : '')
+        . ($hasBankCol ? ', bank_account_id' : '') . ',
          payee_name, payee_address, payee_phone, payee_email, payee_nic, payee_bank_details,
          status, requested_by)
         VALUES (
@@ -2113,7 +2184,8 @@ function finance_request_withdrawal(
         \'' . $esc($purposeType) . '\',
         ' . $cySql . ','
         . ($hasCnCol ? ' ' . $cnSql . ',' : '')
-        . ($hasPayFrom ? ' \'' . $esc($payFrom) . '\',' : '') . '
+        . ($hasPayFrom ? ' \'' . $esc($payFrom) . '\',' : '')
+        . ($hasBankCol ? ' ' . $bankIdSql . ',' : '') . '
         \'' . $esc($payee['name']) . '\',
         \'' . $esc($payee['address']) . '\',
         \'' . $esc($payee['phone']) . '\',
@@ -2209,14 +2281,25 @@ function finance_approve_withdrawal(mysqli $conn, int $id): array
     $creditNoteId = isset($row['credit_note_id']) && $row['credit_note_id'] !== null ? (int) $row['credit_note_id'] : 0;
     $creditNote = null;
     $paysFromBank = (($row['pay_from'] ?? 'cash') === 'bank');
+    $payBank = null;
     if ($paysFromBank) {
-        $bank = finance_account_balance($conn, 'bank');
+        $storedBankId = (int) ($row['bank_account_id'] ?? 0);
+        $resolvedBank = function_exists('finance_bank_resolve')
+            ? finance_bank_resolve($conn, $storedBankId, true)
+            : ['ok' => true, 'account' => ['id' => 0, 'ops_code' => 'bank', 'is_primary' => 1]];
+        if (empty($resolvedBank['ok'])) {
+            return $resolvedBank;
+        }
+        $payBank = $resolvedBank['account'];
+        $bank = finance_account_balance($conn, (string) ($payBank['ops_code'] ?? 'bank'));
         if ($amount > $bank + 0.0001) {
             return ['ok' => false, 'error' => 'Bank balance is insufficient (' . finance_lkr($bank) . ').'];
         }
-        $headroom = finance_unrestricted_headroom($conn);
-        if ($amount > $headroom + 0.0001) {
-            return ['ok' => false, 'error' => 'This would use bank funds reserved as Due to NHQ. Unrestricted headroom is ' . finance_lkr($headroom) . '.'];
+        if ((int) ($payBank['is_primary'] ?? 1) === 1) {
+            $headroom = finance_unrestricted_headroom($conn);
+            if ($amount > $headroom + 0.0001) {
+                return ['ok' => false, 'error' => 'This would use bank funds reserved as Due to NHQ. Unrestricted headroom is ' . finance_lkr($headroom) . '.'];
+            }
         }
     } else {
         $cash = finance_cash_spendable($conn);
@@ -2255,7 +2338,7 @@ function finance_approve_withdrawal(mysqli $conn, int $id): array
     $cashEntry = 0;
     $bankEntry = 0;
     if ($paysFromBank) {
-        $bankEntry = finance_ledger_post($conn, 'bank', 'out', $amount, $entryType, (string) $row['description'], $date, 'withdrawal', $id);
+        $bankEntry = finance_ledger_post($conn, (string) ($payBank['ops_code'] ?? 'bank'), 'out', $amount, $entryType, (string) $row['description'], $date, 'withdrawal', $id);
         if ($bankEntry <= 0) {
             $conn->rollback();
             return ['ok' => false, 'error' => 'Could not post bank payment.'];
@@ -2500,6 +2583,7 @@ function finance_line_type_label(string $type): string
     return match ($type) {
         'census_scout' => 'Scout census',
         'census_leader' => 'Leader census',
+        'census_recruit' => 'Recruit census',
         'donation' => 'Donation',
         'other' => 'Other deposit',
         default => 'Other',
@@ -2735,7 +2819,7 @@ function finance_void_invoice(mysqli $conn, int $id, string $reason): array
     $scoutIds = [];
     foreach ($lines as $ln) {
         $lt = (string) ($ln['line_type'] ?? '');
-        if ($lt === 'census_scout' || $lt === 'census_leader') {
+        if ($lt === 'census_scout' || $lt === 'census_leader' || $lt === 'census_recruit') {
             $censusTotal += round((float) ($ln['line_total'] ?? 0), 2);
         }
         if ($lt === 'census_scout' && (int) ($ln['sc_Id'] ?? 0) > 0) {
@@ -2823,6 +2907,14 @@ function finance_void_invoice(mysqli $conn, int $id, string $reason): array
             $d2->execute();
             $d2->close();
         }
+        if (table_exists($conn, 'census_recruit_payment')) {
+            $d3 = $conn->prepare('DELETE FROM census_recruit_payment WHERE invoice_id=?');
+            if ($d3) {
+                $d3->bind_param('i', $id);
+                $d3->execute();
+                $d3->close();
+            }
+        }
 
         $u = $conn->prepare("UPDATE finance_invoice SET status='void', void_reason=?, voided_by=?, voided_at=NOW() WHERE id=? AND status='issued'");
         if (!$u) {
@@ -2863,6 +2955,10 @@ function finance_void_invoice(mysqli $conn, int $id, string $reason): array
 function finance_create_invoice(mysqli $conn, array $header, array $lines, string $source = 'manual'): array
 {
     ensure_finance_schema($conn);
+    if (!function_exists('census_form_ensure_schema')) {
+        require_once __DIR__ . '/census_form.php';
+    }
+    census_form_ensure_schema($conn);
     if (!$lines) {
         return ['ok' => false, 'error' => 'Add at least one line.'];
     }
@@ -2987,6 +3083,24 @@ function finance_create_invoice(mysqli $conn, array $header, array $lines, strin
             )) {
                 $conn->rollback();
                 return ['ok' => false, 'error' => 'Could not record leader census payment.'];
+            }
+        } elseif ($lineType === 'census_recruit') {
+            $censusTotal += $lineTotal;
+            $heads = (int) ($ln['headcount'] ?? $qty);
+            if (!census_mark_recruit_paid_row(
+                $conn,
+                (int) $cy,
+                isset($ln['group_id']) ? (int) $ln['group_id'] : 0,
+                (string) ($ln['group_name'] ?? ''),
+                $heads,
+                $linePaidDate,
+                $lineTotal,
+                $invoiceId,
+                $lineId,
+                $by
+            )) {
+                $conn->rollback();
+                return ['ok' => false, 'error' => 'Could not record recruit census payment.'];
             }
         }
     }
@@ -3222,6 +3336,7 @@ function finance_entry_type_label(string $entryType): string
         'staff_credit_settle' => 'Staff Credit Settlement',
         'bank_charge' => 'Bank Charges',
         'bank_interest' => 'Bank Interest Received',
+        'account_transfer' => 'Transfer between bank accounts',
         'reversal' => 'Reversal / Void',
         'adjustment' => 'Ledger Adjustment',
     ];
@@ -3283,24 +3398,95 @@ function finance_balance_sheet(mysqli $conn, string $fyLabel): array
     $start = $dates['start'];
     $end = $dates['end'];
 
+    $primaryOps = function_exists('finance_bank_primary_ops') ? finance_bank_primary_ops($conn) : 'bank';
     $openCash = finance_account_balance_as_at($conn, 'cash_on_hand', $start, true);
-    $openBank = finance_account_balance_as_at($conn, 'bank', $start, true);
+    $openBank = finance_account_balance_as_at($conn, $primaryOps, $start, true);
     $openNhq = finance_account_balance_as_at($conn, 'due_to_nhq', $start, true);
     $openCred = finance_account_balance_as_at($conn, 'due_to_creditors', $start, true);
 
     $closeCash = finance_account_balance_as_at($conn, 'cash_on_hand', $end, false);
-    $closeBank = finance_account_balance_as_at($conn, 'bank', $end, false);
+    $closeBank = finance_account_balance_as_at($conn, $primaryOps, $end, false);
     $closeNhq = finance_account_balance_as_at($conn, 'due_to_nhq', $end, false);
     $closeCred = finance_account_balance_as_at($conn, 'due_to_creditors', $end, false);
 
-    $openTotalAssets = round($openCash + $openBank, 2);
-    $openTotalLiab = round($openNhq + $openCred, 2);
-    $openFund = round($openTotalAssets - $openTotalLiab, 2);
+    $bankLines = [];
+    $fdLines = [];
+    $interestLines = [];
+    $chargeLines = [];
+    $openOtherBanks = 0.0;
+    $closeOtherBanks = 0.0;
+    $openFd = 0.0;
+    $closeFd = 0.0;
+    if (function_exists('finance_bank_accounts')) {
+        foreach (finance_bank_accounts($conn, 'district', false) as $acc) {
+            if (trim((string) ($acc['ops_code'] ?? '')) === '') {
+                continue;
+            }
+            $mov = finance_bank_movement($conn, $acc, $start, $end);
+            $active = (int) ($acc['is_active'] ?? 0) === 1;
+            if (!$active && abs($mov['opening']) < 0.009 && abs($mov['closing']) < 0.009) {
+                continue;
+            }
+            if ((string) ($acc['account_kind'] ?? '') === 'fixed_deposit') {
+                $fdLines[] = $mov;
+                $openFd += (float) $mov['opening'];
+                $closeFd += (float) $mov['closing'];
+            } else {
+                $bankLines[] = $mov;
+                if ((int) ($acc['is_primary'] ?? 0) !== 1) {
+                    $openOtherBanks += (float) $mov['opening'];
+                    $closeOtherBanks += (float) $mov['closing'];
+                }
+            }
+            if (abs((float) $mov['interest']) > 0.009) {
+                $interestLines[] = ['label' => $mov['label'], 'amount' => (float) $mov['interest']];
+            }
+            if (abs((float) $mov['charges']) > 0.009) {
+                $chargeLines[] = ['label' => $mov['label'], 'amount' => (float) $mov['charges']];
+            }
+        }
+    }
+    if ($bankLines === []) {
+        $bankLines[] = [
+            'label' => 'District bank',
+            'kind_label' => 'Current',
+            'is_primary' => 1,
+            'opening' => $openBank,
+            'closing' => $closeBank,
+            'bank_name' => '',
+            'branch_name' => '',
+            'account_name' => '',
+            'account_number' => '',
+            'interest' => 0.0,
+            'charges' => 0.0,
+        ];
+    }
 
-    $closeTotalAssets = round($closeCash + $closeBank, 2);
+    $shopOpen = ['cash' => 0.0, 'bank' => 0.0, 'inventory' => 0.0, 'total' => 0.0];
+    $shopClose = ['cash' => 0.0, 'bank' => 0.0, 'inventory' => 0.0, 'total' => 0.0];
+    if (function_exists('finance_coa_signed_balance')) {
+        foreach (['cash' => '1050', 'bank' => '1150', 'inventory' => '1250'] as $key => $code) {
+            $shopOpen[$key] = finance_coa_signed_balance($conn, $code, $start, true);
+            $shopClose[$key] = finance_coa_signed_balance($conn, $code, $end, false);
+        }
+        $shopOpen['total'] = round($shopOpen['cash'] + $shopOpen['bank'] + $shopOpen['inventory'], 2);
+        $shopClose['total'] = round($shopClose['cash'] + $shopClose['bank'] + $shopClose['inventory'], 2);
+    }
+    $shopSales = function_exists('finance_coa_period_totals') ? finance_coa_period_totals($conn, '4200', $start, $end) : ['debit' => 0.0, 'credit' => 0.0];
+    $shopCogs = function_exists('finance_coa_period_totals') ? finance_coa_period_totals($conn, '5200', $start, $end) : ['debit' => 0.0, 'credit' => 0.0];
+    $shopExp = function_exists('finance_coa_period_totals') ? finance_coa_period_totals($conn, '5210', $start, $end) : ['debit' => 0.0, 'credit' => 0.0];
+    $shopPnl = round(($shopSales['credit'] - $shopSales['debit']) - ($shopCogs['debit'] - $shopCogs['credit']) - ($shopExp['debit'] - $shopExp['credit']), 2);
+
+    $openDistrictAssets = round($openCash + $openBank + $openOtherBanks + $openFd, 2);
+    $closeDistrictAssets = round($closeCash + $closeBank + $closeOtherBanks + $closeFd, 2);
+    $openTotalLiab = round($openNhq + $openCred, 2);
     $closeTotalLiab = round($closeNhq + $closeCred, 2);
-    $closeFund = round($closeTotalAssets - $closeTotalLiab, 2);
+    $openFund = round($openDistrictAssets - $openTotalLiab, 2);
+    $closeFund = round($closeDistrictAssets - $closeTotalLiab, 2);
     $netSurplus = round($closeFund - $openFund, 2);
+    $shopSurplus = round($shopClose['total'] - $shopOpen['total'], 2);
+    $openTotalAssets = round($openDistrictAssets + $shopOpen['total'], 2);
+    $closeTotalAssets = round($closeDistrictAssets + $shopClose['total'], 2);
 
     // Income & expenditure movement notes for the FY (unrestricted receipts & expenses)
     $summary = finance_report_summary($conn, $fyLabel);
@@ -3309,7 +3495,7 @@ function finance_balance_sheet(mysqli $conn, string $fyLabel): array
         2
     );
     $censusReceipts = round(
-        (float) ($summary['income']['census_scout'] ?? 0) + (float) ($summary['income']['census_leader'] ?? 0),
+        (float) ($summary['income']['census_scout'] ?? 0) + (float) ($summary['income']['census_leader'] ?? 0) + (float) ($summary['income']['census_recruit'] ?? 0),
         2
     );
     $bankInterest = round((float) ($summary['bank_interest'] ?? 0), 2);
@@ -3340,16 +3526,23 @@ function finance_balance_sheet(mysqli $conn, string $fyLabel): array
         'opening' => [
             'cash_on_hand' => $openCash,
             'bank' => $openBank,
+            'bank_lines' => $bankLines,
+            'fd_lines' => $fdLines,
+            'shop' => $shopOpen,
             'total_assets' => $openTotalAssets,
             'due_to_nhq' => $openNhq,
             'due_to_creditors' => $openCred,
             'total_liabilities' => $openTotalLiab,
             'accumulated_fund' => $openFund,
-            'total_funds_and_liabilities' => round($openFund + $openTotalLiab, 2),
+            'shop_fund' => $shopOpen['total'],
+            'total_funds_and_liabilities' => round($openFund + $shopOpen['total'] + $openTotalLiab, 2),
         ],
         'closing' => [
             'cash_on_hand' => $closeCash,
             'bank' => $closeBank,
+            'bank_lines' => $bankLines,
+            'fd_lines' => $fdLines,
+            'shop' => $shopClose,
             'total_assets' => $closeTotalAssets,
             'due_to_nhq' => $closeNhq,
             'due_to_creditors' => $closeCred,
@@ -3357,17 +3550,27 @@ function finance_balance_sheet(mysqli $conn, string $fyLabel): array
             'opening_fund' => $openFund,
             'net_surplus' => $netSurplus,
             'accumulated_fund' => $closeFund,
-            'total_funds_and_liabilities' => round($closeFund + $closeTotalLiab, 2),
+            'shop_fund_opening' => $shopOpen['total'],
+            'shop_surplus' => $shopSurplus,
+            'shop_fund' => $shopClose['total'],
+            'total_funds_and_liabilities' => round($closeFund + $shopClose['total'] + $closeTotalLiab, 2),
         ],
         'notes' => [
             'unrestricted_receipts' => $unrestrictedReceipts,
             'census_receipts' => $censusReceipts,
             'bank_interest' => $bankInterest,
+            'interest_lines' => $interestLines,
             'operating_payments' => $operatingPayments,
             'bank_charges' => $bankCharges,
+            'charge_lines' => $chargeLines,
             'nhq_remitted' => round((float) ($summary['nhq'] ?? 0), 2),
+            'shop_sales' => round($shopSales['credit'] - $shopSales['debit'], 2),
+            'shop_cogs' => round($shopCogs['debit'] - $shopCogs['credit'], 2),
+            'shop_expenses' => round($shopExp['debit'] - $shopExp['credit'], 2),
+            'shop_pnl' => $shopPnl,
+            'shop_account' => function_exists('finance_bank_shop') ? finance_bank_shop($conn) : null,
         ],
-        'balanced' => abs($closeTotalAssets - round($closeFund + $closeTotalLiab, 2)) < 0.005,
+        'balanced' => abs($closeTotalAssets - round($closeFund + $shopClose['total'] + $closeTotalLiab, 2)) < 0.05,
     ];
 }
 
@@ -3377,19 +3580,20 @@ function finance_balance_sheet(mysqli $conn, string $fyLabel): array
 function finance_cash_book(mysqli $conn, string $fromDate, string $toDate): array
 {
     $openCash = finance_account_balance_as_at($conn, 'cash_on_hand', $fromDate, true);
-    $openBank = finance_account_balance_as_at($conn, 'bank', $fromDate, true);
+    $bankOps = function_exists('finance_bank_primary_ops') ? finance_bank_primary_ops($conn) : 'bank';
+    $openBank = finance_account_balance_as_at($conn, $bankOps, $fromDate, true);
 
     $rawRows = [];
     $stmt = $conn->prepare(
         "SELECT id, entry_no, entry_date, account_code, direction, amount, entry_type, ref_type, ref_id, description, recorded_by
          FROM finance_ledger_entry
-         WHERE account_code IN ('cash_on_hand', 'bank')
+         WHERE account_code IN ('cash_on_hand', ?)
            AND entry_date BETWEEN ? AND ?
            AND NOT (entry_date = ? AND entry_type = 'opening')
          ORDER BY entry_date ASC, id ASC"
     );
     if ($stmt) {
-        $stmt->bind_param('sss', $fromDate, $toDate, $fromDate);
+        $stmt->bind_param('ssss', $bankOps, $fromDate, $toDate, $fromDate);
         if ($stmt->execute()) {
             $res = $stmt->get_result();
             while ($res && ($r = $res->fetch_assoc())) {
@@ -3415,6 +3619,7 @@ function finance_cash_book(mysqli $conn, string $fromDate, string $toDate): arra
         $amt = round((float) $r['amount'], 2);
         $etype = (string) $r['entry_type'];
         $isContra = in_array($etype, ['bank_deposit', 'cash_draw'], true);
+        $isTransfer = $etype === 'account_transfer';
 
         $cashDr = 0.0;
         $cashCr = 0.0;
@@ -3454,7 +3659,7 @@ function finance_cash_book(mysqli $conn, string $fromDate, string $toDate): arra
             'description' => (string) ($r['description'] ?? ''),
             'entry_type' => $etype,
             'type_label' => finance_entry_type_label($etype),
-            'contra' => $isContra ? 'C' : '',
+            'contra' => $isContra ? 'C' : ($isTransfer ? 'T' : ''),
             'cash_dr' => $cashDr,
             'cash_cr' => $cashCr,
             'cash_bal' => $runCash,
@@ -3505,21 +3710,30 @@ function finance_bank_account_get(mysqli $conn): ?array
     ];
 }
 
-function finance_bank_transactions_report(mysqli $conn, string $fromDate, string $toDate): array
+function finance_bank_transactions_report(mysqli $conn, string $fromDate, string $toDate, int $bankAccountId = 0): array
 {
-    $openBank = finance_account_balance_as_at($conn, 'bank', $fromDate, true);
+    $account = null;
+    if (function_exists('finance_bank_resolve')) {
+        $resolved = finance_bank_resolve($conn, $bankAccountId, false);
+        if (!empty($resolved['ok'])) {
+            $account = $resolved['account'];
+        }
+    }
+    $bankOps = (string) ($account['ops_code'] ?? (function_exists('finance_bank_primary_ops') ? finance_bank_primary_ops($conn) : 'bank'));
+    $isPrimary = $account ? (int) ($account['is_primary'] ?? 0) === 1 : true;
+    $openBank = finance_account_balance_as_at($conn, $bankOps, $fromDate, true);
 
     $rawRows = [];
     $stmt = $conn->prepare(
         "SELECT id, entry_no, entry_date, direction, amount, entry_type, ref_type, ref_id, description, recorded_by
          FROM finance_ledger_entry
-         WHERE account_code = 'bank'
+         WHERE account_code = ?
            AND entry_date BETWEEN ? AND ?
            AND NOT (entry_date = ? AND entry_type = 'opening')
          ORDER BY entry_date ASC, id ASC"
     );
     if ($stmt) {
-        $stmt->bind_param('sss', $fromDate, $toDate, $fromDate);
+        $stmt->bind_param('ssss', $bankOps, $fromDate, $toDate, $fromDate);
         if ($stmt->execute()) {
             $res = $stmt->get_result();
             while ($res && ($r = $res->fetch_assoc())) {
@@ -3588,7 +3802,9 @@ function finance_bank_transactions_report(mysqli $conn, string $fromDate, string
         'total_out' => round($totOut, 2),
         'closing_bank' => $run,
         'due_to_nhq_as_at' => $dueToNhq,
-        'unrestricted_headroom' => max(0.0, round($run - $dueToNhq, 2)),
+        'unrestricted_headroom' => $isPrimary ? max(0.0, round($run - $dueToNhq, 2)) : null,
+        'is_primary' => $isPrimary,
+        'account' => $account,
         'by_category' => $byCategory,
         'entries' => $entries,
     ];

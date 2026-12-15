@@ -142,7 +142,18 @@ function census_nhq_collected(mysqli $conn, int $year): float
         $l->fetch();
         $l->close();
     }
-    return (float) $scout + (float) $leader;
+    $recruit = 0.0;
+    if (table_exists($conn, 'census_recruit_payment')) {
+        $r = $conn->prepare('SELECT COALESCE(SUM(fee_amount),0) FROM census_recruit_payment WHERE census_year=?');
+        if ($r) {
+            $r->bind_param('i', $year);
+            $r->execute();
+            $r->bind_result($recruit);
+            $r->fetch();
+            $r->close();
+        }
+    }
+    return (float) $scout + (float) $leader + (float) $recruit;
 }
 
 function census_nhq_remitted(mysqli $conn, int $year): float
@@ -784,3 +795,5 @@ function census_is_leader_paid(mysqli $conn, int $leaderId, int $year): bool
     $stmt->close();
     return $ok;
 }
+
+require_once __DIR__ . '/census_form.php';

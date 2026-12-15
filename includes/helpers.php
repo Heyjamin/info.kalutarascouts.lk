@@ -776,12 +776,14 @@ function portal_shell_end(string $base = '../')
 
 require_once __DIR__ . '/programme.php';
 require_once __DIR__ . '/examiners.php';
+require_once __DIR__ . '/award_requests.php';
 require_once __DIR__ . '/msgraph.php';
 require_once __DIR__ . '/events.php';
 require_once __DIR__ . '/integrity.php';
 require_once __DIR__ . '/access.php';
 require_once __DIR__ . '/leader_auth.php';
 require_once __DIR__ . '/finance.php';
+require_once __DIR__ . '/finance_banks.php';
 require_once __DIR__ . '/finance_coa.php';
 require_once __DIR__ . '/finance_cheques.php';
 require_once __DIR__ . '/finance_inventory.php';

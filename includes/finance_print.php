@@ -97,6 +97,24 @@ function finance_print_end(string $footerNote = ''): void
 /** District bank details strip for receipts / vouchers. */
 function finance_print_bank_strip(mysqli $conn, string $intro = ''): void
 {
+    if (function_exists('finance_bank_accounts')) {
+        $stripAccounts = array_merge(finance_bank_accounts($conn, 'district', true), finance_bank_accounts($conn, 'shop', true));
+        if ($stripAccounts) {
+            $intro = trim($intro);
+            ?>
+            <div class="fp-bank">
+                <?php if ($intro !== ''): ?><div><?php echo h($intro); ?></div><?php endif; ?>
+                <?php foreach ($stripAccounts as $strip): ?>
+                    <div><strong><?php echo h((($strip['scope'] ?? '') === 'shop' ? 'Shop · ' : '') . finance_bank_label($strip)); ?></strong>
+                    <?php if ((int) ($strip['is_primary'] ?? 0) === 1): ?> · primary<?php endif; ?>
+                    <?php if (trim((string) ($strip['branch_name'] ?? '')) !== ''): ?> · <?php echo h((string) $strip['branch_name']); ?><?php endif; ?>
+                    </div>
+                <?php endforeach; ?>
+            </div>
+            <?php
+            return;
+        }
+    }
     $name = finance_setting($conn, 'finance_bank_account_name', brand_org_name());
     $bank = finance_setting($conn, 'finance_bank_name', '');
     $branch = finance_setting($conn, 'finance_bank_branch', '');

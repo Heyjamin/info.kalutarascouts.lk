@@ -6,6 +6,11 @@ $flash = flash_pull();
 $error = '';
 $month = request_int('month', (int) date('n'));
 $year = request_int('year', (int) date('Y'));
+$bankAccountId = request_int('bank_account_id', 0);
+$resolvedRecon = finance_bank_resolve($conn, $bankAccountId, false);
+$reconAccount = !empty($resolvedRecon['ok']) ? $resolvedRecon['account'] : finance_bank_primary($conn);
+$bankAccountId = (int) ($reconAccount['id'] ?? 0);
+$bookOps = (string) ($reconAccount['ops_code'] ?? 'bank');
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $guardError = null;
@@ -31,16 +36,16 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         } elseif ($outDep === null || $outWd === null) {
             $error = 'Outstanding deposits and withdrawals must be valid LKR amounts (numbers only, max 2 decimals).';
         } else {
-            $book = finance_account_balance($conn, 'bank');
+            $book = finance_account_balance($conn, $bookOps);
             $adjusted = $stmtBal + $outDep - $outWd;
             $by = finance_actor();
             $esc = static function ($s) use ($conn) {
                 return $conn->real_escape_string((string) $s);
             };
             $q = 'INSERT INTO finance_bank_reconciliation
-                (period_month, period_year, statement_date, statement_ending_balance, book_balance,
+                (bank_account_id, period_month, period_year, statement_date, statement_ending_balance, book_balance,
                  outstanding_deposits, outstanding_withdrawals, adjusted_balance, status, prepared_by, prepared_at, notes)
-                VALUES (' . (int) $month . ',' . (int) $year . ',\'' . $esc($stmtDate) . '\',' . (float) $stmtBal . ',' . (float) $book . ','
+                VALUES (' . (int) $bankAccountId . ',' . (int) $month . ',' . (int) $year . ',\'' . $esc($stmtDate) . '\',' . (float) $stmtBal . ',' . (float) $book . ','
                 . (float) $outDep . ',' . (float) $outWd . ',' . (float) $adjusted . ',\'submitted\',\'' . $esc($by) . '\',NOW(),\'' . $esc($notes) . '\')
                 ON DUPLICATE KEY UPDATE statement_date=VALUES(statement_date), statement_ending_balance=VALUES(statement_ending_balance),
                 book_balance=VALUES(book_balance), outstanding_deposits=VALUES(outstanding_deposits),
@@ -86,15 +91,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 }
 
 $current = null;
-$st = $conn->prepare('SELECT * FROM finance_bank_reconciliation WHERE period_month=? AND period_year=? LIMIT 1');
+$st = $conn->prepare('SELECT * FROM finance_bank_reconciliation WHERE bank_account_id=? AND period_month=? AND period_year=? LIMIT 1');
 if ($st) {
-    $st->bind_param('ii', $month, $year);
+    $st->bind_param('iii', $bankAccountId, $month, $year);
     $st->execute();
     $res = $st->get_result();
     $current = $res ? $res->fetch_assoc() : null;
     $st->close();
 }
-$book = finance_account_balance($conn, 'bank');
+$book = finance_account_balance($conn, $bookOps);
 ?>
 <!DOCTYPE html>
 <html lang="en">
@@ -118,6 +123,14 @@ $book = finance_account_balance($conn, 'bank');
 
     <form method="get" class="ks-sheet mb-3" data-finance-form novalidate style="display:flex;flex-wrap:wrap;gap:0.75rem;align-items:flex-end;">
         <div>
+            <label class="form-label" for="bank_account_id">Account</label>
+            <select class="form-select" id="bank_account_id" name="bank_account_id">
+                <?php foreach (finance_bank_accounts($conn, 'district', false) as $b): ?>
+                    <option value="<?php echo (int) $b['id']; ?>"<?php echo (int) $b['id'] === $bankAccountId ? ' selected' : ''; ?>><?php echo h(finance_bank_label($b)); ?></option>
+                <?php endforeach; ?>
+            </select>
+        </div>
+        <div>
             <label class="form-label" for="recon_month">Month</label>
             <input type="number" id="recon_month" min="1" max="12" class="form-control" name="month" data-finance-int required value="<?php echo (int) $month; ?>">
         </div>
@@ -135,6 +148,7 @@ $book = finance_account_balance($conn, 'bank');
     <form method="post" class="ks-sheet mb-3" data-finance-form data-finance-alert="finance-form-alert" novalidate>
         <?php echo csrf_field(); ?>
         <input type="hidden" name="do" value="save">
+        <input type="hidden" name="bank_account_id" value="<?php echo (int) $bankAccountId; ?>">
         <input type="hidden" name="period_month" value="<?php echo (int) $month; ?>">
         <input type="hidden" name="period_year" value="<?php echo (int) $year; ?>">
         <div class="row g-3">

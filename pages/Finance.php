@@ -70,7 +70,9 @@ $kpis = [
     [
         'label' => 'District bank',
         'value' => $balances['bank'],
-        'meta' => 'Draw headroom ' . finance_lkr($headroom) . ' (bank − Due to NHQ)',
+        'meta' => ($primaryBankCard = finance_bank_primary($conn))
+            ? (finance_bank_label($primaryBankCard) . ' · headroom ' . finance_lkr($headroom))
+            : ('Draw headroom ' . finance_lkr($headroom)),
         'tone' => 'is-primary',
         'icon' => 'bank',
     ],
@@ -100,6 +102,7 @@ if ($canCollect) {
         'items' => [
             ['href' => 'InvoiceCreate.php', 'title' => 'New invoice', 'desc' => 'Collect census, donation or other cash', 'tone' => 'primary', 'icon' => 'invoice'],
             ['href' => 'CensusBulkCollect.php', 'title' => 'Bulk census CSV', 'desc' => 'Download template, fill, upload many payments', 'tone' => '', 'icon' => 'csv'],
+            ['href' => 'CensusMembersForm.php', 'title' => 'Members information form', 'desc' => 'Excel census list, then upload the paid names', 'tone' => '', 'icon' => 'csv'],
             ['href' => 'FinanceCreditNotes.php', 'title' => 'Staff credit notes', 'desc' => 'Personal cash advances into the till', 'tone' => $dueCreditors > 0.009 ? 'warn' : '', 'icon' => 'credit'],
         ],
     ];
@@ -109,6 +112,15 @@ $followUpItems = [
     ['href' => 'FinanceWithdrawals.php', 'title' => 'Payment vouchers', 'desc' => 'Pay from cash or bank · Pay NHQ · Settle credits', 'tone' => count($pending) ? 'warn' : '', 'icon' => 'withdraw'],
     ['href' => 'FinanceBankRecon.php', 'title' => 'Bank reconciliation', 'desc' => 'Monthly statement match', 'tone' => '', 'icon' => 'recon'],
 ];
+if (!$canCollect) {
+    array_splice($followUpItems, 1, 0, [[
+        'href' => 'CensusMembersForm.php',
+        'title' => 'Members form',
+        'desc' => 'Download the census eligible list for a scout group',
+        'tone' => '',
+        'icon' => 'csv',
+    ]]);
+}
 if (!$canCollect && $dueCreditors > 0.009) {
     $followUpItems[] = [
         'href' => 'FinanceCreditNotes.php',
@@ -162,6 +174,7 @@ if ($isAdmin) {
             ['href' => 'FinanceSettings.php', 'title' => 'FY settings', 'desc' => 'Year end, opening balances, NHQ payee', 'tone' => '', 'icon' => 'settings'],
             ['href' => 'FinanceAdminTransactions.php', 'title' => 'Manage transactions', 'desc' => 'Admin edit / remove invoices, credits, vouchers & bank entries', 'tone' => 'warn', 'icon' => 'shield-alert'],
             ['href' => 'FinanceIntegrity.php', 'title' => 'Financial integrity', 'desc' => 'Scan & repair missing / partial ledger posts & recalculate balances', 'tone' => '', 'icon' => 'shield-check'],
+            ['href' => 'SystemBackup.php', 'title' => 'System backup', 'desc' => 'Create and download weekly or monthly SQL backups', 'tone' => '', 'icon' => 'shield-check'],
         ],
     ];
 } elseif ($canEditBank) {
