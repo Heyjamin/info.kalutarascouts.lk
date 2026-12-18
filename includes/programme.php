@@ -1517,7 +1517,9 @@ function render_programme_section(string $title, array $rows, string $dob, strin
         return;
     }
     echo '<div class="report-table-wrap"><table class="table table-sm report-table">';
+    $chitKind = $kind === 'proficiency' ? 'proficiency' : 'award';
     echo '<thead><tr><th>Badge</th><th>Name</th><th>Passed</th><th>Age on that date</th><th>Examiner</th>'
+        . '<th class="no-print">Chit</th>'
         . ($editLink ? '<th class="no-print"></th>' : '') . '</tr></thead><tbody>';
     foreach ($rows as $row) {
         $age = $row['age'] !== '' ? $row['age'] : age_at_date($dob, $row['CompleteDate']);
@@ -1530,6 +1532,13 @@ function render_programme_section(string $title, array $rows, string $dob, strin
         echo '<td>' . h(fmt_date($row['CompleteDate'])) . '</td>';
         echo '<td>' . h($age) . '</td>';
         echo '<td>' . h($exam !== '' ? $exam : '—') . '</td>';
+        $chitId = (int) ($row['rid'] ?? 0);
+        echo '<td class="no-print">';
+        if ($chitId > 0) {
+            echo '<a class="btn btn-sm btn-secondary report-chit-link" target="_blank" rel="noopener" href="BadgeChit.php?kind='
+                . h($chitKind) . '&amp;id=' . $chitId . '">Download badge chit</a>';
+        }
+        echo '</td>';
         if ($editLink) {
             $href = (int) ($row['rid'] ?? 0) > 0 ? (string) $editLink($row, $kind) : '';
             echo '<td class="no-print">' . ($href !== '' ? '<a class="btn btn-sm btn-secondary" href="' . h($href) . '">Edit</a>' : '') . '</td>';

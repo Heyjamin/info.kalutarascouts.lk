@@ -1805,6 +1805,7 @@ code {
   height: 42px;
   object-fit: contain;
 }
+.report-chit-link { white-space: nowrap; }
 .report-footnote {
   margin: 0.55rem 0 0;
   font-size: 0.9rem;

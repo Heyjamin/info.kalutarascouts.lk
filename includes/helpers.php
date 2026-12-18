@@ -777,6 +777,7 @@ function portal_shell_end(string $base = '../')
 require_once __DIR__ . '/programme.php';
 require_once __DIR__ . '/examiners.php';
 require_once __DIR__ . '/award_requests.php';
+require_once __DIR__ . '/badge_chit.php';
 require_once __DIR__ . '/msgraph.php';
 require_once __DIR__ . '/events.php';
 require_once __DIR__ . '/integrity.php';

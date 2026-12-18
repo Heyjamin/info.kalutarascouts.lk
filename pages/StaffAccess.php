@@ -102,6 +102,17 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                         ]);
                         if (empty($appointed['ok'])) {
                             $error = $appointed['error'] ?? 'Access was saved, but the Badge Secretary profile was not.';
+                        } else {
+                            $sigFile = $_FILES['bs_signature'] ?? [];
+                            if ((int) ($sigFile['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_NO_FILE) {
+                                $signed = badge_secretary_current($conn);
+                                if ($signed && (int) $signed['wdb_user_id'] === $uid) {
+                                    $savedSig = badge_secretary_save_signature($conn, (int) $signed['id'], $sigFile);
+                                    if (empty($savedSig['ok'])) {
+                                        $error = $savedSig['error'] ?? 'Access was saved, but the signature was not.';
+                                    }
+                                }
+                            }
                         }
                     } else {
                         badge_secretary_close_user($conn, $uid);
@@ -261,6 +272,7 @@ foreach ($opsDefs as $key => $meta) {
                     <li>Can assign, edit and remove awards and proficiency badges for any scout.</li>
                     <li>Reviews award requests from scout leaders and scouts, and approves them onto the scout record.</li>
                     <li>The appointment has a start and end date. After the end date that sign-in is closed until an administrator extends it.</li>
+                    <li>The stored signature is printed on each badge chit a scout pastes in the log book.</li>
                 </ul>
             </li>
             <li>
@@ -291,11 +303,12 @@ foreach ($opsDefs as $key => $meta) {
             <?php if ($bsStatus !== 'open'): ?>
                 <p class="hint mb-0 mt-1">This sign-in is closed. Open Set access for this person and save a new end date to extend the appointment.</p>
             <?php endif; ?>
+            <p class="hint mb-0 mt-1"><?php echo badge_secretary_signature_file($conn, (int) $secretaryNow['id']) ? 'Signature is stored for badge chits.' : 'No signature is stored yet. Open Set access for this person and upload one.'; ?></p>
         </div>
     <?php endif; ?>
 
     <?php if ($editUser): ?>
-        <form method="post" class="ks-sheet" id="staff-access-form">
+        <form method="post" enctype="multipart/form-data" class="ks-sheet" id="staff-access-form">
             <?php echo csrf_field(); ?>
             <input type="hidden" name="user_id" value="<?php echo (int) $editId; ?>">
             <h3 style="margin-top:0;"><?php echo h_upper($editUser['full_name']); ?> <small class="text-muted"><?php echo h($editUser['email']); ?></small></h3>
@@ -359,6 +372,17 @@ foreach ($opsDefs as $key => $meta) {
                         <div class="col-12">
                             <label class="form-label" for="bs_note">Appointment note</label>
                             <input class="form-control" id="bs_note" name="bs_note" maxlength="255" value="<?php echo h($bsForUser['note'] ?? ''); ?>">
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label" for="bs_signature">Signature</label>
+                            <?php
+                            $bsSig = $bsForUser ? badge_secretary_signature_file($conn, (int) $bsForUser['id']) : null;
+                            $bsSigUri = $bsSig ? badge_chit_data_uri($bsSig) : '';
+                            if ($bsSigUri !== ''): ?>
+                                <img src="<?php echo h($bsSigUri); ?>" alt="Stored Badge Secretary signature" style="display:block;max-height:72px;max-width:220px;margin-bottom:0.4rem;background:#fff;border:1px solid var(--line);border-radius:8px;padding:4px;">
+                            <?php endif; ?>
+                            <input class="form-control" type="file" id="bs_signature" name="bs_signature" accept="image/jpeg,image/png,image/webp">
+                            <p class="hint mb-0">JPG, PNG, or WEBP, up to 2 MB. Leave this empty to keep the signature already stored. It is printed on badge chits.</p>
                         </div>
                     </div>
                 </div>

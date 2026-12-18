@@ -67,6 +67,7 @@ function ensure_award_request_schema(mysqli $conn): void
           `valid_until` DATE NULL DEFAULT NULL,
           `is_current` TINYINT(1) NOT NULL DEFAULT 1,
           `note` VARCHAR(255) NOT NULL DEFAULT '',
+          `signature_path` VARCHAR(200) NULL DEFAULT NULL,
           `appointed_by` VARCHAR(60) NULL DEFAULT NULL,
           `appointed_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
           `closed_at` DATETIME NULL DEFAULT NULL,
@@ -83,6 +84,10 @@ function ensure_award_request_schema(mysqli $conn): void
         if (!column_exists($conn, 'badge_secretary_appointment', 'valid_until')) {
             @$conn->query('ALTER TABLE `badge_secretary_appointment` ADD COLUMN `valid_until` DATE NULL DEFAULT NULL AFTER `valid_from`');
             column_exists($conn, 'badge_secretary_appointment', 'valid_until', true);
+        }
+        if (!column_exists($conn, 'badge_secretary_appointment', 'signature_path')) {
+            @$conn->query('ALTER TABLE `badge_secretary_appointment` ADD COLUMN `signature_path` VARCHAR(200) NULL DEFAULT NULL AFTER `note`');
+            column_exists($conn, 'badge_secretary_appointment', 'signature_path', true);
         }
     }
     if (function_exists('ensure_examiner_schema')) {
