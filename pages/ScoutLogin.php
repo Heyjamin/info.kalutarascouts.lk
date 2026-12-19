@@ -67,10 +67,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             </div>
         </div>
 
-        <p class="auth-switch"><a href="Login.php">Staff &amp; leader sign in</a></p>
+        <p class="auth-switch"><a href="Login.php">Choose another sign in</a></p>
 
         <header class="auth-intro">
-            <h1><?php echo ks_icon('user-round', 'ks-icon', 22); ?> View my record</h1>
+            <h1><?php echo ks_icon('user-round', 'ks-icon', 22); ?> Scout Login</h1>
             <p class="lede">Enter your registration number and access PIN to open your scout profile.</p>
         </header>
 
