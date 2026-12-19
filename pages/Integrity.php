@@ -43,7 +43,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['run_integrity'])) {
     <div class="ks-page-head">
         <div>
             <h2><?php echo ks_icon('shield-check', 'ks-icon', 20); ?> System integrity</h2>
-            <p class="lede">Fills blank ages, group links, section and award ids, contact defaults, and photo paths from values already stored. Converts old or non-standard registration numbers to the current format (saving the previous value in OLD_Reg_No). Syncs membership year from the latest paid census year. It also archives an active scout who has passed 18 in Supipi, Singithi, Cub or Scout, or 26 in Rover.</p>
+            <p class="lede">Fills blank ages, group links, section and award ids, contact defaults, and photo paths from values already stored. Converts old or non-standard registration numbers to the current format (saving the previous value in OLD_Reg_No). Syncs membership year from the latest paid census year. It also marks an active scout as Aged out after 18 in Supipi, Singithi, Cub or Scout, or 26 in Rover. Aged-out scouts can still open their profile until an administrator marks them inactive.</p>
         </div>
     </div>
     <?php render_flash($flash); ?>
@@ -51,7 +51,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['run_integrity'])) {
     <form method="post" class="ks-sheet" style="margin-bottom:1rem;">
         <?php echo csrf_field(); ?>
         <input type="hidden" name="run_integrity" value="1">
-        <p>Phone numbers that are empty become <strong>000000000</strong>. Addresses that are empty become <strong>TO BE CONFIRMED</strong>. Registration numbers that do not match <strong>District/Group/Serial/Year/Section/Gender</strong> are replaced with a new number in that format; the previous number is kept in <strong>OLD_Reg_No</strong>. Correct patterned numbers are not changed. New serials are assigned in seniority order (join date, then date of birth, then name). An active Supipi, Singithi, Cub or Scout who has passed 18, and an active Rover who has passed 26, is set to <strong>Aged out</strong> and taken off the active roll. A filled value is otherwise left as entered. An administrator can archive or restore any scout from the scout profile at any time.</p>
+        <p>Phone numbers that are empty become <strong>000000000</strong>. Addresses that are empty become <strong>TO BE CONFIRMED</strong>. Registration numbers that do not match <strong>District/Group/Serial/Year/Section/Gender</strong> are replaced with a new number in that format; the previous number is kept in <strong>OLD_Reg_No</strong>. Correct patterned numbers are not changed. New serials are assigned in seniority order (join date, then date of birth, then name). An active Supipi, Singithi, Cub or Scout who has passed 18, and an active Rover who has passed 26, is set to <strong>Aged out</strong> and taken off the active roll. Profile login stays open until an administrator marks the scout <strong>Inactive</strong>. A filled value is otherwise left as entered. An administrator can archive or restore any scout from the scout profile at any time.</p>
         <button class="btn btn-primary" type="submit"><?php echo ks_icon('shield-check', 'ks-icon', 16); ?> Run integrity</button>
     </form>
 

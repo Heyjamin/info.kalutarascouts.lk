@@ -1,6 +1,7 @@
 <?php
 /**
  * Full SQL backups of this portal's database (kalutar1_info).
+ * Includes tables, views, triggers, stored procedures, functions, and events.
  * Files stay outside direct web access and are downloaded only by an administrator.
  */
 
@@ -80,67 +81,12 @@ function backup_create(mysqli $conn, string $kind, ?string $actor = null): array
     if ($dbRes) {
         $dbRes->free();
     }
-    fwrite($fh, "-- Kalutara District Scout Association portal backup\n");
-    fwrite($fh, '-- Database: ' . $dbName . "\n");
-    fwrite($fh, '-- Created: ' . date('Y-m-d H:i:s') . "\n");
-    fwrite($fh, "SET NAMES utf8mb4;\nSET FOREIGN_KEY_CHECKS=0;\n\n");
-
-    $tables = [];
-    $list = $conn->query("SHOW FULL TABLES WHERE Table_type = 'BASE TABLE'");
-    while ($list && ($row = $list->fetch_row())) {
-        $tables[] = (string) $row[0];
-    }
-    if ($list) {
-        $list->free();
-    }
-    foreach ($tables as $table) {
-        $safe = '`' . str_replace('`', '``', $table) . '`';
-        fwrite($fh, 'DROP TABLE IF EXISTS ' . $safe . ";\n");
-        $create = $conn->query('SHOW CREATE TABLE ' . $safe);
-        $createRow = $create ? $create->fetch_assoc() : null;
-        if ($create) {
-            $create->free();
-        }
-        $ddl = (string) ($createRow['Create Table'] ?? '');
-        if ($ddl === '') {
-            fclose($fh);
-            @unlink($path);
-            return ['ok' => false, 'error' => 'Could not read the structure of ' . $table . '.'];
-        }
-        fwrite($fh, $ddl . ";\n\n");
-        $offset = 0;
-        $batch = 200;
-        while (true) {
-            $res = $conn->query('SELECT * FROM ' . $safe . ' LIMIT ' . (int) $offset . ',' . (int) $batch);
-            if (!$res) {
-                break;
-            }
-            $n = 0;
-            $cols = [];
-            while ($row = $res->fetch_assoc()) {
-                $n++;
-                if ($cols === []) {
-                    $cols = array_keys($row);
-                }
-                $vals = [];
-                foreach ($row as $value) {
-                    $vals[] = backup_sql_literal($conn, $value);
-                }
-                $colSql = implode(',', array_map(static function ($c) {
-                    return '`' . str_replace('`', '``', $c) . '`';
-                }, $cols));
-                fwrite($fh, 'INSERT INTO ' . $safe . ' (' . $colSql . ') VALUES (' . implode(',', $vals) . ");\n");
-            }
-            $res->free();
-            if ($n < $batch) {
-                break;
-            }
-            $offset += $batch;
-        }
-        fwrite($fh, "\n");
-    }
-    fwrite($fh, "SET FOREIGN_KEY_CHECKS=1;\n");
+    $dumpError = backup_write_dump($conn, $fh, $dbName);
     fclose($fh);
+    if ($dumpError !== null) {
+        @unlink($path);
+        return ['ok' => false, 'error' => $dumpError];
+    }
     $size = (int) filesize($path);
     $hash = hash_file('sha256', $path) ?: '';
     $actor = $actor ?? (function_exists('finance_actor') ? finance_actor() : 'cron');
@@ -179,6 +125,357 @@ function backup_create(mysqli $conn, string $kind, ?string $actor = null): array
         finance_audit($conn, 'backup.create', 'system_backup', $id, ['kind' => $kind, 'period' => $period, 'bytes' => $size]);
     }
     return ['ok' => true, 'id' => $id, 'path' => $path];
+}
+
+function backup_ident(string $name): string
+{
+    return '`' . str_replace('`', '``', $name) . '`';
+}
+
+/**
+ * Write a restore-ready dump of the current database.
+ *
+ * @param resource $fh
+ */
+function backup_write_dump(mysqli $conn, $fh, string $dbName): ?string
+{
+    fwrite($fh, "-- Kalutara District Scout Association portal backup\n");
+    fwrite($fh, '-- Database: ' . $dbName . "\n");
+    fwrite($fh, '-- Created: ' . date('Y-m-d H:i:s') . "\n");
+    fwrite($fh, "SET NAMES utf8mb4;\nSET FOREIGN_KEY_CHECKS=0;\n\n");
+
+    $views = backup_list_names($conn, "SHOW FULL TABLES WHERE Table_type = 'VIEW'");
+    if ($views === null) {
+        return 'Could not list database views.';
+    }
+    foreach ($views as $view) {
+        fwrite($fh, 'DROP VIEW IF EXISTS ' . backup_ident($view) . ";\n");
+    }
+    if ($views) {
+        fwrite($fh, "\n");
+    }
+
+    $tables = backup_list_names($conn, "SHOW FULL TABLES WHERE Table_type = 'BASE TABLE'");
+    if ($tables === null) {
+        return 'Could not list database tables.';
+    }
+    foreach ($tables as $table) {
+        $safe = backup_ident($table);
+        fwrite($fh, 'DROP TABLE IF EXISTS ' . $safe . ";\n");
+        $create = $conn->query('SHOW CREATE TABLE ' . $safe);
+        $createRow = $create ? $create->fetch_assoc() : null;
+        if ($create) {
+            $create->free();
+        }
+        $ddl = (string) ($createRow['Create Table'] ?? '');
+        if ($ddl === '') {
+            return 'Could not read the structure of ' . $table . '.';
+        }
+        fwrite($fh, $ddl . ";\n\n");
+        $offset = 0;
+        $batch = 200;
+        while (true) {
+            $res = $conn->query('SELECT * FROM ' . $safe . ' LIMIT ' . (int) $offset . ',' . (int) $batch);
+            if (!$res) {
+                return 'Could not read the rows of ' . $table . '.';
+            }
+            $n = 0;
+            $cols = [];
+            while ($row = $res->fetch_assoc()) {
+                $n++;
+                if ($cols === []) {
+                    $cols = array_keys($row);
+                }
+                $vals = [];
+                foreach ($row as $value) {
+                    $vals[] = backup_sql_literal($conn, $value);
+                }
+                $colSql = implode(',', array_map(static function ($c) {
+                    return backup_ident((string) $c);
+                }, $cols));
+                fwrite($fh, 'INSERT INTO ' . $safe . ' (' . $colSql . ') VALUES (' . implode(',', $vals) . ");\n");
+            }
+            $res->free();
+            if ($n < $batch) {
+                break;
+            }
+            $offset += $batch;
+        }
+        fwrite($fh, "\n");
+    }
+
+    $viewError = backup_dump_views($conn, $fh, $views);
+    if ($viewError !== null) {
+        return $viewError;
+    }
+    $routineError = backup_dump_routines($conn, $fh);
+    if ($routineError !== null) {
+        return $routineError;
+    }
+    $triggerError = backup_dump_triggers($conn, $fh);
+    if ($triggerError !== null) {
+        return $triggerError;
+    }
+    $eventError = backup_dump_events($conn, $fh);
+    if ($eventError !== null) {
+        return $eventError;
+    }
+
+    fwrite($fh, "SET FOREIGN_KEY_CHECKS=1;\n");
+    return null;
+}
+
+/**
+ * @return list<string>|null
+ */
+function backup_list_names(mysqli $conn, string $sql): ?array
+{
+    $list = $conn->query($sql);
+    if (!$list) {
+        return null;
+    }
+    $names = [];
+    while ($row = $list->fetch_row()) {
+        $names[] = (string) $row[0];
+    }
+    $list->free();
+    return $names;
+}
+
+/**
+ * @param resource $fh
+ * @param list<string> $views
+ */
+function backup_dump_views(mysqli $conn, $fh, array $views): ?string
+{
+    if (!$views) {
+        return null;
+    }
+    fwrite($fh, "-- Views\n");
+    foreach (backup_order_views($conn, $views) as $view) {
+        $safe = backup_ident($view);
+        $create = $conn->query('SHOW CREATE VIEW ' . $safe);
+        $createRow = $create ? $create->fetch_assoc() : null;
+        if ($create) {
+            $create->free();
+        }
+        $ddl = (string) ($createRow['Create View'] ?? '');
+        if ($ddl === '') {
+            return 'Could not read the view ' . $view . '.';
+        }
+        fwrite($fh, 'DROP VIEW IF EXISTS ' . $safe . ";\n");
+        fwrite($fh, $ddl . ";\n\n");
+    }
+    return null;
+}
+
+/**
+ * @param list<string> $views
+ * @return list<string>
+ */
+function backup_order_views(mysqli $conn, array $views): array
+{
+    $defs = [];
+    $res = @$conn->query('SELECT TABLE_NAME, VIEW_DEFINITION FROM information_schema.VIEWS WHERE TABLE_SCHEMA = DATABASE()');
+    while ($res && ($row = $res->fetch_assoc())) {
+        $defs[(string) $row['TABLE_NAME']] = (string) $row['VIEW_DEFINITION'];
+    }
+    if ($res) {
+        $res->free();
+    }
+
+    $deps = [];
+    foreach ($views as $view) {
+        $deps[$view] = [];
+        $def = $defs[$view] ?? '';
+        if ($def === '') {
+            continue;
+        }
+        foreach ($views as $other) {
+            if ($other === $view) {
+                continue;
+            }
+            $quoted = '`' . $other . '`';
+            if (str_contains($def, $quoted) || preg_match('/(?<![A-Za-z0-9_])' . preg_quote($other, '/') . '(?![A-Za-z0-9_])/', $def)) {
+                $deps[$view][] = $other;
+            }
+        }
+    }
+
+    $ordered = [];
+    $seen = [];
+    $visit = static function (string $view) use (&$visit, &$deps, &$ordered, &$seen): void {
+        if (isset($seen[$view])) {
+            return;
+        }
+        $seen[$view] = true;
+        foreach ($deps[$view] as $dep) {
+            $visit($dep);
+        }
+        $ordered[] = $view;
+    };
+    foreach ($views as $view) {
+        $visit($view);
+    }
+    return $ordered;
+}
+
+/**
+ * @param resource $fh
+ */
+function backup_dump_routines(mysqli $conn, $fh): ?string
+{
+    $dbRes = $conn->query('SELECT DATABASE()');
+    $dbName = $dbRes ? (string) ($dbRes->fetch_row()[0] ?? '') : '';
+    if ($dbRes) {
+        $dbRes->free();
+    }
+    $db = $conn->real_escape_string($dbName);
+    $groups = [
+        ['FUNCTION', 'SHOW FUNCTION STATUS WHERE Db = \'' . $db . '\'', 'SHOW CREATE FUNCTION ', 'Create Function', 'DROP FUNCTION IF EXISTS '],
+        ['PROCEDURE', 'SHOW PROCEDURE STATUS WHERE Db = \'' . $db . '\'', 'SHOW CREATE PROCEDURE ', 'Create Procedure', 'DROP PROCEDURE IF EXISTS '],
+    ];
+    foreach ($groups as [$label, $listSql, $showPrefix, $createKey, $dropPrefix]) {
+        $list = $conn->query($listSql);
+        if (!$list) {
+            return 'Could not list database ' . strtolower($label) . 's.';
+        }
+        $names = [];
+        while ($row = $list->fetch_assoc()) {
+            $names[] = (string) $row['Name'];
+        }
+        $list->free();
+        if (!$names) {
+            continue;
+        }
+        fwrite($fh, '-- ' . ucfirst(strtolower($label)) . "s\n");
+        fwrite($fh, "DELIMITER ;;\n");
+        foreach ($names as $name) {
+            $safe = backup_ident($name);
+            $create = $conn->query($showPrefix . $safe);
+            $createRow = $create ? $create->fetch_assoc() : null;
+            if ($create) {
+                $create->free();
+            }
+            $ddl = (string) ($createRow[$createKey] ?? '');
+            if ($ddl === '') {
+                return 'Could not read the ' . strtolower($label) . ' ' . $name . '.';
+            }
+            backup_write_program_header($fh, $createRow);
+            fwrite($fh, $dropPrefix . $safe . ";;\n");
+            fwrite($fh, $ddl . ";;\n");
+            backup_write_program_footer($fh);
+        }
+        fwrite($fh, "DELIMITER ;\n\n");
+    }
+    return null;
+}
+
+/**
+ * @param resource $fh
+ */
+function backup_dump_triggers(mysqli $conn, $fh): ?string
+{
+    $list = $conn->query('SHOW TRIGGERS');
+    if (!$list) {
+        return 'Could not list database triggers.';
+    }
+    $names = [];
+    while ($row = $list->fetch_assoc()) {
+        $names[] = (string) $row['Trigger'];
+    }
+    $list->free();
+    if (!$names) {
+        return null;
+    }
+    fwrite($fh, "-- Triggers\n");
+    fwrite($fh, "DELIMITER ;;\n");
+    foreach ($names as $name) {
+        $safe = backup_ident($name);
+        $create = $conn->query('SHOW CREATE TRIGGER ' . $safe);
+        $createRow = $create ? $create->fetch_assoc() : null;
+        if ($create) {
+            $create->free();
+        }
+        $ddl = (string) ($createRow['SQL Original Statement'] ?? '');
+        if ($ddl === '') {
+            return 'Could not read the trigger ' . $name . '.';
+        }
+        backup_write_program_header($fh, $createRow);
+        fwrite($fh, 'DROP TRIGGER IF EXISTS ' . $safe . ";;\n");
+        fwrite($fh, $ddl . ";;\n");
+        backup_write_program_footer($fh);
+    }
+    fwrite($fh, "DELIMITER ;\n\n");
+    return null;
+}
+
+/**
+ * @param resource $fh
+ */
+function backup_dump_events(mysqli $conn, $fh): ?string
+{
+    $dbRes = $conn->query('SELECT DATABASE()');
+    $dbName = $dbRes ? (string) ($dbRes->fetch_row()[0] ?? '') : '';
+    if ($dbRes) {
+        $dbRes->free();
+    }
+    $db = $conn->real_escape_string($dbName);
+    $list = $conn->query("SHOW EVENTS WHERE Db = '" . $db . "'");
+    if (!$list) {
+        return 'Could not list database events.';
+    }
+    $names = [];
+    while ($row = $list->fetch_assoc()) {
+        $names[] = (string) $row['Name'];
+    }
+    $list->free();
+    if (!$names) {
+        return null;
+    }
+    fwrite($fh, "-- Events\n");
+    fwrite($fh, "DELIMITER ;;\n");
+    foreach ($names as $name) {
+        $safe = backup_ident($name);
+        $create = $conn->query('SHOW CREATE EVENT ' . $safe);
+        $createRow = $create ? $create->fetch_assoc() : null;
+        if ($create) {
+            $create->free();
+        }
+        $ddl = (string) ($createRow['Create Event'] ?? '');
+        if ($ddl === '') {
+            return 'Could not read the event ' . $name . '.';
+        }
+        backup_write_program_header($fh, $createRow);
+        fwrite($fh, 'DROP EVENT IF EXISTS ' . $safe . ";;\n");
+        fwrite($fh, $ddl . ";;\n");
+        backup_write_program_footer($fh);
+    }
+    fwrite($fh, "DELIMITER ;\n\n");
+    return null;
+}
+
+/**
+ * @param resource $fh
+ * @param array<string,mixed>|null $createRow
+ */
+function backup_write_program_header($fh, ?array $createRow): void
+{
+    $sqlMode = (string) ($createRow['sql_mode'] ?? '');
+    $charset = (string) ($createRow['character_set_client'] ?? 'utf8mb4');
+    $collation = (string) ($createRow['collation_connection'] ?? 'utf8mb4_unicode_ci');
+    fwrite($fh, "SET @backup_sql_mode = @@sql_mode;;\n");
+    fwrite($fh, "SET sql_mode = '" . str_replace("'", "''", $sqlMode) . "';;\n");
+    fwrite($fh, "SET character_set_client = '" . str_replace("'", "''", $charset) . "';;\n");
+    fwrite($fh, "SET collation_connection = '" . str_replace("'", "''", $collation) . "';;\n");
+}
+
+/**
+ * @param resource $fh
+ */
+function backup_write_program_footer($fh): void
+{
+    fwrite($fh, "SET sql_mode = @backup_sql_mode;;\n\n");
 }
 
 function backup_sql_literal(mysqli $conn, $value): string

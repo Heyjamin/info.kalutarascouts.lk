@@ -303,7 +303,7 @@ function scout_attempt(mysqli $conn, string $regNo, string $pin): bool
         return false;
     }
 
-    if ((int) $status === 0 || in_array((string) $membership, ['left', 'aged_out'], true)) {
+    if (!scout_profile_login_allowed((int) $status, (string) $membership)) {
         $bucket['n']++;
         $_SESSION[$key] = $bucket;
         return false;
@@ -328,6 +328,19 @@ function scout_attempt(mysqli $conn, string $regNo, string $pin): bool
         log_portal_login($conn, 'scout', $dbReg, (int) $id, $dbReg);
     }
     return true;
+}
+
+/**
+ * Active and aged-out scouts may open their profile.
+ * Inactive, transferred, and left records stay closed until an administrator restores them.
+ */
+function scout_profile_login_allowed(int $status, string $membership): bool
+{
+    $membership = $membership !== '' ? $membership : 'active';
+    if ($membership === 'aged_out') {
+        return true;
+    }
+    return $membership === 'active' && $status === 1;
 }
 
 function require_scout()

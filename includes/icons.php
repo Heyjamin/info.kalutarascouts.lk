@@ -9,6 +9,10 @@ function ks_icon(string $name, string $class = 'ks-icon', int $size = 18): strin
     if ($name === '') {
         return '';
     }
+    // Lucide 0.469 still ships this glyph as "filter". "funnel" was added later.
+    if ($name === 'funnel') {
+        $name = 'filter';
+    }
     $class = trim($class) !== '' ? $class : 'ks-icon';
     $size = max(12, min(48, $size));
     return '<i data-lucide="' . htmlspecialchars($name, ENT_QUOTES, 'UTF-8') . '"'

@@ -201,9 +201,10 @@ function integrity_outside_band(string $section, float $years): bool
 }
 
 /**
- * Completed-years age at which an active scout is archived.
- * Supipi, Singithi, Cub and Scout (Junior and Senior) archive at 18.
- * Rover archives at 26. An unknown section is left for a person to decide.
+ * Completed-years age at which an active scout is marked aged out.
+ * Supipi, Singithi, Cub and Scout (Junior and Senior) age out at 18.
+ * Rover ages out at 26. An unknown section is left for a person to decide.
+ * Aged-out scouts keep profile login until an administrator marks them inactive.
  */
 function integrity_archive_age_limit(string $section): ?int
 {
@@ -873,7 +874,13 @@ function run_system_integrity(mysqli $conn, ?mysqli $conn_wdb = null): array
             if ($status === 0 && $membership === 'active') {
                 $membership = 'left';
             }
-            if (in_array($membership, ['inactive', 'transferred', 'aged_out', 'left'], true) && $status === 1) {
+            if ($membership === 'aged_out') {
+                // Aged out stays off the active roll, but profile login remains until an administrator marks Inactive.
+                $status = 1;
+                if ($has('archived_at') && !integrity_blank($scout['archived_at'] ?? '')) {
+                    $set('archived_at', 's', null);
+                }
+            } elseif (in_array($membership, ['inactive', 'transferred', 'left'], true) && $status === 1) {
                 $status = 0;
             }
             if ($membership !== (string) ($scout['membership_status'] ?? 'active')) {
@@ -918,16 +925,12 @@ function run_system_integrity(mysqli $conn, ?mysqli $conn_wdb = null): array
         if ($years !== null && $archiveLimit !== null && $years >= $archiveLimit && $stillActive) {
             $archivedNow = true;
             $membership = 'aged_out';
-            $status = 0;
+            $status = 1;
             if ($has('membership_status')) {
                 $set('membership_status', 's', 'aged_out');
             }
-            $set('sc_status', 'i', 0);
-            if ($has('archived_at') && integrity_blank($scout['archived_at'] ?? '')) {
-                $set('archived_at', 's', date('Y-m-d H:i:s'));
-            }
             if (count($scoutStep['notes']) < 25) {
-                $scoutStep['notes'][] = $reg . ' — archived (aged out) at ' . format_age_years($years) . ' years. ' . $section . ' archives at ' . $archiveLimit . '.';
+                $scoutStep['notes'][] = $reg . ' — marked aged out at ' . format_age_years($years) . ' years. ' . $section . ' ages out at ' . $archiveLimit . '. Profile login stays open until an administrator marks the scout inactive.';
             }
         } elseif ($years !== null && $stillActive && integrity_outside_band($section, $years)) {
             integrity_note($attentionStep, $reg . ' — active in ' . ($section !== '' ? $section : 'an unset section') . ' at ' . format_age_years($years) . ' years, outside that section age band');
@@ -936,7 +939,7 @@ function run_system_integrity(mysqli $conn, ?mysqli $conn_wdb = null): array
         $prepared[] = [
             'id' => $id,
             'reg' => $reg,
-            'archived' => $archivedNow,
+            'aged_out' => $archivedNow,
             'archive_years' => $years,
             'address' => trim((string) ($scout['sc_Address'] ?? '')),
             'section' => $section,
@@ -995,8 +998,8 @@ function run_system_integrity(mysqli $conn, ?mysqli $conn_wdb = null): array
         }
         if ($changes && integrity_update_id($conn, 'scout', 'sc_Id', $row['id'], $changes)) {
             $scoutStep['updated']++;
-            if (!empty($row['archived']) && function_exists('log_scout_activity')) {
-                log_scout_activity($conn, $row['reg'], 'scout.archive', 'Archived (aged out) by system integrity at ' . format_age_years($row['archive_years']) . ' years');
+            if (!empty($row['aged_out']) && function_exists('log_scout_activity')) {
+                log_scout_activity($conn, $row['reg'], 'scout.aged_out', 'Marked aged out by system integrity at ' . format_age_years($row['archive_years']) . ' years');
             }
         }
     }

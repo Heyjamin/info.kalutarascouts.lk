@@ -228,7 +228,7 @@ if ($stmt) {
         </div>
         <?php endif; ?>
         <div class="ks-filter-actions">
-            <button class="btn btn-primary" type="submit"><?php echo ks_icon('funnel', 'ks-icon', 16); ?> Filter</button>
+            <button class="btn btn-primary" type="submit"><?php echo ks_icon('filter', 'ks-icon', 16); ?> Filter</button>
             <a class="btn btn-secondary" href="Scout.php"><?php echo ks_icon('rotate-ccw', 'ks-icon', 16); ?> Reset</a>
         </div>
     </form>

@@ -77,7 +77,7 @@ $rows = backup_list($conn);
     <div class="ks-page-head">
         <div>
             <h2><?php echo ks_icon('database', 'ks-icon', 20); ?> System backup</h2>
-            <p class="lede">Full SQL dump of this portal’s database for weekly and monthly protection. Restore is done by an administrator in phpMyAdmin or the mysql client. Staff logins and leader records live in the warrant database and are not in this dump.</p>
+            <p class="lede">Full SQL dump of this portal’s database, including tables, views, triggers, and stored procedures. Restore is done by an administrator in phpMyAdmin or the mysql client. Staff logins and leader records live in the warrant database and are not in this dump.</p>
         </div>
     </div>
     <?php render_flash($flash); ?>
