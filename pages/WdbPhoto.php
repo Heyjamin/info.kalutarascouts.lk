@@ -43,9 +43,21 @@ if (!isset($types[$ext])) {
     exit();
 }
 
+$mtime = (int) filemtime($file);
+$size = (int) filesize($file);
+$etag = '"' . dechex($mtime) . '-' . dechex($size) . '"';
 header('Content-Type: ' . $types[$ext]);
 header('X-Content-Type-Options: nosniff');
 header('Cache-Control: private, max-age=86400');
-header('Content-Length: ' . (string) filesize($file));
+header('ETag: ' . $etag);
+header('Last-Modified: ' . gmdate('D, d M Y H:i:s', $mtime) . ' GMT');
+if (
+    (isset($_SERVER['HTTP_IF_NONE_MATCH']) && trim((string) $_SERVER['HTTP_IF_NONE_MATCH']) === $etag)
+    || (isset($_SERVER['HTTP_IF_MODIFIED_SINCE']) && strtotime((string) $_SERVER['HTTP_IF_MODIFIED_SINCE']) >= $mtime)
+) {
+    http_response_code(304);
+    exit();
+}
+header('Content-Length: ' . (string) $size);
 readfile($file);
 exit();

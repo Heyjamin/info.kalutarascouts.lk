@@ -3,7 +3,7 @@
 **Product:** Kalutara Scouts Data Portal (`info.kalutarascouts.lk`)  
 **Audience:** District staff, Badge Secretaries, scout leaders, finance officers, and scouts with a PIN  
 **Companion system:** Warrant / Leaders app (`adm.kalutarascouts.lk`)  
-**Guide version:** 1.9 · **Updated:** 12 December 2026
+**Guide version:** 1.10 · **Updated:** 20 December 2026
 
 This guide explains how to use every module in the portal. For technical requirements see [`SRS.md`](SRS.md); for architecture see [`spec.md`](spec.md). Chart of Accounts with descriptions: [`CHART_OF_ACCOUNTS.md`](CHART_OF_ACCOUNTS.md).
 
@@ -17,16 +17,18 @@ This guide explains how to use every module in the portal. For technical require
 4. [Scout records](#4-scout-records)
 5. [Register and update scouts](#5-register-and-update-scouts)
 6. [Awards and proficiencies](#6-awards-and-proficiencies)
-7. [Badge examiners](#7-badge-examiners)
-8. [Events and attendance](#8-events-and-attendance)
-9. [Progress log](#9-progress-log)
-10. [Scout report](#10-scout-report)
-11. [Staff access](#11-staff-access)
-12. [System integrity](#12-system-integrity)
-13. [Finance module](#13-finance-module)
-14. [Scout self-service (PIN)](#14-scout-self-service-pin)
-15. [Amounts, validation, and errors](#15-amounts-validation-and-errors)
-16. [Common problems](#16-common-problems)
+7. [Award requests](#7-award-requests)
+8. [Badge examiners](#8-badge-examiners)
+9. [Events and attendance](#9-events-and-attendance)
+10. [Progress log](#10-progress-log)
+11. [Scout report](#11-scout-report)
+12. [Staff access](#12-staff-access)
+13. [System integrity](#13-system-integrity)
+14. [System backup](#14-system-backup)
+15. [Finance module](#15-finance-module)
+16. [Scout self-service (PIN)](#16-scout-self-service-pin)
+17. [Amounts, validation, and errors](#17-amounts-validation-and-errors)
+18. [Common problems](#18-common-problems)
 
 ---
 
@@ -45,6 +47,7 @@ Staff accounts are created and reset in the Warrant app, not in this portal.
 1. Open **Scout sign-in** (`/pages/ScoutLogin.php`).
 2. Enter registration number (current or previous) and the PIN issued by district staff.
 3. Scouts only see their own profile tools. They cannot reset a PIN — ask the scout leader to contact ADC Admin.
+4. An **aged-out** scout can still sign in and open their own profile. Inactive, transferred, and left records stay closed until an administrator restores them.
 
 ### Sign in (warranted scout leader — NIC)
 
@@ -59,19 +62,28 @@ Where enabled, a warranted leader may sign in with **NIC + warrant PIN** and is 
 - In Finance Hub pages, use the **top category tabs** (Overview, Cash & Bank, Collect, …). Under Accounting, Cash & Bank, Procurement, Assets, and Shop a **second row of sub-tabs** opens sibling screens. Do not rely on old “Finance hub” shortcut buttons — they were removed as redundant.
 - Destructive actions (void, reverse, dispose, remove access, close drawer, …) use an **in-app Confirm** dialog — not the browser’s native confirm box.
 
+### Cookies and saved data
+
+On the first visit a banner asks you to choose:
+
+- **Accept** — remembers light/dark theme and the collapsed sidebar, keeps pages, badges, and images in this browser, and allows Google Analytics visit counts.
+- **Essential only** — keeps the necessary sign-in cookie. Display settings still work in this browser session, but they are not stored as preference cookies.
+
+The sign-in cookie is always used. Open **Cookie settings** in the footer to change the choice later.
+
 ---
 
 ## 2. Who can do what
 
 | Role / level | Typical access |
 | --- | --- |
-| **Administrator (portal Admin)** | Full youth CRUD, catalogues, examiners, PIN issue, events, Staff access, System integrity, all Finance admin settings |
+| **Administrator (portal Admin)** | Full youth CRUD, catalogues, examiners, PIN issue, events, Staff access, System integrity, System backup, award-request review, all Finance admin settings |
 | **District Official** | Sees district-wide data when access level is District. **Module and facility operations** are ticked on Staff access. Not the same as Admin |
-| **Badge Secretary** | All scouts’ awards and proficiencies — assign, correct, remove. Progress log. Limited other editing |
-| **Scout leader** | Own group (and section where scoped) only: list, report, attendance. Cannot edit awards/proficiencies |
+| **Badge Secretary** | All scouts’ awards and proficiencies — assign, correct, remove. Reviews award requests. Progress log. Limited other editing |
+| **Scout leader** | Own group (and section where scoped) only: list, report, attendance, bulk award request. Cannot assign awards/proficiencies directly |
 | **Finance collector / authoriser / approver / reconciler** | Assigned on **Bank account & officers** and/or Staff access Finance ticks. Dual control on payment vouchers |
 | **Facilities (separate ticks)** | **Suppliers** · **Purchase orders** · **GRN / GIT** · **Stock** (inventory & fixed assets) · **Shop cashier** · **Shop supervisor** — each grantable on its own under Staff access → Facilities |
-| **Scout (PIN)** | Own profile, guardians, photo; view/print own report |
+| **Scout (PIN)** | Own profile, guardians, photo; view/print own report; request a badge; download own badge chits. Aged-out scouts may still sign in |
 
 **Important:** District Officials only get Finance and Facilities if those boxes are ticked on **Staff access**. Admins always keep full rights.
 
@@ -162,6 +174,8 @@ Staff issue or reset a scout PIN. Copy the PIN when shown — it is not shown ag
 
 Administrators maintain awards, pathway **step** order, and **Minimum Service Period**. Inactive awards are ignored on assign.
 
+**Configure pathways** (administrators): open **Configure pathways**, set one pathway for each section, then **Save award pathways**. Step 1 is awarded first. Step 0 leaves an award off the pathway. Minimum Service Period is how many months that award must be held before the next one.
+
 ### Proficiency catalogue
 
 **Path:** `/pages/Proficiencies.php`
@@ -187,7 +201,35 @@ Badge Secretary (and Admin) can correct or remove recorded awards/proficiencies.
 
 ---
 
-## 7. Badge examiners
+## 7. Award requests
+
+Leaders and scouts send a request. The pass is written only after the Badge Secretary (or an administrator) approves it.
+
+### Bulk award request (leaders)
+
+**Path:** `/pages/AwardRequest.php`
+
+1. Choose **Progress award** or **Proficiency badge**, and the section.
+2. Add each scout, completed date, badge, and a registered examiner allowed for that badge.
+3. Submit. Age, pathway, and the 7-day rule (only one award or badge of that type in any 7 days) are checked before the request is saved.
+4. A leader may add only scouts in their own Scout group. An administrator may add any active scout in the chosen section.
+5. Print the request sheet if you need a paper copy. If the Badge Secretary **returns** the request, open **Correct**, fix the lines, and submit again.
+
+### Review award requests (Badge Secretary)
+
+**Path:** `/pages/AwardRequests.php`
+
+1. Open a waiting request.
+2. Compare each stored examiner signature with the signature on the scout’s paper. Leaders and scouts do not see these signatures.
+3. **Approve** to write the passes onto the scout records, or **Return** with a note so the requester can correct it.
+
+### Badge chits
+
+On the scout report, each passed award or proficiency has **Download badge chit**. The A5 chit shows the badge, scout, examiner signature, and Badge Secretary signature. The scout can print it, paste it in the log book, and use it as proof to buy the badge from the Scout Shop. Upload the current Badge Secretary signature on **Staff access**. Upload examiner signatures on **Badge examiners**.
+
+---
+
+## 8. Badge examiners
 
 **Path:** `/pages/BadgeExaminers.php`
 
@@ -201,10 +243,11 @@ Badge Secretary (and Admin) can correct or remove recorded awards/proficiencies.
 - Examiners link **many-to-many** to awards and/or proficiencies.  
 - Removing a linked examiner from an award/badge list is **administrator-only**.  
 - External examiners appear on Assign proficiency for linked badges, not on Assign award.
+- On the examiner details form, upload a **signature image** (JPG, PNG, or WEBP). The Badge Secretary sees it when reviewing an award request, and it is printed on the badge chit.
 
 ---
 
-## 8. Events and attendance
+## 9. Events and attendance
 
 **Path:** `/pages/Events.php`, `/pages/EventAttendance.php`
 
@@ -216,7 +259,7 @@ Scout leaders only mark attendance for their own group/section scouts.
 
 ---
 
-## 9. Progress log
+## 10. Progress log
 
 **Path:** `/pages/ProgressLog.php`
 
@@ -224,7 +267,7 @@ Audit trail of award and proficiency assign / change / remove: who, when, and pr
 
 ---
 
-## 10. Scout report
+## 11. Scout report
 
 **Path:** `/pages/ScoutReport.php`
 
@@ -233,10 +276,11 @@ Staff lookup of a scout’s printable profile: personal data, awards, proficienc
 - Scoped by access level (leaders: own group only).  
 - Use browser **Print / Save as PDF** for paper copies.  
 - Scouts open their own report after PIN sign-in.
+- Each passed award or proficiency has **Download badge chit** (see [Award requests](#7-award-requests)).
 
 ---
 
-## 11. Staff access
+## 12. Staff access
 
 **Path:** `/pages/StaffAccess.php` (Administrator)
 
@@ -264,14 +308,16 @@ Recommended procurement bundle: tick **Suppliers**, **Purchase orders**, and **G
 | Level | Effect |
 | --- | --- |
 | District | District-wide visibility; ops checklist controls what they can change |
-| Badge Secretary | Progress editing across all scouts |
-| Scout leader | Group/section scope; attendance; no award/proficiency edit |
+| Badge Secretary | Progress editing across all scouts; reviews award requests |
+| Scout leader | Group/section scope; attendance; bulk award request; no direct award/proficiency edit |
 
 Administrators are never reduced by this page. Dark mode on this page uses readable contrast for the operations panel.
 
+**Badge Secretary profile:** choose the person and the dates they may sign in as Badge Secretary. Upload a signature (JPG, PNG, or WEBP, up to 2 MB). That signature is printed on badge chits. Saving a new secretary closes the previous appointment.
+
 ---
 
-## 12. System integrity
+## 13. System integrity
 
 **Path:** `/pages/Integrity.php` (Administrator)
 
@@ -287,14 +333,28 @@ Review the notes after each run.
 
 ---
 
-## 13. Finance module
+## 14. System backup
+
+**Path:** `/pages/SystemBackup.php` (Administrator)
+
+Creates a full SQL dump of this portal’s database (`kalutar1_info`), including tables, views, triggers, and stored procedures. Staff logins and leader records live in the warrant database and are **not** in this dump.
+
+1. **Create backup now**, or create this week’s / this month’s backup. A weekly or monthly backup replaces the file already stored for that period.
+2. To **Download**, enter your current staff password.
+3. **Delete** a file you no longer need. Manual backups stay until you delete them. The newest 8 weekly and 12 monthly files are kept.
+4. Restore is done by an administrator in phpMyAdmin or the mysql client.
+5. Optional cron: set `BACKUP_CRON_TOKEN` in `.env`, then schedule `php cron/backup.php weekly TOKEN` and `php cron/backup.php monthly TOKEN`.
+
+---
+
+## 15. Finance module
 
 **Hub:** `/pages/Finance.php`  
 Finance is under Administration — not on the common dashboard.
 
 Currency is **LKR**. Amounts are shown right-aligned with two decimals (e.g. `LKR 1,250.00`). Money fields accept **numbers only** (optional decimals, max two places).
 
-### 13.1 Roles in Finance
+### 15.1 Roles in Finance
 
 | Capability | Typical duties |
 | --- | --- |
@@ -312,7 +372,7 @@ Set bank account and officer flags on **Bank account & officers** (syncs with St
 
 If you can open a facility page but cannot Create / Post, a blue **View only** banner names the Staff Access tick to request.
 
-### 13.2 Recommended money flow
+### 15.2 Recommended money flow
 
 ```text
 Collect (invoice / Other deposits) → Cash on hand
@@ -334,7 +394,7 @@ Payment request → choose Deduct from: Cash on hand (default) or Bank
 Monthly bank reconciliation (preparer ≠ reviewer)
 ```
 
-### 13.3 Finance hub
+### 15.3 Finance hub
 
 Shows cash on hand, bank, Due to NHQ, Due to creditors (staff advances), undeposited-cash warning, recent invoices, and pending payments. The category bar covers:
 
@@ -350,7 +410,7 @@ Shows cash on hand, bank, Due to NHQ, Due to creditors (staff advances), undepos
 
 Overview module cards link to Accounting, **Fixed assets**, **Inventory**, and (when granted) Procurement / Scout Shop / Cheques / Bank import. Procurement and Shop tiles are hidden when you lack those facilities. Sidebar **Finance Hub** stays highlighted on Shop pages too.
 
-### 13.4 Census fees
+### 15.4 Census fees
 
 **Path:** `/pages/CensusFees.php` (Admin)
 
@@ -358,13 +418,13 @@ Overview module cards link to Accounting, **Fixed assets**, **Inventory**, and (
 - Save **scout** and **leader** fees per year (LKR).  
 - History of fee changes is kept.
 
-### 13.5 Census unpaid
+### 15.5 Census unpaid
 
 **Path:** `/pages/CensusUnpaid.php`
 
 List unpaid scouts/leaders for a year; filter by group/section; export CSV where offered. Use this before bulk or individual collection.
 
-### 13.6 New invoice / receipt
+### 15.6 New invoice / receipt
 
 **Path:** `/pages/InvoiceCreate.php` (Collector)
 
@@ -375,7 +435,7 @@ List unpaid scouts/leaders for a year; filter by group/section; export CSV where
 5. Issue invoice — cash on hand updates; census lines also increase **Due to NHQ**.  
 6. Open **Invoice view / print** for the branded receipt.
 
-### 13.7 Bulk census collect
+### 15.7 Bulk census collect
 
 **Path:** `/pages/CensusBulkCollect.php`
 
@@ -384,7 +444,7 @@ List unpaid scouts/leaders for a year; filter by group/section; export CSV where
 3. Confirm year and paid date.  
 4. Portal issues a bulk invoice for valid unpaid rows and shows a row report for skips.
 
-### 13.8 Cash & Bank
+### 15.8 Cash & Bank
 
 **Path:** `/pages/FinanceCashBank.php`
 
@@ -395,7 +455,7 @@ Bank and cash on hand are separate:
 - **Bank charge** — deducts the district bank only (fees, service charges).  
 - **Bank interest** — credits the district bank only.
 
-### 13.9 Staff credit notes (personal cash advances)
+### 15.9 Staff credit notes (personal cash advances)
 
 **Paths:** `/pages/FinanceCreditNotes.php`, `/pages/CreditNoteView.php`, `/pages/CreditNotePrint.php`
 
@@ -409,7 +469,7 @@ When cash on hand is short, a district official may advance **personal cash** in
 
 Print the credit note for creditor acknowledgment. Amounts on view/print must match the issued note. Only fully open (unsettled) credit notes can be voided (reverses both ledger posts).
 
-### 13.10 Payment vouchers (cash or bank)
+### 15.10 Payment vouchers (cash or bank)
 
 **Path:** `/pages/FinanceWithdrawals.php`
 
@@ -424,13 +484,13 @@ When paying from **bank**, choose **Pay method**: cash transfer, bank transfer, 
 
 NHQ remittance expects census collection for that year to be **finished**. For NHQ purpose, payee name/address can pre-fill from Finance settings. Settle staff credit prefills the creditor from the credit note. Supplier AP payments use the same voucher flow with the supplier as payee.
 
-### 13.11 Payment vouchers
+### 15.11 Payment vouchers
 
 **Paths:** `/pages/PaymentVoucherView.php`, `/pages/PaymentVoucherPrint.php`
 
 View and print branded vouchers (number, amount in figures and words, purpose, payee name/NIC/address/contact/email/bank, aligned officer signature boxes with signing space, and **Received by payee** acknowledgment). No separate Census Officer signature — census vouchers already follow the census officer workflow.
 
-### 13.12 Bank reconciliation
+### 15.12 Bank reconciliation
 
 **Path:** `/pages/FinanceBankRecon.php`
 
@@ -439,7 +499,7 @@ View and print branded vouchers (number, amount in figures and words, purpose, p
 3. Submit for review.  
 4. A **different** person marks reviewed.
 
-### 13.13 Reports
+### 15.13 Reports
 
 | Report | Path | Use |
 | --- | --- | --- |
@@ -454,7 +514,7 @@ View and print branded vouchers (number, amount in figures and words, purpose, p
 
 Print layouts use district letterhead. Status footer: *Internal Use Only · Generated for district finance oversight*.
 
-### 13.14 Bank account & officers
+### 15.14 Bank account & officers
 
 **Path:** `/pages/FinanceBankAccount.php`
 
@@ -462,7 +522,7 @@ Print layouts use district letterhead. Status footer: *Internal Use Only · Gene
 - **Portal Admin** assigns collector, authoriser, DC approver, reconciler to district officials with system accounts.  
 - Tick at least one responsibility when saving an officer. Save/Remove updates **Staff Access** finance role ticks as well as the capability table (facility ticks are kept on save; Remove clears finance access in both stores).
 
-### 13.15 Finance settings
+### 15.15 Finance settings
 
 **Path:** `/pages/FinanceSettings.php` (Admin)
 
@@ -471,13 +531,13 @@ Print layouts use district letterhead. Status footer: *Internal Use Only · Gene
 - NHQ payee name/details, retention note  
 - **Open / seed financial year** with opening cash, bank, and Due to NHQ (LKR). FY label defaults to the current year. Saved openings reload on the form after save.
 
-### 13.16 Census collection status
+### 15.16 Census collection status
 
 **Path:** `/pages/CensusCollection.php` (Admin)
 
 Mark a census year **finished** (allows NHQ remittance) or **reopen** with a mandatory reason.
 
-### 13.17 Chart of Accounts, journals & cutover
+### 15.17 Chart of Accounts, journals & cutover
 
 **Paths:** `/pages/FinanceCoa.php` · `FinanceJournal.php` · `FinanceTrialBalance.php`  
 **Nav:** Accounting sub-tabs (Chart of Accounts · Journals · Trial balance).  
@@ -498,7 +558,7 @@ Also on this page:
 - Preview SQL: `sql/finance_coa_cutover_preview.sql`. Apply scripts: `sql/finance_coa_cutover_apply.sql` (ROLLBACK by default).  
 - Historical `finance_ledger_entry` rows are never truncated. Cash Book / Bank reports still read the day book until you decide otherwise.
 
-### 13.18 Cheques
+### 15.18 Cheques
 
 **Path:** `/pages/FinanceCheques.php`
 
@@ -506,27 +566,27 @@ Also on this page:
 2. Issue from **payment vouchers** (bank + pay method cheque) or **Scout Shop POS** (cheque tender).  
 3. Later **clear**, **void**, or **stop** with a reason. Cleared cheques support bank recon / import matching.
 
-### 13.19 Bank file import
+### 15.19 Bank file import
 
 **Path:** `/pages/FinanceBankImport.php`
 
 Upload CSV, OFX, QIF, or simple MT940-style text. Map date / amount / description / balance. Lines are de-duplicated; the portal suggests matches to ledger bank entries and issued cheques. Unmatched lines stay as statement-only — **ledger history is never deleted**. Use with monthly bank reconciliation.
 
-### 13.20 Inventory (consumables)
+### 15.20 Inventory (consumables)
 
 **Path:** `/pages/FinanceInventory.php`  
 **Access:** Staff Access → **Stock** (or Admin). Collect alone does not grant stock edits.
 
 Maintain SKU, name, unit, qty on hand, reorder, **unit cost** (staff-only), **sell price**, promo %, barcode(s), and shop flag. Post stock in / out / adjust. Barcode scanners (keyboard wedge) work on this page, GRN, and POS — see §13.26.
 
-### 13.21 Fixed assets, depreciation & revaluation
+### 15.21 Fixed assets, depreciation & revaluation
 
 **Paths:** `/pages/FinanceAssets.php` · `FinanceAssetView.php` · `FinanceAssetDepreciation.php` · `FinanceAssetRevaluation.php`  
 **Access:** **Stock** facility (or Admin). Assets sub-tabs: Register · Depreciation · Revaluation.
 
 Register property & equipment (cost, residual, useful life, straight-line or reducing balance). Run **depreciation** for a period (Dr 5300 / Cr 1590). For assets on the **revaluation model**, post fair-value changes with mandatory remarks (surplus to 3200). Dispose with journal and audit (in-app confirm).
 
-### 13.22 Procurement (suppliers → PO → GIT → GRN → invoice)
+### 15.22 Procurement (suppliers → PO → GIT → GRN → invoice)
 
 **Entry:** Finance Hub → **Procurement** opens **Suppliers** (`FinanceSuppliers.php`). Use the Procurement sub-tabs for the rest.
 
@@ -543,7 +603,7 @@ Locked flow:
 
 On **PO view**, a progress strip shows **Draft → Issued → GIT → GRN → Invoiced**. The current step links to the next screen (Issue, Mark GIT, Receive GRN, or Supplier invoice).
 
-### 13.23 Three-way match & EDI import
+### 15.23 Three-way match & EDI import
 
 **Paths:** `/pages/FinanceThreeWayMatch.php` · `FinanceEdiImport.php`
 
@@ -551,7 +611,7 @@ On **PO view**, a progress strip shows **Draft → Issued → GIT → GRN → In
 - Statuses: matched · qty_mismatch · price_mismatch · partial · unmatched.  
 - **EDI/CSV:** upload supplier invoice files with column map; staging only — never auto-posts without match or override.
 
-### 13.24 Scout Shop (catalog, orders, bills)
+### 15.24 Scout Shop (catalog, orders, bills)
 
 **Paths:** `/pages/ScoutShop.php` · `ShopOrders.php` · `ShopBillView.php` · `ShopBillPrint.php` · `ShopAccounts.php`
 
@@ -563,7 +623,7 @@ On **PO view**, a progress strip shows **Draft → Issued → GIT → GRN → In
 
 Shared **Shop submenu** on catalog and related pages: Cashiers · POS · Orders · Deliveries · Accounts · Drawer · Reports · Audit. On report pages a second row lists Daily sales · P&amp;L · Stock · Report logs · Audit. Large chevron “hub cards” were removed — use these tabs.
 
-### 13.25 Cashiers, POS sell & cash drawer
+### 15.25 Cashiers, POS sell & cash drawer
 
 **Paths:** `/pages/ShopCashiers.php` · `ShopCashier.php` · `ShopPosSession.php`
 
@@ -574,9 +634,9 @@ Shared **Shop submenu** on catalog and related pages: Cashiers · POS · Orders 
 5. **Sell:** scan/search SKU, cart, line/bill discounts (large discounts need supervisor), tender **cash**, **shop bank**, or **cheque**.  
 6. **POS logout** pauses selling; **day end** counts cash (expected = opening + cash sales + top-ups − drops − pay-outs), records over/short, then **check out**.
 
-Blocked if not registered, not checked in, not POS-logged-in, or no open drawer session.
+The POS screen is a till layout: scan or pick items, build the cart, take cash, bank transfer, or cheque, then print the receipt. If the POS is locked, **Unlock POS** with the cashier PIN. Blocked if not registered, not checked in, not POS-logged-in, or no open drawer session.
 
-### 13.26 Barcode scanning
+### 15.26 Barcode scanning
 
 **Script:** `/js/shop-barcode.js` · setting `shop_barcode_mode` (`wedge` default · `webserial` · `camera`)
 
@@ -584,13 +644,13 @@ Blocked if not registered, not checked in, not POS-logged-in, or no open drawer 
 - Optional Web Serial / camera+jsQR stubs for supported devices.  
 - Used on **POS**, **GRN**, and **Inventory**. Unknown scans can be audited for cleanup.
 
-### 13.27 Deliveries / courier
+### 15.27 Deliveries / courier
 
 **Path:** `/pages/ShopDeliveries.php`
 
 Orders with fulfilment **delivery** create a delivery record (address, phone, fee, courier). Assign courier; mark dispatched / delivered / failed / returned. Still **no online pay** — COD at delivery or pay at shop before dispatch. Sale/COGS post on payment confirmation at dispatch or pickup (default).
 
-### 13.28 Shop reports & audit
+### 15.28 Shop reports & audit
 
 **Paths:** `ShopReports.php` · `ShopReportDaily.php` · `ShopReportPl.php` · `ShopReportStock.php` · `ShopAudit.php` · `ShopReportLogs.php`
 
@@ -606,7 +666,7 @@ Open **Shop → Reports** in the Finance Hub tabs, then pick a report from the S
 
 Generating a report writes `finance_report_log` (module `shop`).
 
-### 13.29 Financial integrity (ERP)
+### 15.29 Financial integrity (ERP)
 
 **Path:** `/pages/FinanceIntegrity.php` (Admin)
 
@@ -614,7 +674,7 @@ Ops ledger scan/repair remains available. For COA / cheques / procurement / shop
 
 ---
 
-## 14. Scout self-service (PIN)
+## 16. Scout self-service (PIN)
 
 After scout sign-in:
 
@@ -624,13 +684,14 @@ After scout sign-in:
 | Update my details | Preferred name, phone, email, address, school, grade, emergency contact |
 | Guardians | Add/edit/remove (at least one must remain if already present) |
 | Profile picture | Upload when photo consent is ticked |
-| Scout report | View/print own report |
+| Scout report | View/print own report; download own badge chits |
+| Request a badge | Ask for one progress award or proficiency badge. The Badge Secretary approves it before it is added. A returned request can be corrected |
 
-Read-only for scouts: register number, DOB, gender, section, group, membership status, staff notes. **No PIN reset.**
+Read-only for scouts: register number, DOB, gender, section, group, membership status, staff notes. **No PIN reset.** Aged-out scouts may still sign in.
 
 ---
 
-## 15. Amounts, validation, and errors
+## 17. Amounts, validation, and errors
 
 Across Finance forms:
 
@@ -645,7 +706,7 @@ Across Finance forms:
 
 ---
 
-## 16. Common problems
+## 18. Common problems
 
 | Problem | What to try |
 | --- | --- |
@@ -669,6 +730,10 @@ Across Finance forms:
 | Trial balance ≠ ops balances | Run openings preview on Chart of Accounts; keep dual-write on until reconciled |
 | Scout not found for a leader | Out of group/section scope |
 | Cannot assign award | Pathway order / Minimum Service Period, or missing examiner |
+| Award request refused | Check group/section, examiner eligibility, pathway, and the 7-day rule; a waiting request for the same badge must be reviewed first |
+| Badge chit has no signature | Upload the examiner signature on Badge examiners and the Badge Secretary signature on Staff access |
+| Cookie banner keeps returning | Allow cookies for this site, then choose Accept or Essential only again |
+| Backup download refused | Enter the current staff password on System backup |
 | PIN forgotten | Scout leader asks ADC Admin to issue a new PIN |
 | Staff password forgotten | Reset in Warrant DB app (`adm.kalutarascouts.lk`) |
 | Print looks unstyled | Use the page Print / PDF control; allow background graphics in the browser print dialog |
@@ -687,12 +752,17 @@ Across Finance forms:
 | Bulk register scouts | `/pages/BulkRegisterScouts.php` |
 | Awards / Proficiencies | `/pages/Awards.php` · `/pages/Proficiencies.php` |
 | Assign award / badge | `/pages/AssignAward.php` |
+| Bulk award request | `/pages/AwardRequest.php` |
+| Award requests (review) | `/pages/AwardRequests.php` |
+| Request a badge (scout) | `/pages/ScoutAwardRequest.php` |
+| Badge chit | `/pages/BadgeChit.php` |
 | Badge examiners | `/pages/BadgeExaminers.php` |
 | Events | `/pages/Events.php` |
 | Progress log | `/pages/ProgressLog.php` |
 | Scout report | `/pages/ScoutReport.php` |
 | Staff access | `/pages/StaffAccess.php` |
 | System integrity | `/pages/Integrity.php` |
+| System backup | `/pages/SystemBackup.php` |
 | Finance hub | `/pages/Finance.php` |
 | Census unpaid / fees / collection | `/pages/CensusUnpaid.php` · `CensusFees.php` · `CensusCollection.php` |
 | Invoice / bulk | `/pages/InvoiceCreate.php` · `CensusBulkCollect.php` |
@@ -725,6 +795,7 @@ Across Finance forms:
 
 | Version | Date | Changes |
 | --- | --- | --- |
+| 1.10 | 20 December 2026 | Cookie banner and Cookie settings; award requests and Badge Secretary review; badge chits and signatures; Configure pathways; System backup; aged-out scout PIN sign-in; POS till layout; Google tag after Accept |
 | 1.9 | 12 December 2026 | Procurement lands on **Suppliers** + sub-nav; PO **Draft→Issued→GIT→GRN→Invoiced** stepper; Accounting / Cash & Bank / Assets sub-navs; Stock & Shop catalog no longer implied by Collect; Bank officers sync Staff Access; View-only capability banners; in-app Confirm dialogs; submit lock / CSRF copy; Tom Select fixed dropdowns; hub tiles gated; Admin TX money helpers |
 | 1.8 | 12 December 2026 | Cutover flags explained (dual write vs system of record); Staff access **Facilities** split (suppliers / PO / GRN / stock / shop); desktop **sidebar collapse**; Finance Hub top tabs only (redundant Finance hub shortcuts removed); Shop report sub-tabs replace hub cards; dark-mode contrast for Staff access and bank officers |
 | 1.7 | 12 December 2026 | GAAP COA / journals / cutover; cheques; bank import; inventory & fixed assets (depreciation/revaluation); procurement + 3-way match/EDI; Scout Shop (cashiers, POS, drawer, delivery, reports/audit); barcode wedge; links [`CHART_OF_ACCOUNTS.md`](CHART_OF_ACCOUNTS.md) |

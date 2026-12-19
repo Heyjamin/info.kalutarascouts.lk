@@ -760,6 +760,9 @@ function ensure_portal_schema(mysqli $conn)
 function portal_shell_start(string $title, string $base = '../', array $extraCss = [])
 {
     echo '<!DOCTYPE html><html lang="en"><head>';
+    if (function_exists('portal_analytics_tags')) {
+        portal_analytics_tags();
+    }
     echo '<meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">';
     echo '<title>' . h($title) . '</title>';
     echo '<link rel="icon" type="image/x-icon" href="/img/favicon/favicon.ico">';

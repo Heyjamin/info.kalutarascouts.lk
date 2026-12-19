@@ -4,8 +4,8 @@
 **Host:** `info.kalutarascouts.lk`  
 **Organization:** Kalutara District Scout Association  
 **Document status:** Spec-ready (implementation current)  
-**Version:** 1.15  
-**Date:** 12 December 2026  
+**Version:** 1.16  
+**Date:** 20 December 2026  
 
 This document describes what the Scout Data Portal must do. The companion build contract is `docs/spec.md`. Day-to-day operator instructions are in `docs/USER_GUIDE.md`. Schema updates for youth data are applied manually with `sql/kalutar1_info.sql`. The Warrant DB shape used for read-only binds is documented in `sql/Leaders_schema.sql` (reference copy of `kalutar1_wdb`). The live Scout Leaders / Warrant application on `adm.kalutarascouts.lk` (`kalutar1_wdb`, files in `public_html/adm.kalutarascouts.lk`) is a **read-only bind** for this product. The only exception is the warrant photo write-back in FR-47, which needs an owner decision (see §5.11).
 
@@ -48,6 +48,9 @@ Leader warrants, adult training, Scout Group master data, and district staff acc
 - District **Finance** (FR-73–FR-79): census fees/collection/NHQ; invoices (incl. Other deposits); cash & bank (deposit, draw, charge, interest); staff credit notes; dual-control payment vouchers with `pay_from` cash (default) or bank; bank recon; FY reports. Schema via `ensure_finance_schema()`.
 - District **ERP finance extensions** (FR-80–FR-86): GAAP COA / journals / trial balance with dual-write cutover; cheques; bank file import; inventory & fixed assets; procurement (suppliers → PO → GIT → GRN → supplier invoice / 3-way match / EDI); Scout Shop (catalog, cashiers, POS, drawer, deliveries, reports). Facility grants per FR-57a.
 - Appearance: Kalutara District purple/gold branding (`Fraunces` / `DM Sans`); light/dark theme; collapsible desktop sidebar; Finance Hub category + module sub-tabs.
+- Award requests, badge chits, examiner and Badge Secretary signatures, and administrator system backups (FR-87–FR-92).
+- Cookie acceptance, compressed scene images, browser cache of static files, and the Google tag `GTM-K8P8FZ88` (FR-93–FR-95).
+- Aged-out scouts may still sign in with a PIN and open their own profile (FR-8a).
 - Youth SQL schema updates run manually against `kalutar1_info` only (`sql/kalutar1_info.sql`). Census/finance tables are created by the application. The application does not create or alter `kalutar1_wdb` schema. The single data write to `kalutar1_wdb` is the photo write-back in FR-47 (exception).
 
 ### Not in this version
@@ -66,12 +69,12 @@ Leader warrants, adult training, Scout Group master data, and district staff acc
 
 | Actor | Signs in | What they do |
 | --- | --- | --- |
-| Administrator | Yes (WDB account) | Full youth CRUD, catalogues, badge examiners (and removing an examiner’s badge or award), PIN issue/reset, events, import, audit log, settings, Staff access. Always district level. |
+| Administrator | Yes (WDB account) | Full youth CRUD, catalogues, badge examiners (and removing an examiner’s badge or award), PIN issue/reset, events, import, audit log, settings, Staff access, award-request review, System backup. Always district level. |
 | District official | Yes (WDB account) | Sees all scouts and the full dashboard. What they can change follows their WDB role (operator: register and correct scouts, register badge examiners, assign awards/proficiencies, events; viewer: read only). |
-| Badge Secretary | Yes (WDB account) | Sees every scout’s progress, proficiency, and award details and may record, correct, and remove them. No other editing. |
-| Scout leader | Yes (WDB account) | Sees full details of the scouts of their own scout group and section only; a dashboard for their own group; marks event attendance for those scouts. Cannot edit awards or proficiencies. |
+| Badge Secretary | Yes (WDB account) | Sees every scout’s progress, proficiency, and award details and may record, correct, and remove them. Reviews award requests, stores a signature for badge chits. No other editing. |
+| Scout leader | Yes (WDB account) | Sees full details of the scouts of their own scout group and section only; a dashboard for their own group; marks event attendance for those scouts. Submits bulk award requests. Cannot edit awards or proficiencies. |
 | Operator / Viewer | Yes (WDB account) | The WDB role sets write ability for district-level staff (see FR-7). Scope of data follows the access level above. |
-| Scout (youth) | Yes (reg. no + PIN) | View and print **own** profile/report, and update own personal details, guardian details, and profile picture. Cannot reset or change the PIN. No staff menus. |
+| Scout (youth) | Yes (reg. no + PIN) | View and print **own** profile/report, request a badge, download own badge chits, and update own personal details, guardian details, and profile picture. Aged-out scouts may still sign in. Cannot reset or change the PIN. No staff menus. |
 | Public visitor | No | Sees branded landing / entry only. Cannot browse the youth roster without a PIN or staff account. |
 
 ## 4. Source data the portal must keep
@@ -141,8 +144,9 @@ The WDB role sets whether district-level staff can write. What a person can see,
 ### 5.2 Scout (youth) access
 
 - **FR-8.** A scout signs in with registration number (`sc_RegNo` or, when set, `OLD_Reg_No`) and an access PIN issued by staff. The session always uses the current `sc_RegNo`. The UI does not advertise PIN length. A scout who has no PIN or has forgotten it is told to ask their scout leader to contact ADC Admin; a scout cannot reset a PIN.
+- **FR-8a.** An aged-out scout may still sign in with the PIN and open their own profile, report, details, badge request, and badge chits. Inactive, transferred, and left records stay closed until an administrator restores them.
 - **FR-9.** The PIN is stored hashed (or encrypted with a documented scheme). Plain PIN is shown to staff **once** at issue/reset time.
-- **FR-10.** After scout sign-in, the session may open only that scout’s profile/report (and own attendance). Staff routes are blocked.
+- **FR-10.** After scout sign-in, the session may open only that scout’s profile/report, own attendance, own badge request, and own badge chits. Staff routes are blocked.
 - **FR-11.** Failed PIN attempts are rate-limited by IP and registration number.
 - **FR-12.** Scout sign-out clears scout session keys.
 - **FR-12a.** A signed-in scout can open **Update my details** and change their preferred name, telephone, email, address, school, grade, and emergency contact. Name, date of birth, gender, section, Scout group, registration number, membership status, and staff notes are shown or kept read-only; corrections go through the scout leader.
@@ -172,7 +176,7 @@ The WDB role sets whether district-level staff can write. What a person can see,
 - **FR-22b.** The Badge examiners card does not show a “sourced from” note.
 - **FR-23.** The Badge Secretary, or an operator or administrator at district level, assigns an award or proficiency to a scout with completion date and a **registered badge examiner**. Scouts and scout leaders can never assign or edit them; awards and proficiencies reach a scout only through an examiner linked to that badge (FR-25c). Age-at-completion is computed from date of birth as `Y Years M Months D Days` (correct spelling of Months). Catalogue min/max ages are enforced on the **completion (passed) date**, not the join date; under/over age uses the short form in FR-13a. Examiner id/name/position/warrant are stored on the earned row when schema columns exist.
 - **FR-24.** Scout report shows awards and proficiencies in date order in tables only (badge image, name, passed date, age, examiner). No award/proficiency summary cards. The scout passport bust photo (when stored) appears in the identity header on screen and in print/PDF.
-- **FR-23a.** Each award in a section has a pathway step (`sort_order`). Step 0 means the award is off the pathway and has no sequence check. Administrators set the step and the Minimum Service Period (months) on the award catalogue.
+- **FR-23a.** Each award in a section has a pathway step (`sort_order`). Step 0 means the award is off the pathway and has no sequence check. Administrators set the step and the Minimum Service Period (months) on the award catalogue, including the **Configure pathways** form that saves one pathway per section.
 - **FR-23b.** For a scout on the pathway, the next pathway award may be assigned only when every earlier active step in that section is already held, in order. Steps cannot be skipped.
 - **FR-23c.** Each earlier award’s Minimum Service Period must have passed before the next step is assigned. The check uses the scout’s completion dates.
 - **FR-23d.** An inactive award is ignored by pathway checks. Its step number is kept. Reactivating an award is refused when its step is already used by another active award in the same section.
@@ -264,8 +268,8 @@ The Warrant site is at `public_html/adm.kalutarascouts.lk`, a sibling of this po
 - **FR-57b.** **Bank account & officers** grants Collect / Authorise / DC / Reconcile by updating both `portal_district_ops` finance role keys and `finance_staff_capability`. Clearing an officer clears both stores. Staff Access remains the editor for facility ticks.
 - **FR-58.** A scout leader sees only scouts in their own Scout group and section. A scout belongs to the group by `wdb_group_id`, or by group name when the id is blank. The section matches by section code (Junior Scout and Senior Scout both match the Scout section). A leader record with no group sees no scouts.
 - **FR-59.** The scope in FR-58 applies to the scout list and its group filter, the scout report, event attendance (picker, list, and every save), the dashboard, and the header notifications. A scout outside the scope is answered as “not found”.
-- **FR-60.** A scout leader is read-only except for event attendance (FR-27a). A leader cannot register, edit, archive, or issue a PIN to a scout, cannot assign or edit awards or proficiencies, and cannot open the catalogues, examiners, or integrity pages.
-- **FR-61.** The Badge Secretary sees all scouts and their progress, proficiency, and award details, and can assign, correct, and remove awards and proficiencies (FR-23, FR-25k). The Badge Secretary has no other write access.
+- **FR-60.** A scout leader is read-only except for event attendance (FR-27a) and bulk award requests (FR-87). A leader cannot register, edit, archive, or issue a PIN to a scout, cannot assign or edit awards or proficiencies directly, and cannot open the catalogues, examiners, or integrity pages.
+- **FR-61.** The Badge Secretary sees all scouts and their progress, proficiency, and award details, and can assign, correct, and remove awards and proficiencies (FR-23, FR-25k). The Badge Secretary also reviews award requests (FR-89). The Badge Secretary has no other write access.
 - **FR-62.** District-level staff see all data, including the full dashboard. Their write access follows the WDB role (FR-7).
 - **FR-63a.** The Staff access page (administrators only) lists each role with its access in point form, then the per-account table and override form. It has no explanatory paragraph.
 - **FR-63.** Staff at level `none` can sign in but see a message that the account is not linked to a leader or district post, and no scout data.
@@ -310,6 +314,21 @@ The Warrant site is at `public_html/adm.kalutarascouts.lk`, a sibling of this po
 
 - **FR-72.** Every award or proficiency assigned, changed, or removed is written to the activity log with the scout, the badge, the passed date and examiner (and the previous values on a change), the person who did it, and the access level they acted under. The **Progress log** page (Badge Secretary and district level) lists the latest 300 entries and filters by award, proficiency, and registration number.
 
+### 5.17 Award requests, badge chits, and backups
+
+- **FR-87.** A scout leader or administrator can submit a bulk award or proficiency request for scouts in an allowed section (`pages/AwardRequest.php`). Each line names the scout, passed date, badge, and a registered examiner. A returned request can be corrected and sent again.
+- **FR-88.** A signed-in scout can request one award or proficiency for themselves (`pages/ScoutAwardRequest.php`). The request waits for Badge Secretary review and does not write the pass until it is approved.
+- **FR-89.** The Badge Secretary or an administrator reviews the queue (`pages/AwardRequests.php`, `pages/AwardRequestReview.php`), checks examiner signatures, then approves (writes the passes) or returns the request with a note. The request sheet can be printed (`pages/AwardRequestPrint.php`).
+- **FR-90.** Each passed award or proficiency on the scout report has **Download badge chit** (`pages/BadgeChit.php`). The A5 chit shows the badge, scout, examiner signature, and Badge Secretary signature, and is meant to be pasted in the log book or used as proof to buy the badge from the Scout Shop. A scout may open only their own chits.
+- **FR-91.** An administrator stores the current Badge Secretary signature on Staff access. Examiners may store a signature used on requests and chits. Signature files are not public.
+- **FR-92.** An administrator can create, download, and delete SQL backups of `kalutar1_info` on **System backup** (`pages/SystemBackup.php`). Download needs the administrator’s current password. Weekly and monthly jobs keep the newest 8 weekly and 12 monthly files. `cron/backup.php` runs only from the command line when `BACKUP_CRON_TOKEN` matches. The dump does not include `kalutar1_wdb`.
+
+### 5.18 Cookies, cache, and the Google tag
+
+- **FR-93.** Every page that uses the portal footer shows a cookie banner until the visitor chooses **Accept** or **Essential only**. The sign-in cookie `KDSASESSID` is always used. Accept stores `ks_consent=all` and may store theme and sidebar cookies. Essential only stores `ks_consent=essential`. **Cookie settings** in the footer reopens the choice.
+- **FR-94.** The scene background is served as WebP or JPEG through `serve_background.php` (about 345 KB / 454 KB instead of the 3 MB PNG). Static CSS, JS, and images send cache headers. After Accept, `sw.js` keeps those static files in the browser. Photos of people stay on private cache headers and are not stored in the service-worker cache.
+- **FR-95.** The Google tag for container `GTM-K8P8FZ88` is printed once, immediately after `<head>`, on every portal page (`includes/analytics.php`). Analytics storage stays denied until Accept. The container id comes from `GA_MEASUREMENT_ID` in `.env`.
+
 ## 6. Non-functional requirements
 
 - **NFR-1.** PHP 8.3+ with mysqli (or PDO), `utf8mb4`, prepared statements for all SQL with user input.
@@ -321,6 +340,8 @@ The Warrant site is at `public_html/adm.kalutarascouts.lk`, a sibling of this po
 - **NFR-7.** Badge and proficiency images are served from configured public paths; Warrant images are served per FR-49; missing images fail gracefully.
 - **NFR-7a.** Displayed names and addresses are uppercase on every screen (FR-15a). Stored values are not rewritten by display alone.
 - **NFR-8.** Optional Cloudflare Turnstile (or equivalent) may protect the scout PIN form, consistent with WDB public forms.
+- **NFR-9.** Repeat visits reuse cached static files after cookie Accept, so later page loads use less server bandwidth and less visitor data.
+- **NFR-10.** Content-Security-Policy allows the Google tag hosts used by `GTM-K8P8FZ88`, beside the existing Turnstile, jQuery, font, and CDN hosts.
 
 ## 7. Data requirements (summary)
 
@@ -338,6 +359,8 @@ The Warrant site is at `public_html/adm.kalutarascouts.lk`, a sibling of this po
 | `kalutar1_info.portal_staff_access` | Per-staff access-level override (`wdb_user_id`, `access_level`, optional `wdb_group_id` and `section_name`, note); created by the portal on first use (FR-57) |
 | `kalutar1_info.badge_examiner` / `badge_examiner_award` / `badge_examiner_proficiency` | Local examiner registry (`examiner_type` internal or external, `nic` for external); many-to-many links to awards (internal only) and proficiency badges |
 | `kalutar1_info.sc_award.sort_order` / `min_service_months` / `is_active` | Award pathway step (0 = off pathway), Minimum Service Period, active flag |
+| `kalutar1_info.award_request` / `award_request_line` | Award and proficiency requests (`AR-YYYY-…`); created on first use (FR-87–FR-89) |
+| `kalutar1_info.system_backup` | Backup register (kind, period, size, SHA-256); files in `storage/backups` (FR-92) |
 | `kalutar1_info` parent id columns | `section_id`, `wdb_group_id`, `award_id`, `proficiency_id` beside existing names (no foreign keys) |
 | `kalutar1_info.scout_import_batch` | Bulk register runs (counts, section, `result_json` row results) |
 | `kalutar1_info.info_settings` | Portal settings (census year, FY, bank/NHQ display, PIN policy) |
@@ -357,6 +380,8 @@ Obsolete local tables (`users`, `sc_master`, `sc_grouplist`, leader qualificatio
 | Browser UI | In/out | Staff and scout PIN interfaces |
 | Warrant site link | Out | Leaders / groups / staff account management (`https://adm.kalutarascouts.lk`) |
 | Email (optional later) | Out | PIN notify / import reports — not required for v1 core |
+| Google Tag Manager `GTM-K8P8FZ88` | Out | Visit counts after cookie Accept (FR-95) |
+| Browser cookies / cache | In/out | Consent, theme, sidebar, and static-file cache (FR-93–FR-94) |
 
 ## 9. Assumptions and dependencies
 
@@ -398,6 +423,11 @@ Obsolete local tables (`users`, `sc_master`, `sc_grouplist`, leader qualificatio
 23. A warranted leader signs in with NIC and PIN and reaches only their own group’s dashboard and scout records; a leader with an expired warrant, a wrong PIN, or too many failed attempts is refused (FR-67–FR-71).
 24. After the Badge Secretary assigns, changes, or removes an award or proficiency, the Progress log shows who did it, when, and the previous values (FR-72).
 25. Finance: invoice raises cash (and Due to NHQ for census); Other deposits / donations raise cash only; deposit/draw/charge/interest update bank correctly; credit notes raise cash and Due to creditors; payment vouchers deduct cash by default or bank when selected; dual control blocks requester/authoriser/DC overlap; NHQ remittance requires finished collection (FR-73–FR-79).
+26. A leader submits an award request; the Badge Secretary approves it and the pass appears on the scout record; a returned request can be corrected (FR-87–FR-89). A scout can request their own badge (FR-88).
+27. A passed badge offers **Download badge chit** with examiner and Badge Secretary signatures (FR-90–FR-91).
+28. An administrator creates a backup, downloads it with the current password, and a cron token can create the weekly or monthly file (FR-92).
+29. The cookie banner appears until a choice is made; Accept stores consent and caches static files; the Google tag is present once after `<head>` and Analytics cookies appear only after Accept (FR-93–FR-95).
+30. An aged-out scout can still sign in with the PIN (FR-8a).
 
 ## 11. Document map
 
@@ -415,12 +445,13 @@ Obsolete local tables (`users`, `sc_master`, `sc_grouplist`, leader qualificatio
 
 ## 12. Summary
 
-The Scout Data Portal is the district **youth membership and district finance** system: staff manage scout profiles, awards (with pathway checks), proficiency badges, and badge examiners in `kalutar1_info`; staff authenticate and pick Scout groups (and import eligible leaders as examiners) from the live Warrant database without modifying it, apart from the photo write-back in FR-47; each scout may view their own record with a registration number and admin-issued PIN; professional roster features (guardians, consent, lifecycle, events, audit, analytics dashboard) support safe, accountable district administration; the Finance area (FR-73–FR-86) keeps cash and bank separate, tracks Due to NHQ and Due to creditors, issues dual-approved payment vouchers, and extends into COA/journals, cheques, bank import, inventory/assets, procurement, and Scout Shop under facility grants (FR-57a–FR-57b).
+The Scout Data Portal is the district **youth membership and district finance** system: staff manage scout profiles, awards (with pathway checks), proficiency badges, and badge examiners in `kalutar1_info`; staff authenticate and pick Scout groups (and import eligible leaders as examiners) from the live Warrant database without modifying it, apart from the photo write-back in FR-47; each scout may view their own record with a registration number and admin-issued PIN; professional roster features (guardians, consent, lifecycle, events, audit, analytics dashboard, award requests, badge chits) support safe, accountable district administration; the Finance area (FR-73–FR-86) keeps cash and bank separate, tracks Due to NHQ and Due to creditors, issues dual-approved payment vouchers, and extends into COA/journals, cheques, bank import, inventory/assets, procurement, and Scout Shop under facility grants (FR-57a–FR-57b). Cookie acceptance, browser cache, and the Google tag are FR-93–FR-95.
 
 ## 13. Revision history
 
 | Version | Date | Changes |
 | --- | --- | --- |
+| 1.16 | 20 December 2026 | Award requests and Badge Secretary review (FR-87–FR-89); badge chits and signatures (FR-90–FR-91); system backup (FR-92); cookie acceptance, compressed background, browser cache (FR-93–FR-94); Google tag `GTM-K8P8FZ88` (FR-95); aged-out scout PIN sign-in (FR-8a); award pathway configure form (FR-23a) |
 | 1.15 | 12 December 2026 | FR-57a/57b capability sync & Stock/Shop not implied by Collect; FR-80–FR-86 ERP finance (COA, cheques, import, inventory/assets, procurement stepper, Scout Shop, hub sub-navs, form UX confirms/submit-lock/Tom Select); scope “In this version” lists ERP extensions |
 | 1.14 | 12 December 2026 | District Official facility grants split (FR-57a); COA cutover flags documented for operators; desktop sidebar collapse + Finance Hub navigation cleanup (redundant Finance hub shortcuts removed; Shop report sub-tabs) |
 | 1.13 | 11 December 2026 | **Finance Hub** category sub-pages (`?tab=overview\|collect\|followup\|reports\|admin`) and enterprise `body.is-finance` canvas; portal-wide **Light / Dark mode theme switch** (`.ks-theme-toggle`, `localStorage` persistence, dark-mode support across cards/tables/dropdowns/charts/calendar/reports, print-safe light mode); TomSelect scroll-tracking; Cloudflare Turnstile removed from `Scout.php` archive and `Integrity.php` (CSRF retained) |

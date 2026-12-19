@@ -10,7 +10,7 @@
 This portal **manages Scout (student) profiles and programme records**.  
 Leader registration, warrants, and Scout Group master data are owned by the Warrant DB app (`adm.kalutarascouts.lk`) on the same server. This portal **reads** that schema (see `sql/Leaders_schema.sql`) for staff auth, group pickers, and badge-examiner import.
 
-**Doc version:** 1.15 · **Updated:** 12 December 2026  
+**Doc version:** 1.16 · **Updated:** 20 December 2026  
 
 **Operator guide:** [`docs/USER_GUIDE.md`](USER_GUIDE.md) (all modules). **Chart of Accounts:** [`docs/CHART_OF_ACCOUNTS.md`](CHART_OF_ACCOUNTS.md). **Requirements:** [`docs/SRS.md`](SRS.md). **Finance design:** [`docs/census-finance-module-plan.md`](census-finance-module-plan.md).
 
@@ -61,7 +61,10 @@ Browser  →  info.kalutarascouts.lk
 | Warrant DB | `kalutar1_wdb` — read staff users, groups, leaders/people/warrants (no schema ownership here; reference dump `sql/Leaders_schema.sql`) |
 | Theme | Match WDB `public/assets/app.css` tokens and brand |
 | Auth (staff) | Same mechanism as WDB staff sign-in |
-| Auth (scout) | Register number + admin-issued PIN |
+| Auth (scout) | Register number + admin-issued PIN. Aged-out scouts may still sign in |
+| Cookies / cache | Consent cookie `ks_consent`; preference cookies after Accept; `sw.js` caches static files after Accept |
+| Google tag | `GTM-K8P8FZ88` printed once immediately after `<head>` (`includes/analytics.php`); Analytics storage denied until Accept |
+| Scene background | `img/background.webp` / `img/background.jpg` via `serve_background.php` |
 
 ---
 
@@ -122,6 +125,8 @@ It **only** alters `kalutar1_info`. It does **not** modify `kalutar1_wdb`.
 | `census_nhq_remittance` | NHQ remittance register |
 | `finance_fy` / `finance_bank_reconciliation` | FY open/close and monthly bank recon |
 | `finance_staff_capability` / `finance_audit_log` | Finance roles and money audit trail |
+| `award_request` / `award_request_line` | Award and proficiency requests (`AR-YYYY-…`); created by `ensure_award_request_schema()` |
+| `system_backup` | Backup register; SQL files in `storage/backups` (web access denied) |
 
 #### Dropped from `kalutar1_info` (live in Warrant DB)
 
@@ -324,7 +329,7 @@ Pattern parallels WDB public “NIC + owner PIN”, adapted for youth:
 | Storage | Prefer **hash** (`password_hash` / `password_verify`) on `scout.access_pin` for simplicity **or** AES-GCM like WDB `OwnerPinCipher` if sharing `PIN_ENCRYPTION_KEY` — choose one and document in config |
 | Issue | Admin/operator action “Issue PIN” / “Reset PIN” on scout record; show PIN **once**; optionally email ADC Admin (reuse Graph later) |
 | Session | Separate scout session keys, e.g. `scout_auth_id`, `scout_reg_no`; clear when leaving scout area |
-| Scope | Scout may **only** view own profile / report (awards, proficiencies). No staff menus. |
+| Scope | Scout may **only** view own profile / report (awards, proficiencies), request a badge, and download own badge chits. No staff menus. Aged-out membership may still sign in; inactive, transferred, and left records stay closed. |
 | Rate limit | Cap PIN attempts per IP + reg no (mirror WDB rate limiting idea) |
 
 Login screen copy (aligned with WDB tone):
@@ -348,9 +353,11 @@ Research inputs: SLSA Youth Programme 2021 (sections + progressive awards), Scou
 | Feature | Description |
 |---------|-------------|
 | Scout sign-in | Reg no + PIN |
-| My profile / report | Personal details, awards/proficiencies in tables (with badge images), section history; full-width on screen, A4 on print |
+| My profile / report | Personal details, awards/proficiencies in tables (with badge images), section history; full-width on screen, A4 on print. Each pass has **Download badge chit** |
+| Request a badge | `pages/ScoutAwardRequest.php`: one progress award or proficiency for the signed-in scout; waits for Badge Secretary approval |
 | My attendance (read) | Events the scout is registered for / attended |
 | Sign out | Clears scout session |
+| Cookie banner | Accept / Essential only; Cookie settings in the footer |
 
 ### 6.2 Staff — core
 
@@ -367,7 +374,10 @@ Research inputs: SLSA Youth Programme 2021 (sections + progressive awards), Scou
 | Award / proficiency catalogs | `sc_award` / `sc_profeciency` |
 | External badge examiners | Sub-module of Badge examiners (**Register external examiner**). Records an outside professional person with name, NIC, address, contact number, email, and photo, and the proficiency badges they examine (many-to-many). Kept in `kalutar1_info` only; appear on Assign proficiency for their linked badges; never listed for awards. See §9.6 |
 | Badge examiners | Register from WDB leaders mapping or manual form; edit contacts; set award and proficiency eligibility separately (many-to-many junction tables); keyword search; portrait from the warrant folders (§4.1) or a manual upload |
-| Award pathway | Administrator sets each award’s pathway step per scout section (`sort_order`, 0 = off pathway) and its Minimum Service Period in months; see §9.4 |
+| Award pathway | Administrator sets each award’s pathway step per scout section (`sort_order`, 0 = off pathway) and its Minimum Service Period in months, including the **Configure pathways** form on `pages/Awards.php`; see §9.4 |
+| Award requests | Leaders/admin submit `pages/AwardRequest.php`; scouts submit `pages/ScoutAwardRequest.php`; Badge Secretary reviews `pages/AwardRequests.php`. Approval writes the pass. See §9.7 |
+| Badge chits | `pages/BadgeChit.php` A5 log-book chit with examiner and Badge Secretary signatures |
+| System backup | Administrator `pages/SystemBackup.php`; cron `cron/backup.php`; see §9.8 |
 | System integrity | Administrator-only page that fills blank values from data the portal already holds; see §9.5 |
 | Keyword search | Opt-in search box on Award catalogue, Proficiencies, Badge examiners, and Events tables (`data-ks-search="1"`) |
 | Assign award / proficiency | Insert earned rows with required examiner eligible for that badge only; age string `Y Years M Months D Days`; catalogue min/max ages enforced on **completion (passed) date** (short under/over age messages) |
@@ -375,7 +385,7 @@ Research inputs: SLSA Youth Programme 2021 (sections + progressive awards), Scou
 | Progress log | `pages/ProgressLog.php` (Badge Secretary and district level): award and proficiency add / edit / remove entries from `scout_activity_log` with scout, details (previous passed date and examiner on a change), actor and `meta_json.acting_as`. `log_scout_activity()` adds `acting_as` (access level) and `sign_in` (`account` or `nic`) to every staff entry |
 | Staff access page | Point-form description of each role, per-account table and override form (`pages/StaffAccess.php`); no explanatory paragraph |
 | Edit / remove earned progress | `pages/EditProgress.php` (Badge Secretary and district writers): change passed date and examiner (only those allowed for the badge) or remove the record; age recomputed, highest award refreshed, logged. Linked from the **Edit** column of the staff scout report |
-| Scout report | By reg no; full-width web view; A4 print/PDF with official district brand header/footer, group logo + scarf from WDB, multi-page flow (natural breaks only), examiner + camping nights. Awards/proficiencies shown in tables only |
+| Scout report | By reg no; full-width web view; A4 print/PDF with official district brand header/footer, group logo + scarf from WDB, multi-page flow (natural breaks only), examiner + camping nights. Awards/proficiencies shown in tables, each with **Download badge chit** |
 | Issue / reset scout PIN | Admin/operator; show once |
 | Leaders / groups manage | **Link out** to `https://adm.kalutarascouts.lk/sign-in` (CRUD stays in the Warrant app) |
 
@@ -548,6 +558,7 @@ Junior/Senior labels are retired for new data (map historically into Scout/`SC` 
 - A scout who is not on the path gets a **Not on the award pathway** error on the Assign award page. The error names the next award on the pathway.
 - An inactive award (`is_active = 0`) is ignored by pathway checks. Its step number is kept but not used, so a new award can take that number when a new syllabus starts.
 - Reactivating an award is refused when its step is already used by another active award in the same section.
+- Administrators open **Configure pathways** on the award catalogue and save one pathway per section in a single form (`#award-pathways`).
 
 ### 9.6 External badge examiners
 
@@ -570,6 +581,27 @@ Junior/Senior labels are retired for new data (map historically into Scout/`SC` 
 - Ambiguous matches are listed for a person to check, not guessed. The page shows the count of rows changed and the list of notes, capped at 25 shown per step, with the full total stated.
 - The integrity run only **reads** the warrant database. Photo copying is a separate path (§4.1).
 
+### 9.7 Award requests and badge chits
+
+- Leaders and administrators submit a bulk request (`pages/AwardRequest.php`). A signed-in scout submits one badge for themselves (`pages/ScoutAwardRequest.php`). Tables `award_request` and `award_request_line` are created on first use. References look like `AR-YYYY-…`.
+- Each line needs scout, completed date, badge, and an examiner eligible for that badge. Age, pathway, and proficiency rules are the same as Assign award / Assign proficiency. Only one award or badge of that type can be recorded for a scout in any 7 days. A scout already waiting on another submitted request for the same badge is refused.
+- The Badge Secretary or an administrator reviews the queue, compares stored examiner signatures, then approves (writes the passes) or returns the request with a note. A returned request can be corrected and sent again.
+- `pages/BadgeChit.php` prints an A5 chit for a passed award or proficiency. A scout may open only their own chits. Examiner signatures are uploaded on Badge examiners; the current Badge Secretary signature is uploaded on Staff access. Signature files are not public.
+
+### 9.8 System backup
+
+- Administrators only (`pages/SystemBackup.php`). The dump covers `kalutar1_info` tables, views, triggers, and stored procedures. It does not include `kalutar1_wdb`.
+- Files are stored in `storage/backups` with web access denied. Download requires the administrator’s current staff password.
+- Weekly and monthly backups replace the file for that period. The newest 8 weekly and 12 monthly files are kept. Manual backups stay until deleted.
+- `cron/backup.php` runs only from the command line and only when `BACKUP_CRON_TOKEN` matches.
+
+### 9.9 Cookies, cache, and the Google tag
+
+- Every footer page shows the cookie banner until the visitor chooses **Accept** or **Essential only** (`components/CookieBanner.php`, `includes/cookies.php`). The sign-in cookie `KDSASESSID` is always used.
+- Accept stores `ks_consent=all` for one year and may store `ks_theme` and `ks_sidebar`. Essential only stores `ks_consent=essential` and does not keep the static-file cache.
+- The scene background is served as WebP or JPEG (`img/background.webp` about 345 KB, `img/background.jpg` about 454 KB) instead of the 3 MB PNG. `.htaccess` caches CSS/JS for 7 days and images for 30 days. After Accept, `sw.js` caches same-origin static files. Person photos (`WdbPhoto.php`, `AdminPhoto.php`) are not stored in that cache.
+- The Google tag for `GTM-K8P8FZ88` is printed once, immediately after `<head>`, on every portal page. Analytics storage stays denied until Accept. Set `GA_MEASUREMENT_ID` in `.env`.
+
 ---
 
 ## 10. Security
@@ -581,7 +613,8 @@ Junior/Senior labels are retired for new data (map historically into Scout/`SC` 
 - Prepared statements everywhere; htmlspecialchars on output.  
 - Cloudflare Turnstile + CSRF (`form_guard`) on staff state-changing forms (login, examiners, assigns, integrity run) and scout PIN where configured.  
 - Warrant image serving (`pages/WdbPhoto.php`) requires a signed-in staff or scout session. It accepts only a `storage/<folder>/<name>` path inside the warrant site (in use: `leader-photos`, `profiles`, `groups`) with a name ending in `jpg`, `jpeg`, `png`, `gif`, or `webp`. It refuses `..`, other hosts, and any other extension, and sends `nosniff`.  
-- Content-Security-Policy allows `'self'`, Cloudflare Turnstile, jQuery, Google Fonts, and `cdn.jsdelivr.net` (Tom Select / Chart.js fallback). Chart.js is also vendored at `js/vendor/chart.umd.min.js`.
+- Content-Security-Policy allows `'self'`, Cloudflare Turnstile, jQuery, Google Fonts, `cdn.jsdelivr.net` (Tom Select / Chart.js fallback), and the Google Tag Manager / Analytics hosts used by `GTM-K8P8FZ88`. Chart.js is also vendored at `js/vendor/chart.umd.min.js`.
+- Cookie consent, preference cookies, and the service-worker cache follow §9.9. Backup files in `storage/backups` are not web-readable. Signature images are served only to reviewers.
 
 ---
 
@@ -600,6 +633,9 @@ Junior/Senior labels are retired for new data (map historically into Scout/`SC` 
 11. Run **System integrity** once as an administrator and review the listed notes (§9.5). Run `sql/kalutar1_info.sql` on `kalutar1_info` first if the parent id columns and junction tables are not yet present.
 12. Sign in as staff and confirm: header profile picture, a badge examiner portrait, and a scout report group logo and scarf all load.
 13. For Microsoft 365 profile pictures: register the certificate on the Entra application, grant `User.Read.All` (application) with admin consent, store the PEM files outside `public_html`, and set `MS_TENANT_ID`, `MS_CLIENT_ID`, `MS_CERT_PATH`, and `MS_CERT_KEY_PATH` in `.env` (see `.env.example`). Deploy `includes/msgraph.php` and `pages/AdminPhoto.php`.
+14. Deploy `img/background.webp`, `img/background.jpg`, `css/serve_background.php`, `img/serve_background.php`, `sw.js`, and the updated `.htaccess` cache headers.
+15. Set `GA_MEASUREMENT_ID=GTM-K8P8FZ88` in `.env`. Confirm each HTML page prints the Google tag once, immediately after `<head>`, and that Analytics cookies appear only after Accept.
+16. Optional: set `BACKUP_CRON_TOKEN` and schedule `php cron/backup.php weekly TOKEN` and `php cron/backup.php monthly TOKEN`. Confirm `storage/backups` is writable by PHP and not readable from the web.
 
 ---
 
@@ -619,6 +655,17 @@ Junior/Senior labels are retired for new data (map historically into Scout/`SC` 
 | `includes/programme.php` | Award pathway checks (`section_pathway_awards`, `award_sequence_error`), portrait and badge URLs |
 | `pages/WdbPhoto.php` | Streams warrant images (`storage/…`) from the sibling site folder to signed-in users |
 | `pages/Integrity.php` | Administrator System integrity page |
+| `includes/award_requests.php` | Award request schema, submit, review, examiner signatures |
+| `includes/badge_chit.php` | Badge chit load and Badge Secretary signature |
+| `includes/backup.php` | SQL dump of `kalutar1_info` |
+| `includes/cookies.php` | Cookie consent and preference cookies |
+| `includes/analytics.php` | Google tag `GTM-K8P8FZ88` immediately after `<head>` |
+| `sw.js` | Browser cache of static files after Accept |
+| `pages/AwardRequest.php` | Leader / admin bulk award request |
+| `pages/AwardRequests.php` | Badge Secretary review queue |
+| `pages/ScoutAwardRequest.php` | Scout request a badge |
+| `pages/BadgeChit.php` | A5 badge chit |
+| `pages/SystemBackup.php` | Administrator backup page |
 | `components/HeaderNav.php` | Staff mast, sidebar, and profile picture |
 | `js/portal-calendar.js` | Membership calendar (month/year pickers + event flags) |
 | `js/vendor/chart.umd.min.js` | Local Chart.js for dashboard analytics |
@@ -641,11 +688,11 @@ The Scout Data Portal is the **youth scout membership system**:
 3. **Reads groups and leader/warrant context from** `kalutar1_wdb` using `sql/Leaders_schema.sql`. The only write is the warrant photo write-back in §4.1, which needs an owner decision (see the exception note).  
 4. **Stores youth + local examiner data in** `kalutar1_info` (run `sql/kalutar1_info.sql` to update).  
 5. **Lets each scout sign in** with registration number + admin-issued PIN.  
-6. **Programme features:** awards/proficiencies with required examiners, award pathways with step and service-period checks, events/attendance, guardians/consent/lifecycle, audit logs, analytics dashboard + membership calendar.
+6. **Programme features:** awards/proficiencies with required examiners, award pathways with step and service-period checks, award requests, badge chits, events/attendance, guardians/consent/lifecycle, audit logs, analytics dashboard + membership calendar.
 7. **District finance:** census collection, cash/bank ledger, credit notes, dual-control vouchers (cash default or bank when selected), reconciliation and reports under Administration/Finance; ERP extensions (COA, cheques, bank import, inventory/assets, procurement, Scout Shop) under facility grants.
-8. **Maintenance:** System integrity fills blanks from existing data for administrators; names and addresses display in uppercase.
-9. **Images:** portraits, profile pictures, and group logos are read from the warrant site folders on this server (§4.1).
-10. **UX shell:** light/dark theme, collapsible sidebar, Finance Hub category + sub-tabs, in-app confirms, Tom Select scroll pin, finance form submit lock.
+8. **Maintenance:** System integrity fills blanks from existing data for administrators; System backup dumps `kalutar1_info`; names and addresses display in uppercase.
+9. **Images:** portraits, profile pictures, and group logos are read from the warrant site folders on this server (§4.1). The scene background is served as WebP or JPEG.
+10. **UX shell:** light/dark theme, collapsible sidebar, Finance Hub category + sub-tabs, in-app confirms, Tom Select scroll pin, finance form submit lock, cookie banner, browser cache after Accept, and the Google tag after Accept.
 
 ---
 
@@ -653,6 +700,7 @@ The Scout Data Portal is the **youth scout membership system**:
 
 | Version | Date | Changes |
 |---------|------|---------|
+| 1.16 | 20 December 2026 | Award requests, badge chits, examiner/Badge Secretary signatures; award pathway configure form; system backup; aged-out scout PIN sign-in; POS till UI; cookie consent, compressed background, static cache, Google tag `GTM-K8P8FZ88` |
 | 1.15 | 12 December 2026 | Capability dual-store sync (Bank officers ↔ Staff Access); Stock/Shop catalog not implied by Collect; inventory helper guards; Finance sub-navs (Accounting/Cash/Procurement/Assets); Procurement→Suppliers + PO stepper; `portal-confirm.js`; finance-forms submit lock; Tom Select fixed pin (`body > .ts-dropdown`); hub tile gating; Admin TX money helpers; `.env.example` placeholders; `*.zip` gitignore |
 | 1.14 | 12 December 2026 | Staff access **Facilities** split (`finance_suppliers` / `finance_po` / `finance_grn` / `finance_stock` / shop); COA cutover flags documented; desktop **sidebar collapse** (`ks_sidebar` + `data-sidebar`); Finance Hub layout/CSS (`col-lg-*` grid, dark-mode officers/Staff access); Shop sub-nav (`components/ShopSubNav.php`); redundant Finance hub shortcut buttons removed |
 | 1.13 | 11 December 2026 | **Finance Hub** (`pages/Finance.php?tab=overview\|collect\|followup\|reports\|admin`, `components/HeaderNav.php`, `css/admin.css`); **Financial Integrity** (`pages/FinanceIntegrity.php`, `finance_integrity_run()`); portal-wide **Light / Dark mode** (`includes/portal_assets.php`, `components/HeaderNav.php`, `css/admin.css`, `css/portal.css`, `index.php` Chart.js live theme sync); TomSelect scroll repositioning (`js/portal-selects.js`); Turnstile removed from `pages/Scout.php` and `pages/Integrity.php` (CSRF retained); `sql/reset_finance_transactions.sql` |

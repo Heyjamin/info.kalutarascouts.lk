@@ -24,9 +24,15 @@ session_write_close();
 $photo = ($email !== '' && function_exists('graph_cached_photo')) ? graph_cached_photo($email) : null;
 
 if ($photo !== null) {
+    $etag = '"' . md5($photo['bytes']) . '"';
     header('Content-Type: ' . $photo['mime']);
     header('X-Content-Type-Options: nosniff');
     header('Cache-Control: private, max-age=3600');
+    header('ETag: ' . $etag);
+    if (isset($_SERVER['HTTP_IF_NONE_MATCH']) && trim((string) $_SERVER['HTTP_IF_NONE_MATCH']) === $etag) {
+        http_response_code(304);
+        exit();
+    }
     header('Content-Length: ' . (string) strlen($photo['bytes']));
     echo $photo['bytes'];
     exit();

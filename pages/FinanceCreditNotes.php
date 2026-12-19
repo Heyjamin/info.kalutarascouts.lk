@@ -101,6 +101,7 @@ $openNotes = array_values(array_filter($notes, static function (array $n): bool 
 <!DOCTYPE html>
 <html lang="en">
 <head>
+    <?php if (function_exists("portal_analytics_tags")) { portal_analytics_tags(); } ?>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Staff credit notes</title>

@@ -62,7 +62,7 @@ function portal_styles($base = '../', array $extraCss = [])
     $portal = portal_url('css/portal.css') . '?v=' . rawurlencode(portal_asset_version('/css/portal.css'));
     brand_favicon_tags();
     ?>
-<script>(function(){try{var t=localStorage.getItem('ks_theme');if(t==='dark'){document.documentElement.setAttribute('data-theme','dark');}if(localStorage.getItem('ks_sidebar')==='collapsed'){document.documentElement.setAttribute('data-sidebar','collapsed');}}catch(e){}})();</script>
+<script>(function(){function c(n){var p=('; '+document.cookie).split('; '+n+'=');return p.length<2?'':decodeURIComponent(p.pop().split(';').shift()||'');}try{var ok=c('ks_consent')==='all';var t=(ok&&c('ks_theme'))||localStorage.getItem('ks_theme');if(t==='dark'){document.documentElement.setAttribute('data-theme','dark');}var s=(ok&&c('ks_sidebar'))||localStorage.getItem('ks_sidebar');if(s==='collapsed'){document.documentElement.setAttribute('data-sidebar','collapsed');}}catch(e){}})();</script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,400;0,9..40,500;0,9..40,600;0,9..40,700;1,9..40,400&family=Fraunces:opsz,wght@9..144,600;9..144,700&display=swap">
@@ -95,7 +95,11 @@ function portal_datatable_scripts(): void
 
 function portal_scripts($base = '../')
 {
+    $cookieJs = portal_url('js/portal-cookies.js') . '?v=' . rawurlencode(portal_asset_version('/js/portal-cookies.js'));
+    $portalBase = portal_base_path();
     ?>
+<script>window.ksPortalBase=<?php echo json_encode($portalBase, JSON_UNESCAPED_SLASHES); ?>;</script>
+<script src="<?php echo htmlspecialchars($cookieJs, ENT_QUOTES, 'UTF-8'); ?>"></script>
 <script src="https://code.jquery.com/jquery-3.7.1.min.js"></script>
 <script>
 (function(){
@@ -119,6 +123,7 @@ function portal_scripts($base = '../')
       btn.addEventListener('click', function(){
         var next = document.documentElement.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
         try { localStorage.setItem('ks_theme', next); } catch(e){}
+        if (window.ksWritePref) window.ksWritePref('ks_theme', next);
         applyTheme(next);
       });
     });
@@ -141,10 +146,12 @@ function portal_scripts($base = '../')
       document.documentElement.setAttribute('data-sidebar', 'collapsed');
       document.body.classList.add('sidebar-collapsed');
       try { localStorage.setItem('ks_sidebar', 'collapsed'); } catch (e) {}
+      if (window.ksWritePref) window.ksWritePref('ks_sidebar', 'collapsed');
     } else {
       document.documentElement.removeAttribute('data-sidebar');
       document.body.classList.remove('sidebar-collapsed');
       try { localStorage.setItem('ks_sidebar', 'expanded'); } catch (e) {}
+      if (window.ksWritePref) window.ksWritePref('ks_sidebar', 'expanded');
     }
   }
   function syncNavToggleIcon() {

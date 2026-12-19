@@ -1688,7 +1688,9 @@ div:has(> .text-danger) > .secret-field .form-control,
   .foot,
   .no-print,
   .nav-toggle,
-  .btn { display: none !important; }
+  .btn,
+  .ks-cookie,
+  .ks-cookie-settings { display: none !important; }
 
   .shell,
   body.is-staff .shell,
@@ -3661,4 +3663,78 @@ html[data-theme="dark"] body.is-pos .pos-cart-remove:hover {
     border-color: #d1d5db !important;
     box-shadow: none !important;
   }
+}
+
+/* Cookie acceptance — keeps later visits on cached files */
+.ks-cookie {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 80;
+  padding: 0.75rem 0.85rem calc(0.75rem + var(--safe-bottom));
+  pointer-events: none;
+}
+.ks-cookie[hidden] { display: none !important; }
+.ks-cookie-card {
+  pointer-events: auto;
+  max-width: 920px;
+  margin: 0 auto;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.85rem 1.1rem;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0.9rem 1rem;
+  background: var(--card);
+  color: var(--ink);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  box-shadow: 0 16px 40px rgba(26, 18, 36, 0.18);
+}
+.ks-cookie-copy { flex: 1 1 18rem; min-width: 0; }
+.ks-cookie-copy strong {
+  display: block;
+  font-size: 0.92rem;
+  margin-bottom: 0.2rem;
+}
+.ks-cookie-copy p {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.8rem;
+  line-height: 1.45;
+}
+.ks-cookie-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+}
+.ks-cookie-actions form { margin: 0; }
+.ks-cookie-actions .btn { min-height: 2.4rem; }
+.ks-cookie-settings {
+  display: inline;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-weight: 600;
+  text-decoration: underline;
+  cursor: pointer;
+}
+.foot .ks-cookie-settings { color: var(--gold); }
+.auth-foot .ks-cookie-settings { color: var(--purple); }
+html[data-theme="dark"] .ks-cookie-card {
+  background: #111827;
+  border-color: #243044;
+  color: #e2e8f0;
+  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.45);
+}
+html[data-theme="dark"] .ks-cookie-copy p { color: #94a3b8; }
+html[data-theme="dark"] .auth-foot .ks-cookie-settings { color: #c4b5fd; }
+@media (max-width: 640px) {
+  .ks-cookie-card { padding: 0.85rem 0.9rem; }
+  .ks-cookie-actions,
+  .ks-cookie-actions form,
+  .ks-cookie-actions .btn { width: 100%; }
 }
