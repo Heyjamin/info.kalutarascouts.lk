@@ -4,8 +4,8 @@
 **Host:** `info.kalutarascouts.lk`  
 **Organization:** Kalutara District Scout Association  
 **Document status:** Spec-ready (implementation current)  
-**Version:** 1.16  
-**Date:** 20 December 2026  
+**Version:** 1.17  
+**Date:** 28 December 2026  
 
 This document describes what the Scout Data Portal must do. The companion build contract is `docs/spec.md`. Day-to-day operator instructions are in `docs/USER_GUIDE.md`. Schema updates for youth data are applied manually with `sql/kalutar1_info.sql`. The Warrant DB shape used for read-only binds is documented in `sql/Leaders_schema.sql` (reference copy of `kalutar1_wdb`). The live Scout Leaders / Warrant application on `adm.kalutarascouts.lk` (`kalutar1_wdb`, files in `public_html/adm.kalutarascouts.lk`) is a **read-only bind** for this product. The only exception is the warrant photo write-back in FR-47, which needs an owner decision (see §5.11).
 
@@ -254,7 +254,8 @@ The Warrant site is at `public_html/adm.kalutarascouts.lk`, a sibling of this po
 
 - **FR-51.** Only administrators can run System integrity from the staff sidebar. The run is protected by CSRF and Turnstile and is recorded in the activity log.
 - **FR-52.** The run fills **blank** values only, from data the portal already holds (for example award and proficiency ages from the completion date and birthday, group links from a unique group name or the register number, section and other parent ids, examiner details from the live warrant leader, and event nights). It never overwrites a filled value and never deletes a row. It does not change PIN, consent, staff notes, blood group, allergies, NIC, investiture, or pathway step numbers.
-- **FR-52a.** Registration numbers that do not match `District/Group/Serial/Year/Section/Gender` are converted to that format. The previous value is stored in `scout.OLD_Reg_No` and linked child rows that key on `sc_RegNo` are rekeyed. Numbers that already match the pattern are left unchanged (`OLD_Reg_No` stays null). New serials for converted rows are assigned in seniority order (join date, then date of birth, then name), starting after the highest existing correct serial.
+- **FR-52a.** Registration numbers that do not match `District/Group/Serial/Year/Section/Gender` are converted to that format. The previous value is stored in `scout.OLD_Reg_No` and linked child rows that key on `sc_RegNo` are rekeyed. New serials for converted rows are assigned in seniority order (join date, then date of birth, then name), starting after the highest existing correct serial.
+- **FR-52b.** After that conversion, a number that already matches the pattern is kept, except when its group segment differs from the number in the scout group name. Only the group segment is then corrected; serial, year, section, and gender stay the same. Example: `14/30/6150/2025/SC/M` for scout group `21st Kalutara` becomes `14/21/6150/2025/SC/M`. The previous number is stored in `OLD_Reg_No` when that field is still blank, and linked rows are rekeyed. If the corrected number is already in use, or the group name has no number, the row is listed and not changed.
 - **FR-52a.** The same run archives an **active** scout who has passed the age ceiling: 18 completed years for Supipi, Singithi, Cub and Scout (Junior and Senior), and 26 completed years for Rover. The membership becomes `aged_out`, `sc_status` becomes 0, and `archived_at` is set. Scouts already inactive, transferred, aged out or left are not changed. A scout still inside that ceiling but outside the section’s own age band is listed, not archived. The same rule is in `sql/archive_over_age.sql`. An administrator can archive or restore any scout at any time from the scout profile (Membership status).
 - **FR-53.** When a guardian or contact phone is blank, the default is `000000000`. When an address is blank, the default is `TO BE CONFIRMED`. Names and addresses written by the run are uppercase (FR-15a). Ambiguous matches are reported and not guessed.
 - **FR-54.** The page reports the number of rows changed, and lists the notes per step. At most 25 notes are shown per step, and the full total is stated.
@@ -412,7 +413,7 @@ Obsolete local tables (`users`, `sc_master`, `sc_grouplist`, leader qualificatio
 12. Award catalogue, Proficiencies, Badge examiners, and Events offer keyword search (FR-22a). Badge examiners can be linked to many awards and many proficiency badges (FR-25c).
 13. Names and addresses are typed and saved in uppercase; existing mixed-case values display uppercase (FR-15a). The empty address default is `TO BE CONFIRMED`.
 14. Staff header, examiner portraits, and group logos and scarves load from the Warrant folders through `pages/WdbPhoto.php` (FR-45–FR-50).
-15. System integrity runs once for an administrator, fills blanks only, deletes nothing, and reports its notes (FR-51–FR-54).
+15. System integrity runs once for an administrator, fills blanks only, deletes nothing, converts wrong-pattern register numbers, corrects a patterned register number whose group segment does not match the scout group name, and reports its notes (FR-51–FR-54, FR-52b).
 16. An external examiner can be registered with name, NIC, address, contact, email, and photo, and linked to several proficiency badges. They appear on Assign proficiency for those badges only, never on Assign award, and the pass records their name and position (FR-25d–FR-25g). A duplicate or malformed NIC is refused.
 17. The FR-47 photo write-back is either approved by the owner and verified, or disabled before release.
 18. A scout leader signs in and sees only their own group’s scouts, their own section on the list and report, and a dashboard for that group; a report for another group’s scout answers “not found” (FR-58–FR-59). The leader can mark attendance for those scouts and for no one else (FR-27a), and cannot assign or edit awards or proficiencies (FR-60).
@@ -451,6 +452,7 @@ The Scout Data Portal is the district **youth membership and district finance** 
 
 | Version | Date | Changes |
 | --- | --- | --- |
+| 1.17 | 28 December 2026 | System integrity corrects a patterned register number whose group segment differs from the scout group name (FR-52b); wrong-pattern conversion (FR-52a) is unchanged |
 | 1.16 | 20 December 2026 | Award requests and Badge Secretary review (FR-87–FR-89); badge chits and signatures (FR-90–FR-91); system backup (FR-92); cookie acceptance, compressed background, browser cache (FR-93–FR-94); Google tag `GTM-K8P8FZ88` (FR-95); aged-out scout PIN sign-in (FR-8a); award pathway configure form (FR-23a) |
 | 1.15 | 12 December 2026 | FR-57a/57b capability sync & Stock/Shop not implied by Collect; FR-80–FR-86 ERP finance (COA, cheques, import, inventory/assets, procurement stepper, Scout Shop, hub sub-navs, form UX confirms/submit-lock/Tom Select); scope “In this version” lists ERP extensions |
 | 1.14 | 12 December 2026 | District Official facility grants split (FR-57a); COA cutover flags documented for operators; desktop sidebar collapse + Finance Hub navigation cleanup (redundant Finance hub shortcuts removed; Shop report sub-tabs) |

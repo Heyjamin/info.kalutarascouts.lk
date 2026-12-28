@@ -20,7 +20,7 @@ Staff sign in with the same accounts as the Warrant DB. Scouts sign in with regi
 - Award requests: leaders submit a bulk request, scouts request their own badge, the Badge Secretary approves or returns it  
 - Events and attendance  
 - Staff access levels (district / Badge Secretary / scout leader)  
-- System integrity (data fill, register-number format, age archive, census membership year)  
+- System integrity (data fill, register-number format, group-number correction, age archive, census membership year)  
 - System backup of `kalutar1_info` (manual, weekly, monthly; cron token optional)  
 - Cookie acceptance, browser cache of static files, and the Google tag `GTM-K8P8FZ88` after Accept  
 - District **Finance**: census fees, invoices (incl. Other deposits), cash & bank (deposit/draw/charge/interest), Due to NHQ, staff credit notes (Due to creditors), payment vouchers (cash default or bank when selected), reports  

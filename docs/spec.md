@@ -10,7 +10,7 @@
 This portal **manages Scout (student) profiles and programme records**.  
 Leader registration, warrants, and Scout Group master data are owned by the Warrant DB app (`adm.kalutarascouts.lk`) on the same server. This portal **reads** that schema (see `sql/Leaders_schema.sql`) for staff auth, group pickers, and badge-examiner import.
 
-**Doc version:** 1.16 · **Updated:** 20 December 2026  
+**Doc version:** 1.17 · **Updated:** 28 December 2026  
 
 **Operator guide:** [`docs/USER_GUIDE.md`](USER_GUIDE.md) (all modules). **Chart of Accounts:** [`docs/CHART_OF_ACCOUNTS.md`](CHART_OF_ACCOUNTS.md). **Requirements:** [`docs/SRS.md`](SRS.md). **Finance design:** [`docs/census-finance-module-plan.md`](census-finance-module-plan.md).
 
@@ -577,7 +577,8 @@ Junior/Senior labels are retired for new data (map historically into Scout/`SC` 
 - The run fills **blank** values only, from data the portal already has. It never overwrites a value that is filled, never deletes a row, and does not change PIN, consent, staff notes, blood group, allergies, NIC, investiture, or pathway step numbers.
 - It also archives an active scout past the age ceiling: Supipi, Singithi, Cub and Scout (Junior and Senior) at 18 completed years, Rover at 26. Membership becomes `aged_out`, `sc_status` becomes 0, `archived_at` is set, and each scout is logged as `scout.archive`. The same statements are in `sql/archive_over_age.sql` (SELECT, then UPDATE). From the scout profile an administrator can set any non-active membership to archive a scout, or set Active to restore them.
 - Examples of fills: award and proficiency `age` and `age_years` from the completion date and the scout’s birthday; `scout.wdb_group_id` from a unique group name or the group number in the register number; `section_id` and other parent ids; examiner details and photo paths from the live warrant leader; event nights; guardian phone `000000000` and address `TO BE CONFIRMED` when blank.
-- Registration numbers that do not match `District/Group/Serial/Year/Section/Gender` are converted; the previous value is saved in `scout.OLD_Reg_No` and dependent tables keyed on `sc_RegNo` are updated. Correct patterned numbers are not changed. Converted serials follow seniority (join date → DOB → name) after the highest existing correct serial.
+- Registration numbers that do not match `District/Group/Serial/Year/Section/Gender` are converted; the previous value is saved in `scout.OLD_Reg_No` and dependent tables keyed on `sc_RegNo` are updated. Converted serials follow seniority (join date → DOB → name) after the highest existing correct serial.
+- After that conversion, a patterned number whose group segment differs from the number in the scout group name is corrected by changing only that group segment. Example: `14/30/6150/2025/SC/M` in `21st Kalutara` becomes `14/21/6150/2025/SC/M`. Serial, year, section, and gender stay the same. The previous number is saved in `OLD_Reg_No` when that field is blank. A clash with an existing register number, or a group name with no number, is listed and left unchanged.
 - Ambiguous matches are listed for a person to check, not guessed. The page shows the count of rows changed and the list of notes, capped at 25 shown per step, with the full total stated.
 - The integrity run only **reads** the warrant database. Photo copying is a separate path (§4.1).
 
@@ -700,6 +701,7 @@ The Scout Data Portal is the **youth scout membership system**:
 
 | Version | Date | Changes |
 |---------|------|---------|
+| 1.17 | 28 December 2026 | System integrity corrects a patterned register number whose group segment does not match the scout group name; wrong-pattern conversion is unchanged |
 | 1.16 | 20 December 2026 | Award requests, badge chits, examiner/Badge Secretary signatures; award pathway configure form; system backup; aged-out scout PIN sign-in; POS till UI; cookie consent, compressed background, static cache, Google tag `GTM-K8P8FZ88` |
 | 1.15 | 12 December 2026 | Capability dual-store sync (Bank officers ↔ Staff Access); Stock/Shop catalog not implied by Collect; inventory helper guards; Finance sub-navs (Accounting/Cash/Procurement/Assets); Procurement→Suppliers + PO stepper; `portal-confirm.js`; finance-forms submit lock; Tom Select fixed pin (`body > .ts-dropdown`); hub tile gating; Admin TX money helpers; `.env.example` placeholders; `*.zip` gitignore |
 | 1.14 | 12 December 2026 | Staff access **Facilities** split (`finance_suppliers` / `finance_po` / `finance_grn` / `finance_stock` / shop); COA cutover flags documented; desktop **sidebar collapse** (`ks_sidebar` + `data-sidebar`); Finance Hub layout/CSS (`col-lg-*` grid, dark-mode officers/Staff access); Shop sub-nav (`components/ShopSubNav.php`); redundant Finance hub shortcut buttons removed |

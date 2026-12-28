@@ -466,6 +466,9 @@ function integrity_reg_dependent_tables(mysqli $conn): array
         ['scout_activity_log', 'sc_RegNo'],
         ['scout_attendance', 'sc_RegNo'],
         ['sc_profilepic', 'sc_RegNo'],
+        ['scout_census_payment', 'sc_RegNo'],
+        ['award_request_line', 'sc_reg_no'],
+        ['award_request', 'requester_reg_no'],
     ];
     $out = [];
     foreach ($candidates as [$table, $column]) {
@@ -521,6 +524,21 @@ function integrity_rekey_scout_reg(mysqli $conn, int $scoutId, string $oldReg, s
         }
         $stmt->close();
     }
+    if (column_exists($conn, 'finance_invoice', 'payer_reg_no')) {
+        $sql = "UPDATE finance_invoice SET payer_reg_no = ? WHERE payer_reg_no = ? AND payer_type = 'scout'";
+        $stmt = $conn->prepare($sql);
+        if (!$stmt) {
+            $conn->rollback();
+            return false;
+        }
+        $stmt->bind_param('ss', $newReg, $oldReg);
+        if (!$stmt->execute()) {
+            $stmt->close();
+            $conn->rollback();
+            return false;
+        }
+        $stmt->close();
+    }
     if (column_exists($conn, 'scout', 'OLD_Reg_No')) {
         $stmt = $conn->prepare('UPDATE scout SET sc_RegNo = ?, OLD_Reg_No = COALESCE(NULLIF(TRIM(OLD_Reg_No), \'\'), ?) WHERE sc_Id = ?');
         if (!$stmt) {
@@ -548,8 +566,8 @@ function integrity_rekey_scout_reg(mysqli $conn, int $scoutId, string $oldReg, s
 
 /**
  * Convert old / non-standard registration numbers to District/Group/Serial/Year/Section/Gender.
- * Correct patterned numbers are left alone (OLD_Reg_No stays NULL). New serials are assigned
- * in seniority order (join date, then date of birth, then name).
+ * Numbers that already match the pattern are left for the group-number correction step.
+ * New serials are assigned in seniority order (join date, then date of birth, then name).
  *
  * @param array{name:string,updated:int,listed:int,notes:list<string>} $step
  * @param array<string,mixed> $groups from integrity_group_index
@@ -664,6 +682,124 @@ function integrity_normalize_register_numbers(mysqli $conn, array &$step, array 
     }
 }
 
+/** Compare group-number segments, ignoring leading zeros. */
+function integrity_group_numbers_equal(string $left, string $right): bool
+{
+    $norm = static function (string $value): string {
+        $digits = preg_replace('/\D+/', '', $value) ?? '';
+        $trimmed = ltrim($digits, '0');
+        if ($trimmed === '') {
+            return $digits === '' ? '' : '0';
+        }
+        return $trimmed;
+    };
+    $a = $norm($left);
+    $b = $norm($right);
+    return $a !== '' && $a === $b;
+}
+
+/**
+ * Group number that belongs in the register number: first number in the scout
+ * group name, or in the linked warrant group name when the scout name is blank.
+ */
+function integrity_expected_group_number(array $scout, array $groups): string
+{
+    $groupName = trim((string) ($scout['sc_Group'] ?? ''));
+    $fromName = group_number_from_name($groupName);
+    if ($fromName !== '') {
+        return $fromName;
+    }
+    $groupId = (int) ($scout['wdb_group_id'] ?? 0);
+    if ($groupId > 0 && isset($groups['byId'][$groupId])) {
+        return group_number_from_name((string) ($groups['byId'][$groupId]['name'] ?? ''));
+    }
+    return '';
+}
+
+/**
+ * When a patterned register number has the wrong group segment, replace only
+ * that segment with the number in the scout group name. Serial, year, section,
+ * and gender stay the same. The previous number is kept in OLD_Reg_No.
+ *
+ * @param array{name:string,updated:int,listed:int,notes:list<string>} $step
+ * @param array<string,mixed> $groups from integrity_group_index
+ */
+function integrity_correct_register_group_numbers(mysqli $conn, array &$step, array $groups): void
+{
+    ensure_integrity_schema($conn);
+    if (!column_exists($conn, 'scout', 'OLD_Reg_No')) {
+        integrity_note($step, 'OLD_Reg_No column could not be created, so group numbers in register numbers were not corrected');
+        return;
+    }
+
+    $hasWdbGroup = column_exists($conn, 'scout', 'wdb_group_id');
+    $sql = 'SELECT sc_Id, sc_RegNo, sc_Group';
+    $sql .= $hasWdbGroup ? ', wdb_group_id' : ', 0 AS wdb_group_id';
+    $sql .= ' FROM scout ORDER BY sc_Id ASC';
+
+    $taken = [];
+    foreach (integrity_rows($conn, 'SELECT sc_RegNo FROM scout') as $row) {
+        $taken[strtoupper(trim((string) $row['sc_RegNo']))] = true;
+    }
+
+    foreach (integrity_rows($conn, $sql) as $scout) {
+        $id = (int) ($scout['sc_Id'] ?? 0);
+        $reg = trim((string) ($scout['sc_RegNo'] ?? ''));
+        if ($id <= 0 || $reg === '') {
+            continue;
+        }
+        $parsed = parse_scout_reg_no($reg);
+        if ($parsed === null) {
+            continue;
+        }
+
+        $expected = integrity_expected_group_number($scout, $groups);
+        if ($expected === '') {
+            $groupName = trim((string) ($scout['sc_Group'] ?? ''));
+            if ($groupName !== '' || (int) ($scout['wdb_group_id'] ?? 0) > 0) {
+                integrity_note($step, $reg . ' — cannot correct group number: Scout group name has no number');
+            }
+            continue;
+        }
+        if (integrity_group_numbers_equal((string) $parsed['group'], $expected)) {
+            continue;
+        }
+
+        $newReg = build_scout_reg_no(
+            (string) $parsed['district'],
+            $expected,
+            (string) $parsed['serial'],
+            (string) $parsed['year'],
+            (string) $parsed['section_code'],
+            (string) $parsed['gender_code']
+        );
+        if (isset($taken[strtoupper($newReg)])) {
+            integrity_note($step, $reg . ' — cannot correct group number to ' . $newReg . ': that register number is already in use');
+            continue;
+        }
+
+        if (!integrity_rekey_scout_reg($conn, $id, $reg, $newReg)) {
+            integrity_note($step, $reg . ' — group number correction failed while updating linked records');
+            continue;
+        }
+        $taken[strtoupper($newReg)] = true;
+        unset($taken[strtoupper($reg)]);
+        $step['updated']++;
+        if (count($step['notes']) < 25) {
+            $groupLabel = trim((string) ($scout['sc_Group'] ?? ''));
+            $step['notes'][] = $reg . ' → ' . $newReg . ' (group number from ' . ($groupLabel !== '' ? $groupLabel : 'the linked Scout group') . '; previous number saved in OLD_Reg_No)';
+        }
+        if (function_exists('log_scout_activity')) {
+            log_scout_activity($conn, $newReg, 'scout.reg.group', 'Registration number group segment corrected from ' . $reg . ' to ' . $newReg, [
+                'old_reg' => $reg,
+                'new_reg' => $newReg,
+                'group_name' => (string) ($scout['sc_Group'] ?? ''),
+                'group_number' => $expected,
+            ]);
+        }
+    }
+}
+
 /**
  * @return array{steps:list<array{name:string,updated:int,listed:int,notes:list<string>}>,updated_total:int,listed_total:int}
  */
@@ -690,6 +826,8 @@ function run_system_integrity(mysqli $conn, ?mysqli $conn_wdb = null): array
     $groups = integrity_group_index($conn_wdb);
     // Convert old register numbers first so later steps see the current sc_RegNo values.
     integrity_normalize_register_numbers($conn, $regStep, $groups);
+    // Then correct a patterned number whose group segment does not match the scout group name.
+    integrity_correct_register_group_numbers($conn, $regStep, $groups);
     if (function_exists('census_sync_all_membership_years')) {
         ensure_finance_schema($conn);
         census_sync_all_membership_years($conn, $censusStep);

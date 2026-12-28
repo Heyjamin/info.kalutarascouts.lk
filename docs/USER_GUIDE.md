@@ -3,7 +3,7 @@
 **Product:** Kalutara Scouts Data Portal (`info.kalutarascouts.lk`)  
 **Audience:** District staff, Badge Secretaries, scout leaders, finance officers, and scouts with a PIN  
 **Companion system:** Warrant / Leaders app (`adm.kalutarascouts.lk`)  
-**Guide version:** 1.10 · **Updated:** 20 December 2026
+**Guide version:** 1.11 · **Updated:** 28 December 2026
 
 This guide explains how to use every module in the portal. For technical requirements see [`SRS.md`](SRS.md); for architecture see [`spec.md`](spec.md). Chart of Accounts with descriptions: [`CHART_OF_ACCOUNTS.md`](CHART_OF_ACCOUNTS.md).
 
@@ -325,6 +325,8 @@ Run once when needed. The tool:
 
 - Fills **blank** fields from data the portal already holds  
 - Does **not** delete history  
+- Converts a register number that does not match **District/Group/Serial/Year/Section/Gender**, keeping the previous number in **OLD_Reg_No**  
+- Corrects a patterned register number whose group segment does not match the scout group name. Example: `14/30/6150/2025/SC/M` in **21st Kalutara** becomes `14/21/6150/2025/SC/M`. Serial, year, section, and gender stay the same  
 - Can archive over-age members (Supipi/Singithi/Cub/Scout at 18 completed years; Rover at 26)  
 - Syncs related census membership year where finance/census data exists  
 - Reports what it changed  
@@ -795,6 +797,7 @@ Across Finance forms:
 
 | Version | Date | Changes |
 | --- | --- | --- |
+| 1.11 | 28 December 2026 | System integrity corrects a register-number group segment that does not match the scout group name |
 | 1.10 | 20 December 2026 | Cookie banner and Cookie settings; award requests and Badge Secretary review; badge chits and signatures; Configure pathways; System backup; aged-out scout PIN sign-in; POS till layout; Google tag after Accept |
 | 1.9 | 12 December 2026 | Procurement lands on **Suppliers** + sub-nav; PO **Draft→Issued→GIT→GRN→Invoiced** stepper; Accounting / Cash & Bank / Assets sub-navs; Stock & Shop catalog no longer implied by Collect; Bank officers sync Staff Access; View-only capability banners; in-app Confirm dialogs; submit lock / CSRF copy; Tom Select fixed dropdowns; hub tiles gated; Admin TX money helpers |
 | 1.8 | 12 December 2026 | Cutover flags explained (dual write vs system of record); Staff access **Facilities** split (suppliers / PO / GRN / stock / shop); desktop **sidebar collapse**; Finance Hub top tabs only (redundant Finance hub shortcuts removed); Shop report sub-tabs replace hub cards; dark-mode contrast for Staff access and bank officers |
